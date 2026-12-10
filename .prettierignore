@@ -1,0 +1,11 @@
+# Prettier の整形対象から外すもの（アプリのコード以外）
+dist/
+dev-dist/
+coverage/
+node_modules/
+package-lock.json
+samples/
+.claude/
+.github/
+docs/
+*.md

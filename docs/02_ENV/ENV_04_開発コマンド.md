@@ -1,0 +1,59 @@
+# 開発コマンド (Development Commands)
+
+日常の開発で使うコマンドの一覧．コマンドの実体は `package.json` の `scripts` にあり，本書はその一覧である．コマンドを推測で試さず，本書を参照すること．
+
+※ すべてリポジトリの直下で実行する．いずれも実際に実行して確認済み（2026-12-11）．
+
+## 起動 (Run)
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run dev` | 開発サーバーを起動する（`http://localhost:5173/`．コードを保存すると画面に即反映される） |
+| `npm run build` | 型チェックの後，本番用にビルドする（`dist/` に出力．Service Worker も生成される） |
+| `npm run preview` | ビルド結果を手元で配信して確かめる（`http://localhost:4173/`．PWA・オフライン動作の確認はこちらで行う） |
+
+- ポートを変えるとき: `npm run dev -- --port 5199`
+- 開発サーバーでは Service Worker は動かない（PWA の動作は `npm run build` → `npm run preview` で確かめる）
+
+## テスト (Test)
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run test` | 全テストを 1 回実行する |
+| `npm run test:quiet` | 全テストを簡潔表示で実行する（失敗したテストと集計だけが出る．エージェントは通常こちらを使う） |
+| `npx vitest run src/App.test.tsx` | 特定のファイルだけを実行する（パスを差し替える） |
+| `npm run test:watch` | ファイルの変更を監視して，関係するテストを自動で再実行する（人が手元で使う．エージェントは使わない） |
+
+- テストファイルは対象のファイルの隣に `*.test.ts`／`*.test.tsx` として置く
+
+## 品質チェック (Quality Checks)
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run check` | 型チェック・lint・整形の確認・テストをまとめて実行する（コミット前はこれを通す） |
+| `npm run typecheck` | 型チェックだけを行う |
+| `npm run lint` | lint（oxlint）を実行する |
+| `npm run format` | コードを整形する（Prettier．ファイルを書き換える） |
+| `npm run format:check` | 整形されているかを確認する（書き換えない） |
+
+## 依存パッケージ (Dependencies)
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm ci` | `package-lock.json` のとおりに依存を入れ直す |
+| `npm install <パッケージ名>` | アプリ本体の依存を追加する |
+| `npm install -D <パッケージ名>` | 開発用の依存を追加する |
+
+## 公開 (Deploy)
+
+公開用のコマンドは無い．`main` に取り込まれると，GitHub Actions（`.github/workflows/deploy.yml`）が自動でビルドして GitHub Pages に公開する．
+
+| コマンド | 内容 |
+| --- | --- |
+| `BASE_PATH=/ScorePractice/ npm run build` | 公開時と同じ配信パスでビルドできるかを手元で確かめる |
+
+## その他 (Miscellaneous)
+
+| コマンド | 内容 |
+| --- | --- |
+| `python3 scripts/generate-icons.py` | PWA 用の仮アイコン（`public/icons/`）を生成し直す |

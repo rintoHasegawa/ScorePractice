@@ -1,15 +1,25 @@
-# プロジェクト名
+# ScorePractice
 
-<!-- プロジェクトの概要を 1〜2 行で記述する -->
+PDF の楽譜を表示し，MusicXML による再生（片手再生・テンポ変更・区間ループ等）でピアノ練習を助ける個人用の楽譜アプリ．
+Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発する．ストアには公開しない．
+TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMusicDisplay（MusicXML の表示）・Tone.js（再生）・IndexedDB（保存）を使う．開発モードは solo．
 
 ## 開発進捗
 
-最新: GUIDE_01 に従いプロジェクト立ち上げ中
+最新: 立ち上げ（フェーズ 1〜7）完了．次は [PLAN_02](docs/03_PLAN/PLAN_02_開発ステップ.md) のステップ 0（変換の検証．人の作業）と，並行してステップ 1（画面の骨組み）．GitHub リポジトリは作成済み（Dependabot も有効化済み）．`main` への取り込み・Pages の有効化は未実施（PLAN_02「前提となる作業」）
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
 
-<!-- プロジェクト固有の必須ルールの要点があればここに追記する．コーディング規約等の本体は規約整備フェーズで .claude/rules/ に path-scoped rule として作成する（GUIDE_01 参照） -->
+### コードの規約
+
+本体は `.claude/rules/` の `coding-style`・`project-structure`・`testing`・`error-handling`（`src/` 等の編集時に自動ロードされる）．要点は次のとおり．
+
+- 作業の区切りとコミットの前に `npm run check`（型チェック・lint・整形の確認・テスト）を通す
+- 計算は `src/domain/` の純粋な関数に書き，テストを同時に足す．外部ライブラリ（OSMD・Tone.js・PDF.js・idb）は担当の `src/features/` の中だけで使う
+- 楽譜のファイル（PDF・MusicXML）は `samples/` の外に置かない（市販の楽譜を含む．テスト用のデータは自作する）
+- 依存パッケージを増やすときは，先にユーザーに確認する
+- コメントと，利用者に見せるメッセージは日本語で書く
 
 ### Git 運用
 
@@ -66,19 +76,24 @@
 - プロジェクト立ち上げフロー: docs/01_GUIDE/GUIDE_01_プロジェクト立ち上げフロー.md
 - エージェント運用ルール: docs/01_GUIDE/GUIDE_02_エージェント運用ルール.md
 - ※ Git 規約・ドキュメント書式・命名規則等の規約は `.claude/rules/` に定義されている（git-conventions は常時，他は該当ファイル編集時に自動ロード）
-- ※ コーディング規約，テスト方針等はプロジェクト立ち上げ時に path-scoped rules（`.claude/rules/`）として作成する（GUIDE_01 参照）
+- ※ コーディング規約・ディレクトリ構成・テスト方針・エラー処理は `.claude/rules/` の `coding-style`・`project-structure`・`testing`・`error-handling` に定義されている（`src/` 等の編集時に自動ロード）
 
 ### 02_ENV（環境）
 
-<!-- プロジェクト立ち上げ時に追加する -->
+- 技術スタック: docs/02_ENV/ENV_01_技術スタック.md
+- 環境構築手順: docs/02_ENV/ENV_02_環境構築手順.md
+- 管理者用環境構築手順: docs/02_ENV/ENV_03_管理者用環境構築手順.md
+- 開発コマンド: docs/02_ENV/ENV_04_開発コマンド.md
 
 ### 03_PLAN（計画）
 
-<!-- プロジェクト立ち上げ時に追加する -->
+- 要件定義書: docs/03_PLAN/PLAN_01_要件定義書.md
+- 開発ステップ: docs/03_PLAN/PLAN_02_開発ステップ.md
 
 ### 04_SPEC（仕様・設計）
 
-<!-- プロジェクト立ち上げ時に追加する -->
+- 画面と操作: docs/04_SPEC/SPEC_01_画面と操作.md
+- アーキテクチャ: docs/04_SPEC/SPEC_02_アーキテクチャ.md
 
 ### 05_TECH（技術設計）
 
