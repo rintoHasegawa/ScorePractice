@@ -2,10 +2,11 @@
 
 PDF の楽譜を表示し，MusicXML による再生（片手再生・テンポ変更・区間ループ等）でピアノ練習を助ける個人用の楽譜アプリ．
 Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発する．ストアには公開しない．
+TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMusicDisplay（MusicXML の表示）・Tone.js（再生）・IndexedDB（保存）を使う．開発モードは solo．
 
 ## 開発進捗
 
-最新: 立ち上げフェーズ 6（開発計画）の成果物をレビュー中（GitHub リポジトリの作成・Pages の有効化・Dev Container 内でのログインはユーザー作業として未実施）．次はフェーズ 7（実装開始）
+最新: 立ち上げ（フェーズ 1〜7）完了．次は [PLAN_02](docs/03_PLAN/PLAN_02_開発ステップ.md) のステップ 0（変換の検証．人の作業）と，並行してステップ 1（画面の骨組み）．GitHub リポジトリの作成・`main` への取り込み・Pages の有効化は未実施（PLAN_02「前提となる作業」）
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
@@ -84,14 +85,10 @@ Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発す
 - 管理者用環境構築手順: docs/02_ENV/ENV_03_管理者用環境構築手順.md
 - 開発コマンド: docs/02_ENV/ENV_04_開発コマンド.md
 
-<!-- プロジェクト立ち上げ時に追加する -->
-
 ### 03_PLAN（計画）
 
 - 要件定義書: docs/03_PLAN/PLAN_01_要件定義書.md
 - 開発ステップ: docs/03_PLAN/PLAN_02_開発ステップ.md
-
-<!-- プロジェクト立ち上げ時に追加する -->
 
 ### 04_SPEC（仕様・設計）
 

@@ -87,7 +87,8 @@ npm run dev     # 開発サーバーを起動する
 ### 確認したこと・していないこと
 
 - 確認済み: Dev Containers の CLI（`npx @devcontainers/cli up --workspace-folder .`）でのビルドと起動，コンテナ内での `npm run check`・`npm run build`，Claude Code のフックの起動（`run_python.sh`）
-- ※ 未検証: VS Code からの起動，ポート転送でのブラウザ表示，コンテナ内での `gh`・Claude Code のログイン（対話操作のため）
+- 確認済み: コンテナ内での `gh`・Claude Code のログインと，ログイン後の `npm run check`
+- ※ 未検証: VS Code からの起動，ポート転送でのブラウザ表示（対話操作のため）
 
 ### 注意点
 
