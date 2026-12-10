@@ -99,6 +99,7 @@ PWA のインストールとオフライン動作には HTTPS での配信が必
 
 1. GitHub のリポジトリ画面で Settings → Pages を開く
 2. 「Build and deployment」の Source で「GitHub Actions」を選ぶ
+   - 画面を使わず，`gh api -X POST repos/{owner}/{repo}/pages -f build_type=workflow` でも同じ設定ができる（このリポジトリではこちらで設定した．確認済み）
 3. Actions タブで `deploy` を選び，「Run workflow」で 1 度実行する（以後は `main` への取り込みで自動実行される）
 4. 表示された URL をタブレットの Chrome で開き，メニューの「ホーム画面に追加」でインストールする
 
