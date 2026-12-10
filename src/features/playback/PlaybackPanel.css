@@ -1,0 +1,151 @@
+/*
+ * 再生パネルのスタイル．画面の下に固定で置き，ボタンを横に並べる．
+ * 並べ方（左から）: 再生・停止（.playback-panel__transport）→ 手の切り替え・テンポ（.playback-panel__practice）
+ * → ループ・メトロノーム・設定（.playback-panel__options として右端に寄せる）．
+ * 縦向き（800 px 幅）では 2 行に折り返し（ループ・メトロノーム・設定が 2 行目の右端に来る），横向き（1280 px 幅）では 1 行に並べる．
+ */
+.playback-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  /* Android の画面下のジェスチャーの領域にボタンが重ならないようにする */
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid #d1d5db;
+  background: #f9fafb;
+}
+
+.playback-panel__transport,
+.playback-panel__practice,
+.playback-panel__options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.playback-panel__practice {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+/* 設定のボタンは右端に寄せる（折り返したときも行の右端に来る） */
+.playback-panel__options {
+  margin-left: auto;
+}
+
+.playback-panel__button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 64px;
+  min-height: 64px;
+  padding: 4px 12px;
+  border: 1px solid #9ca3af;
+  border-radius: 12px;
+  background: #ffffff;
+  color: inherit;
+}
+
+/* よく使う再生／一時停止のボタンは，ほかより大きくする */
+.playback-panel__button--primary {
+  min-width: 96px;
+  min-height: 72px;
+  border-color: #1f2937;
+  background: #1f2937;
+  color: #ffffff;
+}
+
+.playback-panel__button:disabled,
+.playback-panel__step-button:disabled {
+  opacity: 0.4;
+}
+
+/* オン・オフを切り替えるボタン（ループ・メトロノーム）は，オンの間は塗る */
+.playback-panel__toggle[aria-pressed='true'] {
+  border-color: #1d4ed8;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.playback-panel__button--primary[aria-busy='true'] {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+.playback-panel__icon {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.playback-panel__label {
+  font-size: 0.875rem;
+}
+
+/* 手の切り替え: 4 つのボタンをつなげて並べ，選んでいるものを塗る（1 タップで切り替える） */
+.playback-panel__segmented {
+  display: flex;
+}
+
+.playback-panel__segment {
+  min-width: 56px;
+  min-height: 56px;
+  padding: 4px 10px;
+  font-size: 1rem;
+  border: 1px solid #9ca3af;
+  background: #ffffff;
+  color: inherit;
+}
+
+.playback-panel__segment + .playback-panel__segment {
+  border-left: none;
+}
+
+.playback-panel__segment:first-child {
+  border-radius: 12px 0 0 12px;
+}
+
+.playback-panel__segment:last-child {
+  border-radius: 0 12px 12px 0;
+}
+
+.playback-panel__segment[aria-pressed='true'] {
+  border-color: #1d4ed8;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+/* テンポ: 「−」 割合（実際のテンポ） 「＋」 */
+.playback-panel__tempo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.playback-panel__step-button {
+  min-width: 56px;
+  min-height: 56px;
+  font-size: 1.5rem;
+  line-height: 1;
+  border: 1px solid #9ca3af;
+  border-radius: 12px;
+  background: #ffffff;
+  color: inherit;
+}
+
+.playback-panel__tempo-value {
+  /* 数字の桁が変わっても「＋」の位置が動かないよう，幅を取っておく */
+  min-width: 9.5em;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.playback-panel__error {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #b91c1c;
+}

@@ -1,0 +1,168 @@
+/* ホーム画面（ライブラリ）のスタイル */
+.home-screen {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.home-screen__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.home-screen__title {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+.home-screen__add-button {
+  min-height: 56px;
+  padding: 8px 24px;
+  font-size: 1.125rem;
+  border: 1px solid #1f2937;
+  border-radius: 12px;
+  background: #1f2937;
+  color: #ffffff;
+}
+
+.home-screen__add-button:active {
+  background: #374151;
+}
+
+.home-screen__add-button:disabled {
+  opacity: 0.6;
+}
+
+.home-screen__error {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid #b91c1c;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  overflow-wrap: anywhere;
+}
+
+.home-screen__error-list {
+  margin: 0;
+  padding-left: 1.25em;
+}
+
+.home-screen__notice {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid #15803d;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+  overflow-wrap: anywhere;
+}
+
+.home-screen__placeholder {
+  margin: 32px 0 0;
+  padding: 0 8px;
+  text-align: center;
+  color: #4b5563;
+}
+
+.home-screen__empty-title {
+  font-size: 1.25rem;
+  font-weight: bold;
+  color: #1f2937;
+}
+
+.home-screen__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid #e5e7eb;
+}
+
+/* 1 曲の行: 左の大部分が開くボタン，右端に操作のメニューボタン */
+.home-screen__item {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.home-screen__open {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 12px;
+  font-size: 1.125rem;
+  text-align: left;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+
+.home-screen__open:active {
+  background: #f3f4f6;
+}
+
+.home-screen__item-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-screen__kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.home-screen__kind {
+  padding: 2px 8px;
+  font-size: 0.8125rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.home-screen__kind--present {
+  border-color: #1d4ed8;
+  background: #dbeafe;
+  color: #1e3a8a;
+}
+
+.home-screen__kind--absent {
+  border-color: #d1d5db;
+  border-style: dashed;
+  color: #9ca3af;
+}
+
+.home-screen__menu-button {
+  flex: none;
+  align-self: center;
+  width: 56px;
+  height: 56px;
+  font-size: 1.5rem;
+  line-height: 1;
+  border: 1px solid #d1d5db;
+  border-radius: 12px;
+  background: #ffffff;
+  color: inherit;
+}
+
+.home-screen__menu-button:active {
+  background: #f3f4f6;
+}

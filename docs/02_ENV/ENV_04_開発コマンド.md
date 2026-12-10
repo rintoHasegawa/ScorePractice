@@ -26,6 +26,21 @@
 
 - テストファイルは対象のファイルの隣に `*.test.ts`／`*.test.tsx` として置く
 
+## 画面を動かすテスト (End-to-end Test)
+
+ヘッドレスの Chromium（Playwright）でアプリを実際に開き，タッチ操作を再現して動きを確かめる．
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run e2e` | `e2e/` のテストをすべて実行する（開発サーバーはポート 5199 で自動的に起動・終了する） |
+| `npx playwright test e2e/smoke.spec.ts` | 特定のファイルだけを実行する（パスを差し替える） |
+| `npx playwright install --with-deps chromium` | テスト用のブラウザを入れる（初回と，Playwright を更新したとき） |
+
+- 設定は `playwright.config.ts`．画面はタブレットの縦向き相当（800 × 1280，タッチあり）
+- 失敗したときの画面の写しは `e2e-results/` に出る（git の対象外）
+- `npm run check` には含めていない（時間がかかるため）．画面に関わる変更をしたときに実行する
+- 音が実際に鳴っているか，操作の感触はこのテストでは分からない．タブレット実機で人が確かめる
+
 ## 品質チェック (Quality Checks)
 
 | コマンド | 内容 |
@@ -57,3 +72,6 @@
 | コマンド | 内容 |
 | --- | --- |
 | `python3 scripts/generate-icons.py` | PWA 用の仮アイコン（`public/icons/`）を生成し直す |
+| `python3 scripts/generate-test-pdf.py` | テスト用の PDF（`src/test-fixtures/` の `four-pages.pdf`・`three-pages.pdf`・`one-page.pdf`・`mixed-sizes.pdf`・`broken.pdf`）を生成し直す |
+| `python3 scripts/generate-test-musicxml.py` | テスト用の MusicXML（`src/test-fixtures/*.musicxml`・`basic-two-hands.mxl`）を生成し直す |
+| `python3 scripts/download-piano-samples.py` | ピアノ音源（Salamander Grand Piano を短 3 度おきに間引いた 30 個．`public/audio/piano/`）を取得し直す（ネットワークが必要） |

@@ -9,6 +9,12 @@ body {
   margin: 0;
 }
 
-.app {
-  padding: 2rem;
+button {
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  cursor: not-allowed;
 }

@@ -1,0 +1,104 @@
+/* 楽譜画面のスタイル（共通部分と，仮のモード表示） */
+.score-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.score-screen__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #d1d5db;
+  background: #f9fafb;
+}
+
+.score-screen__back-button,
+.score-screen__mode-button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 8px 16px;
+  font-size: 1rem;
+  border: 1px solid #9ca3af;
+  border-radius: 8px;
+  background: #ffffff;
+  color: inherit;
+}
+
+.score-screen__title {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.score-screen__modes {
+  display: flex;
+  gap: 4px;
+}
+
+.score-screen__mode-button[aria-pressed='true'] {
+  border-color: #1f2937;
+  background: #1f2937;
+  color: #ffffff;
+}
+
+.score-screen__mode-button:disabled {
+  border-style: dashed;
+  color: #9ca3af;
+  background: #f3f4f6;
+}
+
+.score-screen__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.score-screen__placeholder {
+  padding: 24px;
+  text-align: center;
+  color: #4b5563;
+  overflow-wrap: anywhere;
+}
+
+.score-screen__view-mode {
+  height: 100%;
+}
+
+.score-screen__error {
+  color: #b91c1c;
+}
+
+/* 保存に失敗したときのメッセージ（上部の下に出す．楽譜はそのまま使える） */
+.score-screen__storage-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #b91c1c;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.score-screen__storage-error-text {
+  flex: 1 1 auto;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.score-screen__storage-error-dismiss {
+  flex: none;
+  min-height: 48px;
+  padding: 4px 16px;
+  font-size: 1rem;
+  border: 1px solid #b91c1c;
+  border-radius: 8px;
+  background: #ffffff;
+  color: inherit;
+}

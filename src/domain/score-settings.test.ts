@@ -1,0 +1,387 @@
+import { describe, expect, test } from 'vitest'
+import type { MeasureInfo, PlaybackScore } from './playback-score.ts'
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_SCORE_SETTINGS,
+  NOTATION_SCALES,
+  fitLoopToScore,
+  fitPdfPage,
+  normalizeAppSettings,
+  normalizeScoreSettings,
+  practiceSettingsOf,
+  sourceMeasureCountOf,
+} from './score-settings.ts'
+import type { ScoreSettings } from './score-settings.ts'
+
+// 曲ごとの設定とアプリ全体の設定（SPEC_01「曲ごとに覚えておく設定」「楽譜の表示」，SPEC_02「保存」）を確かめる．
+
+/** 既定値から一部だけを変えた，保存されていた値（形の正しいもの） */
+function savedSettings(overrides: Partial<ScoreSettings> = {}): ScoreSettings {
+  return { ...DEFAULT_SCORE_SETTINGS, ...overrides }
+}
+
+/** 楽譜上の小節の通し番号を，再生順に並べた再生用データ（4/4 拍子） */
+function scoreWithSourceOrder(sourceOrder: readonly number[]): PlaybackScore {
+  const measures: MeasureInfo[] = sourceOrder.map((sourceIndex, i) => ({
+    sourceIndex,
+    startTime: i * 4,
+    duration: 4,
+    beatsPerMeasure: 4,
+    beatUnit: 4,
+  }))
+  return { notes: [], steps: [], measures, tempos: [{ time: 0, bpm: 120 }] }
+}
+
+describe('DEFAULT_SCORE_SETTINGS', () => {
+  test('初めて開く曲は練習モード・1 ページ目・両手・100%・楽譜のとおりのテンポ・メトロノームなし・ループなし', () => {
+    expect(DEFAULT_SCORE_SETTINGS).toEqual({
+      lastMode: 'practice',
+      lastPdfPage: 1,
+      hands: 'both',
+      tempoRate: 1,
+      baseBpmOverride: null,
+      metronome: false,
+      loop: null,
+    })
+  })
+})
+
+describe('DEFAULT_APP_SETTINGS', () => {
+  test('アプリ全体の設定の既定値は，カウントあり・楽譜の大きさは中', () => {
+    expect(DEFAULT_APP_SETTINGS).toEqual({ isCountInEnabled: true, notationSize: 'medium' })
+  })
+})
+
+describe('NOTATION_SCALES', () => {
+  test('「中」は標準の大きさ（1 倍）', () => {
+    expect(NOTATION_SCALES.medium).toBe(1)
+  })
+
+  test('「小」は 0.8 倍', () => {
+    expect(NOTATION_SCALES.small).toBeCloseTo(0.8)
+  })
+
+  test('「大」は 1.25 倍', () => {
+    expect(NOTATION_SCALES.large).toBeCloseTo(1.25)
+  })
+})
+
+describe('normalizeScoreSettings', () => {
+  test('形の正しい値は，そのまま使われる', () => {
+    const saved = savedSettings({
+      lastMode: 'view',
+      lastPdfPage: 3,
+      hands: 'left',
+      tempoRate: 0.75,
+      baseBpmOverride: 90,
+      metronome: true,
+      loop: { start: 1, end: 2 },
+    })
+    expect(normalizeScoreSettings(saved)).toEqual(saved)
+  })
+
+  test.each([undefined, null, 'settings', 42, [1, 2]])(
+    '設定が保存されていない・オブジェクトでない値（%s）は，すべて既定値になる',
+    (value) => {
+      expect(normalizeScoreSettings(value)).toEqual(DEFAULT_SCORE_SETTINGS)
+    },
+  )
+
+  test('項目が足りないときは，足りない項目だけが既定値になる', () => {
+    expect(normalizeScoreSettings({ hands: 'right', metronome: true })).toEqual({
+      ...DEFAULT_SCORE_SETTINGS,
+      hands: 'right',
+      metronome: true,
+    })
+  })
+
+  describe('最後に使ったモード', () => {
+    test.each(['view', 'practice'] as const)('%s はそのまま使われる', (mode) => {
+      expect(normalizeScoreSettings(savedSettings({ lastMode: mode })).lastMode).toBe(mode)
+    })
+
+    test.each(['edit', '', 1, null])('形の違う値（%s）は練習モードになる', (value) => {
+      expect(normalizeScoreSettings({ lastMode: value }).lastMode).toBe('practice')
+    })
+  })
+
+  describe('見るだけモードで最後に見ていたページ', () => {
+    test('1 ページ目はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ lastPdfPage: 1 }).lastPdfPage).toBe(1)
+    })
+
+    test('大きなページ番号も（ページ数が分かる前は）そのまま使われる', () => {
+      expect(normalizeScoreSettings({ lastPdfPage: 250 }).lastPdfPage).toBe(250)
+    })
+
+    test.each([0, -1, 1.5, Number.NaN, '2', null])(
+      '形の違う値（%s）は 1 ページ目になる',
+      (value) => {
+        expect(normalizeScoreSettings({ lastPdfPage: value }).lastPdfPage).toBe(1)
+      },
+    )
+  })
+
+  describe('テンポの割合', () => {
+    test('下限の 50% はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ tempoRate: 0.5 }).tempoRate).toBeCloseTo(0.5)
+    })
+
+    test('上限の 100% はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ tempoRate: 1 }).tempoRate).toBeCloseTo(1)
+    })
+
+    test('範囲内の 80% はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ tempoRate: 0.8 }).tempoRate).toBeCloseTo(0.8)
+    })
+
+    test('50% を下回る値は 100% になる', () => {
+      expect(normalizeScoreSettings({ tempoRate: 0.45 }).tempoRate).toBe(1)
+    })
+
+    test('100% を上回る値は 100% になる', () => {
+      expect(normalizeScoreSettings({ tempoRate: 1.05 }).tempoRate).toBe(1)
+    })
+
+    test('0 は（下限に寄せず）100% になる', () => {
+      expect(normalizeScoreSettings({ tempoRate: 0 }).tempoRate).toBe(1)
+    })
+
+    test.each([Number.NaN, Number.POSITIVE_INFINITY, '0.8', null])(
+      '数でない値（%s）は 100% になる',
+      (value) => {
+        expect(normalizeScoreSettings({ tempoRate: value }).tempoRate).toBe(1)
+      },
+    )
+  })
+
+  describe('基準テンポ', () => {
+    test('null（楽譜のとおり）はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ baseBpmOverride: null }).baseBpmOverride).toBeNull()
+    })
+
+    test('下限の ♩= 20 はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ baseBpmOverride: 20 }).baseBpmOverride).toBe(20)
+    })
+
+    test('上限の ♩= 300 はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ baseBpmOverride: 300 }).baseBpmOverride).toBe(300)
+    })
+
+    test('♩= 20 を下回る値は楽譜のとおり（null）になる', () => {
+      expect(normalizeScoreSettings({ baseBpmOverride: 19 }).baseBpmOverride).toBeNull()
+    })
+
+    test('♩= 300 を上回る値は楽譜のとおり（null）になる', () => {
+      expect(normalizeScoreSettings({ baseBpmOverride: 301 }).baseBpmOverride).toBeNull()
+    })
+
+    test.each([Number.NaN, '90', true])('数でない値（%s）は楽譜のとおり（null）になる', (value) => {
+      expect(normalizeScoreSettings({ baseBpmOverride: value }).baseBpmOverride).toBeNull()
+    })
+  })
+
+  describe('手の切り替え', () => {
+    test.each(['both', 'right', 'left', 'none'] as const)('%s はそのまま使われる', (hands) => {
+      expect(normalizeScoreSettings({ hands }).hands).toBe(hands)
+    })
+
+    test.each(['both-hands', '', 0, null])('形の違う値（%s）は両手になる', (value) => {
+      expect(normalizeScoreSettings({ hands: value }).hands).toBe('both')
+    })
+  })
+
+  describe('メトロノーム', () => {
+    test.each([true, false])('%s はそのまま使われる', (metronome) => {
+      expect(normalizeScoreSettings({ metronome }).metronome).toBe(metronome)
+    })
+
+    test.each(['true', 1, null])('形の違う値（%s）はメトロノームなしになる', (value) => {
+      expect(normalizeScoreSettings({ metronome: value }).metronome).toBe(false)
+    })
+  })
+
+  describe('ループの範囲', () => {
+    test('null（ループなし）はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ loop: null }).loop).toBeNull()
+    })
+
+    test('1 小節だけのループ（開始と終了が同じ）はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ loop: { start: 2, end: 2 } }).loop).toEqual({
+        start: 2,
+        end: 2,
+      })
+    })
+
+    test('曲の最初の小節（0）から始まるループはそのまま使われる', () => {
+      expect(normalizeScoreSettings({ loop: { start: 0, end: 3 } }).loop).toEqual({
+        start: 0,
+        end: 3,
+      })
+    })
+
+    test.each([
+      ['開始が終了より後', { start: 3, end: 1 }],
+      ['負の小節番号', { start: -1, end: 2 }],
+      ['整数でない小節番号', { start: 0.5, end: 2 }],
+      ['終了が無い', { start: 1 }],
+      ['文字列の小節番号', { start: '1', end: '2' }],
+      ['配列', [1, 2]],
+      ['文字列', '1-2'],
+    ])('形の違う値（%s）はループなしになる', (_label, value) => {
+      expect(normalizeScoreSettings({ loop: value }).loop).toBeNull()
+    })
+  })
+
+  test('一部の項目が壊れていても，他の項目はそのまま使われる', () => {
+    const normalized = normalizeScoreSettings({
+      ...savedSettings({ hands: 'right', tempoRate: 0.6, loop: { start: 0, end: 1 } }),
+      metronome: 'yes',
+    })
+    expect(normalized).toEqual({
+      ...DEFAULT_SCORE_SETTINGS,
+      hands: 'right',
+      tempoRate: 0.6,
+      loop: { start: 0, end: 1 },
+    })
+  })
+})
+
+describe('normalizeAppSettings', () => {
+  test('形の正しい値は，そのまま使われる', () => {
+    expect(normalizeAppSettings({ isCountInEnabled: false, notationSize: 'large' })).toEqual({
+      isCountInEnabled: false,
+      notationSize: 'large',
+    })
+  })
+
+  test('保存されていないときは既定値（カウントあり・中）になる', () => {
+    expect(normalizeAppSettings({ isCountInEnabled: undefined, notationSize: undefined })).toEqual(
+      DEFAULT_APP_SETTINGS,
+    )
+  })
+
+  test.each(['small', 'medium', 'large'] as const)('楽譜の大きさ %s はそのまま使われる', (size) => {
+    expect(normalizeAppSettings({ isCountInEnabled: true, notationSize: size }).notationSize).toBe(
+      size,
+    )
+  })
+
+  test.each(['huge', '', 1.25, null])('形の違う楽譜の大きさ（%s）は中になる', (value) => {
+    expect(normalizeAppSettings({ isCountInEnabled: true, notationSize: value }).notationSize).toBe(
+      'medium',
+    )
+  })
+
+  test.each(['false', 0, null])('形の違うカウントの値（%s）はカウントありになる', (value) => {
+    expect(
+      normalizeAppSettings({ isCountInEnabled: value, notationSize: 'small' }).isCountInEnabled,
+    ).toBe(true)
+  })
+})
+
+describe('practiceSettingsOf', () => {
+  test('曲ごとの設定から，練習モードの再生の設定（手・テンポ・基準テンポ・メトロノーム・ループ）だけを取り出す', () => {
+    const settings = savedSettings({
+      lastMode: 'view',
+      lastPdfPage: 4,
+      hands: 'none',
+      tempoRate: 0.55,
+      baseBpmOverride: 200,
+      metronome: true,
+      loop: { start: 0, end: 0 },
+    })
+    expect(practiceSettingsOf(settings)).toEqual({
+      hands: 'none',
+      tempoRate: 0.55,
+      baseBpmOverride: 200,
+      metronome: true,
+      loop: { start: 0, end: 0 },
+    })
+  })
+})
+
+describe('sourceMeasureCountOf', () => {
+  test('繰り返しの無い楽譜は，再生順の小節の数が楽譜の小節数になる', () => {
+    expect(sourceMeasureCountOf(scoreWithSourceOrder([0, 1, 2, 3]))).toBe(4)
+  })
+
+  test('繰り返し記号で同じ小節を 2 度通る楽譜は，2 度目を数えない', () => {
+    expect(sourceMeasureCountOf(scoreWithSourceOrder([0, 1, 2, 1, 2, 3]))).toBe(4)
+  })
+
+  test('1 小節だけの楽譜は 1', () => {
+    expect(sourceMeasureCountOf(scoreWithSourceOrder([0]))).toBe(1)
+  })
+
+  test('小節の無い楽譜は 0', () => {
+    expect(sourceMeasureCountOf(scoreWithSourceOrder([]))).toBe(0)
+  })
+})
+
+describe('fitLoopToScore', () => {
+  const fourMeasures = scoreWithSourceOrder([0, 1, 2, 3])
+
+  test('ループなしはループなしのまま', () => {
+    expect(fitLoopToScore(null, fourMeasures)).toBeNull()
+  })
+
+  test('楽譜の最後の小節で終わるループはそのまま使われる', () => {
+    expect(fitLoopToScore({ start: 1, end: 3 }, fourMeasures)).toEqual({ start: 1, end: 3 })
+  })
+
+  test('曲の最初から最後までのループはそのまま使われる', () => {
+    expect(fitLoopToScore({ start: 0, end: 3 }, fourMeasures)).toEqual({ start: 0, end: 3 })
+  })
+
+  test('最後の小節だけの 1 小節のループはそのまま使われる', () => {
+    expect(fitLoopToScore({ start: 3, end: 3 }, fourMeasures)).toEqual({ start: 3, end: 3 })
+  })
+
+  test('終わりが楽譜の小節数を超えるループは，ループなしになる', () => {
+    expect(fitLoopToScore({ start: 1, end: 4 }, fourMeasures)).toBeNull()
+  })
+
+  test('開始も終わりも楽譜の外にあるループは，ループなしになる', () => {
+    expect(fitLoopToScore({ start: 10, end: 12 }, fourMeasures)).toBeNull()
+  })
+
+  test('繰り返しのある楽譜では，楽譜上の小節数で判定する', () => {
+    const repeated = scoreWithSourceOrder([0, 1, 0, 1, 2])
+    expect(fitLoopToScore({ start: 0, end: 2 }, repeated)).toEqual({ start: 0, end: 2 })
+    expect(fitLoopToScore({ start: 0, end: 3 }, repeated)).toBeNull()
+  })
+})
+
+describe('fitPdfPage', () => {
+  test('ページ数の中のページはそのまま使われる', () => {
+    expect(fitPdfPage(3, 4)).toBe(3)
+  })
+
+  test('最後のページはそのまま使われる', () => {
+    expect(fitPdfPage(4, 4)).toBe(4)
+  })
+
+  test('1 ページ目はそのまま使われる', () => {
+    expect(fitPdfPage(1, 4)).toBe(1)
+  })
+
+  test('ページ数を超えるページは 1 ページ目になる', () => {
+    expect(fitPdfPage(5, 4)).toBe(1)
+  })
+
+  test('1 ページしか無い PDF では，2 ページ目は 1 ページ目になる', () => {
+    expect(fitPdfPage(2, 1)).toBe(1)
+  })
+
+  test.each([0, -1, 2.5, Number.NaN])(
+    'ページ番号として形の違う値（%s）は 1 ページ目になる',
+    (page) => {
+      expect(fitPdfPage(page, 4)).toBe(1)
+    },
+  )
+
+  test.each([0, -1, 1.5])('ページ数が 1 以上の整数でない（%s）ときは例外になる', (pageCount) => {
+    expect(() => fitPdfPage(1, pageCount)).toThrow()
+  })
+})

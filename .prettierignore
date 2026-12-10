@@ -9,3 +9,6 @@ samples/
 .github/
 docs/
 *.md
+e2e-results/
+test-results/
+playwright-report/

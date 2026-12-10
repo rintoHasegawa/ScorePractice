@@ -22,7 +22,7 @@
     "source=scorepractice-gh-config,target=/home/node/.config/gh,type=volume"
   ],
   // コンテナの作成時に，保存用の領域の持ち主を直してから依存パッケージを入れる．
-  "postCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.config && npm ci",
+  "postCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.config && npm ci && npx playwright install --with-deps chromium",
   "remoteUser": "node",
   "customizations": {
     "vscode": {

@@ -1,0 +1,58 @@
+/* 練習モードのスタイル．楽譜（縦スクロール）を上に，再生パネルを下に固定で置く */
+.practice-mode {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.practice-mode__score {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.practice-mode__loading {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: #4b5563;
+  pointer-events: none;
+}
+
+/* 「再生位置へ」ボタン．再生中に手でスクロールしたときだけ，楽譜の右下（再生パネルの上）に浮かせて出す */
+.practice-mode__follow-button {
+  position: absolute;
+  right: 24px;
+  bottom: 16px;
+  min-width: 48px;
+  min-height: 56px;
+  padding: 8px 20px;
+  font-size: 1rem;
+  border: 1px solid #1d4ed8;
+  border-radius: 28px;
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+/* ループの設定中の案内（「開始の小節をタップ」等）．楽譜の上端の中央に浮かせ，タップは楽譜に通す */
+.practice-mode__loop-guide {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  margin: 0;
+  padding: 10px 24px;
+  font-size: 1.125rem;
+  font-weight: bold;
+  white-space: nowrap;
+  border-radius: 24px;
+  background: rgb(31 41 55 / 90%);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
