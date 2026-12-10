@@ -34,3 +34,6 @@ __pycache__/
 # node_modules/
 # build/
 # dist/
+
+# 動作確認用の楽譜（PDF・MusicXML）．市販の楽譜を含むためリポジトリに入れない
+samples/
