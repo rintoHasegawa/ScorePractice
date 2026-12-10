@@ -5,7 +5,7 @@ Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発す
 
 ## 開発進捗
 
-最新: 立ち上げフェーズ 1（方針決定）完了．次はフェーズ 2（技術選定）
+最新: 立ち上げフェーズ 2（技術選定）完了．次はフェーズ 3（環境構築）
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
@@ -70,6 +70,8 @@ Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発す
 - ※ コーディング規約，テスト方針等はプロジェクト立ち上げ時に path-scoped rules（`.claude/rules/`）として作成する（GUIDE_01 参照）
 
 ### 02_ENV（環境）
+
+- 技術スタック: docs/02_ENV/ENV_01_技術スタック.md
 
 <!-- プロジェクト立ち上げ時に追加する -->
 
