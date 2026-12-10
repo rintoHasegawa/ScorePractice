@@ -1,0 +1,36 @@
+// 開発用コンテナ（Dev Container）の設定．
+// VS Code の「Dev Containers: Reopen in Container」で，必要なツールが入った環境が立ち上がる．
+{
+  "name": "ScorePractice",
+  // Node.js 24（LTS）と TypeScript の開発ツールが入った公式イメージ．
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:24",
+  "features": {
+    // GitHub CLI（PR の作成・マージ，リポジトリ設定に使う）．
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    // Claude Code（コンテナの中で Claude Code を動かすため）．
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+  },
+  // 開発サーバー（5173）とビルド結果の確認用サーバー（4173）を，Windows 側のブラウザから開けるようにする．
+  "forwardPorts": [5173, 4173],
+  "portsAttributes": {
+    "5173": { "label": "開発サーバー (npm run dev)" },
+    "4173": { "label": "ビルド結果の確認 (npm run preview)" }
+  },
+  // Claude Code と GitHub CLI のログイン状態を，コンテナを作り直しても残す．
+  "mounts": [
+    "source=scorepractice-claude-config,target=/home/node/.claude,type=volume",
+    "source=scorepractice-gh-config,target=/home/node/.config/gh,type=volume"
+  ],
+  // コンテナの作成時に，保存用の領域の持ち主を直してから依存パッケージを入れる．
+  "postCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.config && npm ci",
+  "remoteUser": "node",
+  "customizations": {
+    "vscode": {
+      "extensions": ["esbenp.prettier-vscode", "oxc.oxc-vscode"],
+      "settings": {
+        "editor.defaultFormatter": "esbenp.prettier-vscode",
+        "editor.formatOnSave": true
+      }
+    }
+  }
+}

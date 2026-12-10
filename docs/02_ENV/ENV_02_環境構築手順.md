@@ -1,0 +1,97 @@
+# 環境構築手順 (Environment Setup)
+
+開発環境を新しく作るとき，または作り直すときの手順．初回だけ行う管理者作業は [ENV_03_管理者用環境構築手順](ENV_03_管理者用環境構築手順.md)，日常のコマンドは [ENV_04_開発コマンド](ENV_04_開発コマンド.md) を参照する．
+
+※ 本書の手順は，Windows 上の WSL2（Ubuntu）で実際に実行して確認した（2026-12-11）．「※ 未検証」と書いた箇所だけは実行していない．
+
+## 前提 (Prerequisites)
+
+開発は Windows 上の WSL2（Ubuntu）で行う．以下が入っていること．
+
+| ツール | 確認コマンド | 確認済みのバージョン | 用途 |
+| --- | --- | --- | --- |
+| git | `git --version` | － | バージョン管理 |
+| GitHub CLI | `gh --version` | 2.46.0 | PR の作成・マージ，リポジトリ設定 |
+| Node.js | `node -v` | v24.16.0 | ビルドとテストの実行 |
+| npm | `npm -v` | 11.13.0 | 依存パッケージの管理（Node.js に付属） |
+| Python 3 | `python3 --version` | 3.14.4 | Claude Code のフック，仮アイコンの生成 |
+
+- Node.js は LTS 版を使う．入っていない場合は [Node.js の公式サイト](https://nodejs.org/) の案内に従って導入する
+- Android Studio・JDK は不要（PWA として配布するため）
+
+## 手順 (Procedure)
+
+### リポジトリの取得
+
+```bash
+git clone <リポジトリの URL>
+cd ScorePractice
+```
+
+### GitHub CLI のログイン
+
+```bash
+gh auth login
+gh auth status   # ログイン済みと表示されることを確認する
+```
+
+### 依存パッケージのインストール
+
+```bash
+npm ci
+```
+
+- `package-lock.json` に固定されたバージョンがそのまま入る
+- 依存を追加・更新するときだけ `npm install <パッケージ名>` を使う
+
+### 疎通確認
+
+```bash
+npm run check   # 型チェック・lint・整形の確認・テストをまとめて実行する
+npm run build   # 本番用のビルド（dist/ に出力される）
+npm run dev     # 開発サーバーを起動する
+```
+
+- `npm run dev` の後，Windows のブラウザで `http://localhost:5173/` を開き，「ScorePractice」と表示されれば成功
+- 止めるときは，起動した端末で `Ctrl + C` を押す
+
+### 動作確認用の楽譜の配置
+
+- 手持ちの楽譜（PDF・MusicXML）は `samples/` に置く
+- `samples/` は git の対象外（市販の楽譜を含むため，リポジトリに入れない）．環境を作り直すときは自分でコピーし直す
+
+## Dev Container を使う場合 (Using the Dev Container)
+
+`.devcontainer/devcontainer.json` に開発用コンテナの設定がある．Docker Desktop と VS Code（拡張機能 Dev Containers）があれば，上記の「前提」のツールを個別に入れなくても同じ環境が立ち上がる．
+
+1. VS Code でリポジトリを開き，コマンドパレットから「Dev Containers: Reopen in Container」を実行する
+2. 初回はイメージの取得と `npm ci` が自動で走る
+3. コンテナの中で `gh auth login` と Claude Code のログインを 1 度行う（ログイン状態はボリュームに保存され，コンテナを作り直しても残る）
+4. 「疎通確認」のコマンドを実行する．開発サーバーのポート（5173・4173）は Windows 側のブラウザから開ける
+
+※ 未検証（設定ファイルを書いただけで，コンテナのビルドと起動はまだ行っていない．Claude Code のフックに必要な Python がイメージに入っているかも未確認）
+
+## タブレットでの確認 (Checking on the Tablet)
+
+PWA としてのインストールとオフライン動作には，HTTPS での配信が必要になる．
+
+- 基本: 公開先（[ENV_03](ENV_03_管理者用環境構築手順.md)「アプリの公開先」）に置いたものを，タブレットの Chrome で開いて確認する
+- 公開前に手元で確かめたい場合: タブレットを USB でつなぎ，Chrome のポート転送（`chrome://inspect` → Port forwarding）で PC の `localhost` をタブレットから開く．`localhost` は HTTPS でなくても PWA の機能が動く
+
+※ 未検証（公開先が未決定のため，タブレットでの確認は実施していない．WSL2 上の開発サーバーへ LAN 経由で直接つなぐ方法は，WSL2 のネットワーク設定に左右されるため採らない）
+
+## アプリの外で使うツール (External Tools)
+
+再生機能に必要な MusicXML を作るためのツール．Windows 側に導入する（アプリのビルドには不要）．
+
+| ツール | 入手先 | 用途 |
+| --- | --- | --- |
+| Audiveris | [Audiveris のリリースページ](https://github.com/Audiveris/audiveris/releases) | PDF から MusicXML への変換 |
+| MuseScore | [MuseScore の公式サイト](https://musescore.org/) | 変換結果の確認・修正，MusicXML の書き出し |
+
+※ 未検証（導入と変換の手順は，実装の最初に手持ちの 1 曲で検証した後に本書へ追記する）
+
+## 既知の注意点 (Known Issues)
+
+- `npm install` の後に「4 moderate severity vulnerabilities」と表示される．`vite-plugin-pwa` がビルド時に使うパッケージ（`glob`・`minimatch`）に対するもので，配布するアプリには含まれない．`npm audit fix --force` は `vite-plugin-pwa` を古い版に戻してしまうため実行しない（修正版が出たら Dependabot の更新で解消する）
+- 楽譜表示のライブラリ（OSMD）を含めるとアプリのファイルが 2 MiB を超え，既定の設定ではオフライン用の保存対象から外れる．`vite.config.ts` で上限を 10 MiB に上げてある
