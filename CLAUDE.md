@@ -5,12 +5,20 @@ Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発す
 
 ## 開発進捗
 
-最新: 立ち上げフェーズ 4（仕様設計）の成果物をレビュー中（GitHub リポジトリの作成・Pages の有効化・Dev Container 内でのログインはユーザー作業として未実施）．次はフェーズ 5（規約整備）
+最新: 立ち上げフェーズ 5（規約整備）の成果物をレビュー中（GitHub リポジトリの作成・Pages の有効化・Dev Container 内でのログインはユーザー作業として未実施）．次はフェーズ 6（開発計画）
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
 
-<!-- プロジェクト固有の必須ルールの要点があればここに追記する．コーディング規約等の本体は規約整備フェーズで .claude/rules/ に path-scoped rule として作成する（GUIDE_01 参照） -->
+### コードの規約
+
+本体は `.claude/rules/` の `coding-style`・`project-structure`・`testing`・`error-handling`（`src/` 等の編集時に自動ロードされる）．要点は次のとおり．
+
+- 作業の区切りとコミットの前に `npm run check`（型チェック・lint・整形の確認・テスト）を通す
+- 計算は `src/domain/` の純粋な関数に書き，テストを同時に足す．外部ライブラリ（OSMD・Tone.js・PDF.js・idb）は担当の `src/features/` の中だけで使う
+- 楽譜のファイル（PDF・MusicXML）は `samples/` の外に置かない（市販の楽譜を含む．テスト用のデータは自作する）
+- 依存パッケージを増やすときは，先にユーザーに確認する
+- コメントと，利用者に見せるメッセージは日本語で書く
 
 ### Git 運用
 
@@ -67,7 +75,7 @@ Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発す
 - プロジェクト立ち上げフロー: docs/01_GUIDE/GUIDE_01_プロジェクト立ち上げフロー.md
 - エージェント運用ルール: docs/01_GUIDE/GUIDE_02_エージェント運用ルール.md
 - ※ Git 規約・ドキュメント書式・命名規則等の規約は `.claude/rules/` に定義されている（git-conventions は常時，他は該当ファイル編集時に自動ロード）
-- ※ コーディング規約，テスト方針等はプロジェクト立ち上げ時に path-scoped rules（`.claude/rules/`）として作成する（GUIDE_01 参照）
+- ※ コーディング規約・ディレクトリ構成・テスト方針・エラー処理は `.claude/rules/` の `coding-style`・`project-structure`・`testing`・`error-handling` に定義されている（`src/` 等の編集時に自動ロード）
 
 ### 02_ENV（環境）
 
