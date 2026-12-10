@@ -70,7 +70,7 @@ Dependabot alerts（既知の脆弱性の検出）と Dependabot security update
 
 `{owner}/{repo}` は `gh` がリモートから自動で補う（そのまま入力してよい）．
 
-※ 未検証（リポジトリが未作成のため．作成後に Claude が実行する）
+※ リポジトリの作成後に実行して確認済み（Dependabot alerts は 204，security updates は `{"enabled":true,"paused":false}`）．
 
 ### うまくいかないとき
 
