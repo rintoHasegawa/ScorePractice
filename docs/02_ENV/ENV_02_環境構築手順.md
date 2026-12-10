@@ -80,7 +80,8 @@ npm run dev     # 開発サーバーを起動する
 
 1. Docker Desktop を起動しておく
 2. VS Code でリポジトリを開き，コマンドパレットから「Dev Containers: Reopen in Container」を実行する
-3. 初回はイメージの取得と `npm ci` が自動で走る（イメージは約 4 GB．初回は数分かかる）
+3. 初回はイメージの取得と `npm ci`，画面を動かすテスト用のブラウザの導入（`npx playwright install --with-deps chromium`）が自動で走る（イメージは約 4 GB．初回は数分かかる）
+   - コンテナを使わない場合や，既にあるコンテナで `npm run e2e` を使う場合は，同じコマンドを 1 度手で実行する（確認済み．システムのライブラリを入れるため `sudo` が使われる）
 4. コンテナの中で `gh auth login` と Claude Code のログインを 1 度行う（ログイン状態はボリュームに保存され，コンテナを作り直しても残る）
 5. 「疎通確認」のコマンドを実行する．開発サーバーのポート（5173・4173）は VS Code が Windows 側へ転送する
 

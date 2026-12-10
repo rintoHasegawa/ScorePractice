@@ -1,0 +1,17 @@
+// 拍数（4 分音符 = 1）の変換と比較．拍数は小数の誤差が出るため，比較はここの関数を使う（coding-style.md「数値の扱い」）．
+
+/** 全音符 1 つの拍数 */
+export const BEATS_PER_WHOLE_NOTE = 4
+
+/** 同じ位置とみなす拍数の差．楽譜で使う最も短い音（128 分音符の 3 連符等）よりも十分小さくする */
+export const BEAT_EPSILON = 1e-6
+
+/** 全音符を 1 とした長さ（MusicXML を読むライブラリの単位）を拍数にする */
+export function wholeNotesToBeats(wholeNotes: number): number {
+  return wholeNotes * BEATS_PER_WHOLE_NOTE
+}
+
+/** 2 つの拍数が同じ位置か（小数の誤差を許す） */
+export function isSameBeat(a: number, b: number): boolean {
+  return Math.abs(a - b) < BEAT_EPSILON
+}

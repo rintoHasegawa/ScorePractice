@@ -1,0 +1,50 @@
+/* PDF の表示部品のスタイル */
+.pdf-viewer {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: #e5e7eb;
+}
+
+.pdf-viewer__surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* ブラウザ自身のピンチ拡大・スクロール・ダブルタップ拡大を止め，アプリの操作として受け取る */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pdf-viewer__page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* 拡大・移動は transform で行う（描き直さずに指へ追従させるため） */
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* 見開きでは 2 ページを並べるため，各ページの置き場所を left・top で指定する */
+.pdf-viewer__canvas {
+  position: absolute;
+  display: block;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+}
+
+.pdf-viewer__page-indicator {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgb(31 41 55 / 70%);
+  color: #ffffff;
+  font-size: 0.875rem;
+  /* ページ番号の上でも，ページ送りの操作を受け付ける */
+  pointer-events: none;
+}

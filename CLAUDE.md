@@ -6,7 +6,7 @@ TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMus
 
 ## 開発進捗
 
-最新: 立ち上げ（フェーズ 1〜7）完了．次は [PLAN_02](docs/03_PLAN/PLAN_02_開発ステップ.md) のステップ 0（変換の検証．人の作業）と，並行してステップ 1（画面の骨組み）．GitHub リポジトリは作成済み（Dependabot も有効化済み）．`main` への取り込み・Pages の有効化は未実施（PLAN_02「前提となる作業」）
+最新: PLAN_02 のステップ 1〜13（最小構成・練習機能・ライブラリと設定の保存・見開き表示と画面の点灯）を実装し，単体テストと画面を動かすテストを通した．ステップ 0 の変換の検証とタブレット実機での確認は人の作業として未実施
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
@@ -15,7 +15,7 @@ TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMus
 
 本体は `.claude/rules/` の `coding-style`・`project-structure`・`testing`・`error-handling`（`src/` 等の編集時に自動ロードされる）．要点は次のとおり．
 
-- 作業の区切りとコミットの前に `npm run check`（型チェック・lint・整形の確認・テスト）を通す
+- 作業の区切りとコミットの前に `npm run check`（型チェック・lint・整形の確認・テスト）を通す．画面に関わる変更では `npm run e2e`（ヘッドレスのブラウザでの動作確認）も通す
 - 計算は `src/domain/` の純粋な関数に書き，テストを同時に足す．外部ライブラリ（OSMD・Tone.js・PDF.js・idb）は担当の `src/features/` の中だけで使う
 - 楽譜のファイル（PDF・MusicXML）は `samples/` の外に置かない（市販の楽譜を含む．テスト用のデータは自作する）
 - 依存パッケージを増やすときは，先にユーザーに確認する

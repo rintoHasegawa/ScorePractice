@@ -1,0 +1,34 @@
+/* MusicXML の楽譜の表示（縦スクロール．楽譜の上に重ねる層を含む） */
+.notation-viewer {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* スクロールバーの有無で楽譜の幅が変わり，描き直しが続かないよう，場所を先に取っておく */
+  scrollbar-gutter: stable;
+  /* 縦のスクロールだけをブラウザに任せる（ピンチでの拡大・横への動きは使わない） */
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  background: #ffffff;
+}
+
+.notation-viewer__content {
+  position: relative;
+}
+
+/* OSMD が SVG を描く場所．横幅をこの要素の幅に合わせて描く */
+.notation-viewer__sheet {
+  width: 100%;
+}
+
+.notation-viewer__overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ループの範囲の色付け．楽譜が透けて見える薄い色にし，カーソル（青）と見分けられる色にする */
+.notation-viewer__highlight {
+  position: absolute;
+  border-radius: 4px;
+  background: rgb(250 204 21 / 28%);
+}
