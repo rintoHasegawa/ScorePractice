@@ -4,7 +4,12 @@ import { defineConfig } from 'vitest/config'
 
 // Vite（開発サーバー・ビルド）と Vitest（テスト）の設定．
 // https://vite.dev/config/
+// アプリを配信するパス．手元では '/'，GitHub Pages では '/リポジトリ名/' になる．
+// 公開用のビルドでは，環境変数 BASE_PATH で指定する（.github/workflows/deploy.yml）．
+const base = process.env.BASE_PATH ?? '/'
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     // PWA 化: ホーム画面への追加と，オフラインで動かすための Service Worker を生成する．

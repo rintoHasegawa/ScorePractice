@@ -5,7 +5,7 @@ Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発す
 
 ## 開発進捗
 
-最新: 立ち上げフェーズ 3（環境構築）の途中．WSL2 での構築と手順書は完了，Dev Container の検証・GitHub リポジトリ作成・公開先の決定が未実施
+最新: 立ち上げフェーズ 3（環境構築）完了（GitHub リポジトリの作成・Pages の有効化・Dev Container 内でのログインはユーザー作業として未実施）．次はフェーズ 4（仕様設計）
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）

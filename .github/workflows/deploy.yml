@@ -1,0 +1,53 @@
+# アプリをビルドして GitHub Pages に公開する．
+# main に取り込まれるたびに，品質チェック（型・lint・整形・テスト）を通したものだけを公開する．
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - ".claude/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+# GitHub Pages への公開に必要な権限だけを与える．
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 公開が重なった場合は順番に行い，実行中の公開は途中で止めない．
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: ビルド（公開先のパス /リポジトリ名/ に合わせる）
+        run: npm run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

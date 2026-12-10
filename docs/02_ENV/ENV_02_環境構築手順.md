@@ -18,6 +18,7 @@
 
 - Node.js は LTS 版を使う．入っていない場合は [Node.js の公式サイト](https://nodejs.org/) の案内に従って導入する
 - Android Studio・JDK は不要（PWA として配布するため）
+- 後述の Dev Container を使う場合，Node.js・GitHub CLI・Python を個別に入れる必要はない（Docker Desktop と VS Code が要る）
 
 ## 手順 (Procedure)
 
@@ -64,12 +65,35 @@ npm run dev     # 開発サーバーを起動する
 
 `.devcontainer/devcontainer.json` に開発用コンテナの設定がある．Docker Desktop と VS Code（拡張機能 Dev Containers）があれば，上記の「前提」のツールを個別に入れなくても同じ環境が立ち上がる．
 
-1. VS Code でリポジトリを開き，コマンドパレットから「Dev Containers: Reopen in Container」を実行する
-2. 初回はイメージの取得と `npm ci` が自動で走る
-3. コンテナの中で `gh auth login` と Claude Code のログインを 1 度行う（ログイン状態はボリュームに保存され，コンテナを作り直しても残る）
-4. 「疎通確認」のコマンドを実行する．開発サーバーのポート（5173・4173）は Windows 側のブラウザから開ける
+### コンテナに入っているもの
 
-※ 未検証（設定ファイルを書いただけで，コンテナのビルドと起動はまだ行っていない．Claude Code のフックに必要な Python がイメージに入っているかも未確認）
+| ツール | 確認済みのバージョン（2026-12-11） |
+| --- | --- |
+| Node.js | v24.22.3 |
+| npm | 11.19.1 |
+| git | 2.56.1 |
+| GitHub CLI | 2.106.1 |
+| Claude Code | 2.1.337 |
+| Python 3 | 3.13.5（Claude Code のフックが使う） |
+
+### 手順
+
+1. Docker Desktop を起動しておく
+2. VS Code でリポジトリを開き，コマンドパレットから「Dev Containers: Reopen in Container」を実行する
+3. 初回はイメージの取得と `npm ci` が自動で走る（イメージは約 4 GB．初回は数分かかる）
+4. コンテナの中で `gh auth login` と Claude Code のログインを 1 度行う（ログイン状態はボリュームに保存され，コンテナを作り直しても残る）
+5. 「疎通確認」のコマンドを実行する．開発サーバーのポート（5173・4173）は VS Code が Windows 側へ転送する
+
+### 確認したこと・していないこと
+
+- 確認済み: Dev Containers の CLI（`npx @devcontainers/cli up --workspace-folder .`）でのビルドと起動，コンテナ内での `npm run check`・`npm run build`，Claude Code のフックの起動（`run_python.sh`）
+- ※ 未検証: VS Code からの起動，ポート転送でのブラウザ表示，コンテナ内での `gh`・Claude Code のログイン（対話操作のため）
+
+### 注意点
+
+- `node_modules/` は WSL2 側とコンテナで同じフォルダを共有する．どちらも Linux（x64）のため，そのまま両方で動くことを確認した
+- 使う機能（features）のバージョンは `.devcontainer/devcontainer-lock.json` に固定される．このファイルはコミットする
+- コンテナを止める・消すのは Docker Desktop の画面から行える．ログイン状態を保存しているボリュームは `scorepractice-claude-config` と `scorepractice-gh-config`
 
 ## タブレットでの確認 (Checking on the Tablet)
 
@@ -78,7 +102,7 @@ PWA としてのインストールとオフライン動作には，HTTPS での�
 - 基本: 公開先（[ENV_03](ENV_03_管理者用環境構築手順.md)「アプリの公開先」）に置いたものを，タブレットの Chrome で開いて確認する
 - 公開前に手元で確かめたい場合: タブレットを USB でつなぎ，Chrome のポート転送（`chrome://inspect` → Port forwarding）で PC の `localhost` をタブレットから開く．`localhost` は HTTPS でなくても PWA の機能が動く
 
-※ 未検証（公開先が未決定のため，タブレットでの確認は実施していない．WSL2 上の開発サーバーへ LAN 経由で直接つなぐ方法は，WSL2 のネットワーク設定に左右されるため採らない）
+※ 未検証（GitHub リポジトリが未作成で公開前のため，タブレットでの確認は実施していない．WSL2 上の開発サーバーへ LAN 経由で直接つなぐ方法は，WSL2 のネットワーク設定に左右されるため採らない）
 
 ## アプリの外で使うツール (External Tools)
 

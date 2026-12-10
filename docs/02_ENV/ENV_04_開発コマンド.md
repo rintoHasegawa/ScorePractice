@@ -44,6 +44,14 @@
 | `npm install <パッケージ名>` | アプリ本体の依存を追加する |
 | `npm install -D <パッケージ名>` | 開発用の依存を追加する |
 
+## 公開 (Deploy)
+
+公開用のコマンドは無い．`main` に取り込まれると，GitHub Actions（`.github/workflows/deploy.yml`）が自動でビルドして GitHub Pages に公開する．
+
+| コマンド | 内容 |
+| --- | --- |
+| `BASE_PATH=/ScorePractice/ npm run build` | 公開時と同じ配信パスでビルドできるかを手元で確かめる |
+
 ## その他 (Miscellaneous)
 
 | コマンド | 内容 |

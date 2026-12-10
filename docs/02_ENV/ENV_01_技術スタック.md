@@ -34,6 +34,7 @@
 | テスト | Vitest | 単体テスト（再生のスケジュール計算・MusicXML の解釈等） |
 | 静的解析 | oxlint | 誤りやすい書き方の検出（Vite の公式テンプレートが採用しているものをそのまま使う） |
 | 整形 | Prettier | コードの書式の統一 |
+| 開発環境 | Dev Container（Docker Desktop + VS Code） | 開発に必要なツールをコンテナにまとめ，環境を再現できるようにする．WSL2 上で直接開発することもできる |
 
 ### アプリの外で使うもの (External Tools)
 
@@ -41,7 +42,7 @@
 | --- | --- | --- |
 | OMR | Audiveris（Windows 版） | PDF から MusicXML への変換 |
 | 楽譜の確認・修正 | MuseScore | 変換結果を再生して確かめ，誤認識を直して MusicXML を書き出す |
-| 公開先 | 静的ホスティング（候補: GitHub Pages，Cloudflare Pages） | ビルドしたアプリを HTTPS で配信する．環境構築で決める |
+| 公開先 | GitHub Pages | ビルドしたアプリを HTTPS で配信する．`main` への取り込み時に GitHub Actions が自動で公開する |
 
 ## 選定理由 (Rationale)
 
@@ -53,7 +54,7 @@
 - 楽譜データは端末内（IndexedDB）にだけ保存され，公開先には上がらない
 - ファイルの扱いや画面の常時点灯などで不便が出た場合は，同じコードを Capacitor で包んで APK にできる（その時点で Android Studio と JDK を導入する）
 
-※ PWA のインストールと Service Worker には HTTPS での配信が必要．そのため静的ホスティングを 1 つ使う．
+※ PWA のインストールと Service Worker には HTTPS での配信が必要．そのため静的ホスティングとして GitHub Pages を使う（無料プランでは公開リポジトリが必要なため，コードは公開される．楽譜は含まれない）．
 
 ### 再生位置の表示を OSMD で行う理由
 

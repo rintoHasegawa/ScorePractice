@@ -7,10 +7,11 @@
 | 手順 | 状況 |
 | --- | --- |
 | プロジェクトの初期化（Vite + React + TypeScript） | 実施済み |
+| Dev Container の設定（`.devcontainer/`） | 実施済み（ビルドと起動を確認） |
 | GitHub リポジトリの作成 | 未実施 |
 | GitHub リポジトリのセキュリティ設定 | 未実施（リポジトリ作成後に行う） |
 | 依存バージョン更新の設定（`.github/dependabot.yml`） | 作成済み（リポジトリを push した時点から動く） |
-| アプリの公開先の設定 | 未実施（公開先が未決定） |
+| アプリの公開先（GitHub Pages）の設定 | ワークフローは作成済み．GitHub 側の有効化は未実施（リポジトリ作成後に行う） |
 
 ## プロジェクトの初期化 (Project Initialization)
 
@@ -26,10 +27,10 @@
 未実施．以下はユーザーが行う．
 
 1. `gh auth login` でログインする
-2. リポジトリを作成して，リモートに登録する（公開範囲は「アプリの公開先」の選択に合わせる）
+2. リポジトリを作成して，リモートに登録する．無料プランで GitHub Pages を使うため，公開リポジトリにする（コードは誰でも見られる．楽譜は `samples/` で除外してあり含まれない）
 
    ```bash
-   gh repo create ScorePractice --private --source=. --remote=origin
+   gh repo create ScorePractice --public --source=. --remote=origin
    ```
 
 3. 最初の push は `/commit push` で行う（`main` ブランチはまだ無いため，初回の扱いは `/commit push` の案内に従う）
@@ -81,15 +82,24 @@ Dependabot alerts（既知の脆弱性の検出）と Dependabot security update
 
 ## アプリの公開先 (Hosting)
 
-PWA のインストールとオフライン動作には HTTPS での配信が必要なため，ビルド結果（`dist/`）を置く静的ホスティングを 1 つ使う．公開先はまだ決めていない．
+PWA のインストールとオフライン動作には HTTPS での配信が必要なため，ビルド結果（`dist/`）を GitHub Pages に置く．
 
-| 候補 | リポジトリの公開範囲 | 特徴 |
-| --- | --- | --- |
-| GitHub Pages | 無料プランでは公開リポジトリが必要 | GitHub だけで完結する．コードが公開される |
-| Cloudflare Pages | 非公開のままでよい | Cloudflare のアカウントが必要．コードを公開せずに済む |
+- 公開されるのはアプリ本体だけで，楽譜データは端末内にしか保存されない
+- アプリの URL は `https://<ユーザー名>.github.io/<リポジトリ名>/` になり，URL を知っていれば誰でも開ける
+- 無料プランでは公開リポジトリが必要なため，コードも公開される．非公開にしたくなった場合は Cloudflare Pages への移行を検討する
 
-- どちらを選んでも，公開されるのはアプリ本体だけで，楽譜データは端末内にしか保存されない
-- アプリの URL は誰でも開ける（URL を知っていれば使える）．楽譜を含まないため実害は小さいが，気になる場合は Cloudflare Access 等での制限を検討する
-- GitHub Pages を選ぶ場合，アプリの URL が `https://<ユーザー名>.github.io/ScorePractice/` になるため，`vite.config.ts` に `base: '/ScorePractice/'` の設定が必要になる
+### 仕組み
 
-公開先を決めた後，アカウントの作成・コンソールでの設定はユーザーが行う．手順は決定後に本書へ追記する．
+- `.github/workflows/deploy.yml` が，`main` に取り込まれるたびに `npm run check` → `npm run build` を実行し，通ったものだけを公開する（`docs/`・`.claude/`・Markdown だけの変更では動かない）
+- 配信パス（`/<リポジトリ名>/`）は，ワークフローが環境変数 `BASE_PATH` でビルドに渡す（`vite.config.ts` の `base`）．手元の開発では `/` のまま
+
+### GitHub 側の有効化
+
+リポジトリを作成して `main` に push した後，ユーザーが 1 度だけ行う．
+
+1. GitHub のリポジトリ画面で Settings → Pages を開く
+2. 「Build and deployment」の Source で「GitHub Actions」を選ぶ
+3. Actions タブで `deploy` を選び，「Run workflow」で 1 度実行する（以後は `main` への取り込みで自動実行される）
+4. 表示された URL をタブレットの Chrome で開き，メニューの「ホーム画面に追加」でインストールする
+
+※ 未検証（リポジトリが未作成のため．手元では `BASE_PATH=/ScorePractice/ npm run build` で，配信パスを付けたビルドが通ることだけ確認した）
