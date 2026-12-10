@@ -5,7 +5,7 @@ Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発す
 
 ## 開発進捗
 
-最新: 立ち上げフェーズ 3（環境構築）完了（GitHub リポジトリの作成・Pages の有効化・Dev Container 内でのログインはユーザー作業として未実施）．次はフェーズ 4（仕様設計）
+最新: 立ち上げフェーズ 4（仕様設計）の成果物をレビュー中（GitHub リポジトリの作成・Pages の有効化・Dev Container 内でのログインはユーザー作業として未実施）．次はフェーズ 5（規約整備）
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
@@ -86,7 +86,8 @@ Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発す
 
 ### 04_SPEC（仕様・設計）
 
-<!-- プロジェクト立ち上げ時に追加する -->
+- 画面と操作: docs/04_SPEC/SPEC_01_画面と操作.md
+- アーキテクチャ: docs/04_SPEC/SPEC_02_アーキテクチャ.md
 
 ### 05_TECH（技術設計）
 
