@@ -115,6 +115,11 @@ function normalizeMetronome(value: unknown): boolean {
   return typeof value === 'boolean' ? value : DEFAULT_SCORE_SETTINGS.metronome
 }
 
+/** コードを鳴らすか．真偽値でなければ省略する（省略はオフ．後から足した項目のため，保存済みのデータには無いことがある） */
+function normalizedChordsOf(value: unknown): Pick<PracticeSettings, 'chords'> {
+  return typeof value === 'boolean' ? { chords: value } : {}
+}
+
 /** ループの範囲．形が違う・開始が終了より後のものはループなし（null）にする */
 function normalizeLoop(value: unknown): LoopRange | null {
   if (!isObject(value)) return null
@@ -137,6 +142,7 @@ export function normalizeScoreSettings(value: unknown): ScoreSettings {
     baseBpmOverride: normalizeBaseBpmOverride(source.baseBpmOverride),
     hands: normalizeHands(source.hands),
     metronome: normalizeMetronome(source.metronome),
+    ...normalizedChordsOf(source.chords),
     loop: normalizeLoop(source.loop),
   }
 }
@@ -165,6 +171,7 @@ export function practiceSettingsOf(settings: ScoreSettings): PracticeSettings {
     tempoRate: settings.tempoRate,
     baseBpmOverride: settings.baseBpmOverride,
     metronome: settings.metronome,
+    ...(settings.chords === undefined ? {} : { chords: settings.chords }),
     loop: settings.loop,
   }
 }

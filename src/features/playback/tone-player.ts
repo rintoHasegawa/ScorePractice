@@ -1,8 +1,24 @@
 // Tone.js の薄い包み．ピアノ音源を読み込み，再生用データの音とカーソルの移動を再生の時計（Transport）に予約して鳴らす．
-// メトロノームとカウントのクリック音（合成音）も鳴らし，区間ループでは再生の時計のループ機能で範囲を繰り返す．
+// メトロノームとカウントのクリック音（合成音）とコード名のコード（両手の音とは別のピアノの音源）も鳴らし，
+// 区間ループでは再生の時計のループ機能で範囲を繰り返す．
 // Tone.js は大きいため，練習モードで初めて必要になったときに読み込む（playback-engine.ts から動的 import する）．
-import { Meter, Sampler, Synth, getDraw, getTransport, immediate, mtof, now, start } from 'tone'
+import {
+  Filter,
+  Meter,
+  Sampler,
+  Synth,
+  ToneAudioBuffers,
+  getDraw,
+  getTransport,
+  immediate,
+  mtof,
+  now,
+  start,
+} from 'tone'
+import type { ToneAudioNode } from 'tone'
 import { AppError } from '../../domain/app-error.ts'
+import { chordStrikeIndexToResume, chordStrikes } from '../../domain/chords.ts'
+import type { ChordStrike } from '../../domain/chords.ts'
 import { metronomeClicks } from '../../domain/metronome.ts'
 import type { CountInPattern } from '../../domain/metronome.ts'
 import { pianoSamples } from '../../domain/piano-samples.ts'
@@ -21,8 +37,31 @@ const PIANO_SAMPLE_BASE_URL = `${import.meta.env.BASE_URL}audio/piano/`
 /** 鍵盤から指を離した後，音が消えるまでの時間（秒） */
 const PIANO_RELEASE_SEC = 0.3
 
-/** すべての音を鳴らす強さ（0〜1．強弱記号は再生に反映しない: SPEC_01「再生の対象にしないもの」） */
+/**
+ * 柔らかい音色（NoteEvent.isSoft）の立ち上がりの時間（秒）．硬い打鍵音をぼかす
+ */
+const SOFT_ATTACK_SEC = 0.02
+
+/** 柔らかい音色の，指を離した後の余韻（秒）．ペダルを踏んだように前の音が残り，切れ目が聞こえないようにする */
+const SOFT_RELEASE_SEC = 1
+
+/** 柔らかい音色の高音を落とすローパスフィルタの周波数（Hz）．弱い打鍵の丸い音色に近づける */
+const SOFT_LOWPASS_HZ = 4500
+
+/**
+ * 柔らかい音色を鳴らす Sampler の数．同じ高さの音を少し重ねて打ち直す（トレモロ）ため，高さごとに順に使い回す
+ * （Sampler は同じ高さの音をまとめて止めるので，1 つだと前の音の鳴り終わりで次の音まで止まる）
+ */
+const SOFT_SAMPLER_COUNT = 3
+
+/**
+ * 両手の音を鳴らす強さ（0〜1．強弱記号は再生に反映しない: SPEC_01「再生の対象にしないもの」）．
+ * 装飾音等の音は，これに NoteEvent.velocity を掛ける
+ */
 const NOTE_VELOCITY = 0.8
+
+/** コードを鳴らす強さ（0〜1．両手の音（NOTE_VELOCITY）より控えめにし，メロディを邪魔しない） */
+const CHORD_VELOCITY = 0.5
 
 /** 秒をミリ秒に直す */
 const MS_PER_SEC = 1000
@@ -82,6 +121,12 @@ export interface PlaybackDebugLog {
    * isCountIn はカウント（再生前の 1 小節分）か（false ならメトロノーム）
    */
   clicks: { audioTime: number; isDownbeat: boolean; isCountIn: boolean }[]
+  /**
+   * 鳴らしたコード．audioTime は鳴る AudioContext の時刻（秒），midis は鳴らした音（MIDI ノート番号．低い順），
+   * chordIndex は予約している楽譜（score．ループ中はループ用の再生用データ）の chords の添字，
+   * beat は鳴らし始めた位置（拍数．途中から始めたときは始めた位置）
+   */
+  chords: { audioTime: number; midis: number[]; chordIndex: number; beat: number }[]
   /** 区間ループで範囲の頭に戻った時刻（AudioContext の時刻．秒） */
   loopWraps: { audioTime: number }[]
   /**
@@ -101,22 +146,62 @@ declare global {
   }
 }
 
-/** ピアノ音源を読み込む．読み込めなかったときは AppError で失敗する */
-async function loadPianoSampler(): Promise<Sampler> {
+/** ピアノ音源（サンプルの音）を読み込む．読み込めなかったときは AppError で失敗する */
+async function loadPianoBuffers(): Promise<ToneAudioBuffers> {
   const urls: Record<number, string> = {}
   for (const sample of pianoSamples()) urls[sample.midi] = sample.fileName
-  return await new Promise<Sampler>((resolve, reject) => {
-    const sampler: Sampler = new Sampler({
+  return await new Promise<ToneAudioBuffers>((resolve, reject) => {
+    const buffers: ToneAudioBuffers = new ToneAudioBuffers({
       urls,
       baseUrl: PIANO_SAMPLE_BASE_URL,
-      release: PIANO_RELEASE_SEC,
-      onload: () => resolve(sampler),
+      onload: () => resolve(buffers),
       onerror: (error: Error) => {
-        sampler.dispose()
+        buffers.dispose()
         reject(audioLoadError(error))
       },
     })
   })
+}
+
+/**
+ * 読み込んだピアノ音源で鳴らす Sampler を作る．
+ * 両手の音とコードの音を別の Sampler で鳴らすため（Sampler は同じ高さの音をまとめて止めるので，分けないと
+ * コードを止めたときに同じ高さの両手の音まで止まる），読み込んだ音を共有して 2 つ作る（読み込み直さない）
+ */
+function createPianoSampler(buffers: ToneAudioBuffers): Sampler {
+  return new Sampler({ urls: sharedUrls(buffers), release: PIANO_RELEASE_SEC }).toDestination()
+}
+
+/** 読み込んだピアノ音源を，Sampler に渡す形にする（読み込み直さず共有する） */
+function sharedUrls(
+  buffers: ToneAudioBuffers,
+): Record<number, ReturnType<ToneAudioBuffers['get']>> {
+  const urls: Record<number, ReturnType<ToneAudioBuffers['get']>> = {}
+  for (const sample of pianoSamples()) urls[sample.midi] = buffers.get(sample.midi)
+  return urls
+}
+
+/** 柔らかい音色の経路（SOFT_SAMPLER_COUNT 個の Sampler と，それらをまとめて通すローパスフィルタ） */
+interface SoftVoice {
+  samplers: Sampler[]
+  filter: Filter
+}
+
+/**
+ * 柔らかい音色の経路を作る．同じ読み込んだ音源を共有し，立ち上がりをぼかし，余韻を長くし，
+ * ローパスフィルタを通して出力へつなぐ（音源の強さの段階が 1 つだけのため，弱い音も硬い打鍵音のまま
+ * 音量だけ下がるのを和らげる）
+ */
+function createSoftVoice(buffers: ToneAudioBuffers): SoftVoice {
+  const filter = new Filter({ type: 'lowpass', frequency: SOFT_LOWPASS_HZ }).toDestination()
+  const samplers = Array.from({ length: SOFT_SAMPLER_COUNT }, () =>
+    new Sampler({
+      urls: sharedUrls(buffers),
+      attack: SOFT_ATTACK_SEC,
+      release: SOFT_RELEASE_SEC,
+    }).connect(filter),
+  )
+  return { samplers, filter }
 }
 
 /** 音源の読み込みの失敗を，利用者向けのメッセージの AppError に包む */
@@ -130,16 +215,17 @@ function audioLoadError(error: unknown): AppError {
 }
 
 /** 開発時だけ，鳴らした音の記録を用意する */
-function createDebugLog(sampler: Sampler): PlaybackDebugLog | null {
+function createDebugLog(outputs: readonly ToneAudioNode[]): PlaybackDebugLog | null {
   if (!import.meta.env.DEV) return null
   const meter = new Meter({ normalRange: true, smoothing: 0 })
-  sampler.connect(meter)
+  for (const output of outputs) output.connect(meter)
   const log: PlaybackDebugLog = {
     score: null,
     starts: [],
     notes: [],
     steps: [],
     clicks: [],
+    chords: [],
     loopWraps: [],
     loopSourceStepIndices: null,
     outputLevel: () => {
@@ -151,6 +237,7 @@ function createDebugLog(sampler: Sampler): PlaybackDebugLog | null {
       log.notes = []
       log.steps = []
       log.clicks = []
+      log.chords = []
       log.loopWraps = []
     },
   }
@@ -184,6 +271,12 @@ function clickFrequencyOf(isDownbeat: boolean): number {
  */
 export class TonePlayer {
   readonly #sampler: Sampler
+  /** コードを鳴らす Sampler（両手の音とは分ける．createPianoSampler を参照） */
+  readonly #chordSampler: Sampler
+  /** 柔らかい音色（NoteEvent.isSoft）で両手の音を鳴らす経路 */
+  readonly #softVoice: SoftVoice
+  /** 柔らかい音色の Sampler を，高さ（MIDI ノート番号）ごとに次に使う番号 */
+  readonly #nextSoftSamplerByMidi = new Map<number, number>()
   /** メトロノームのクリック音 */
   readonly #metronomeSynth: Synth
   readonly #callbacks: TonePlayerCallbacks
@@ -198,6 +291,17 @@ export class TonePlayer {
   /** カウントの後に再生の時計を動かし始める予定（カウント中だけ．startBeat は始める位置の拍数，time は動き始める時刻） */
   #pendingStart: { startBeat: number; time: number } | null = null
   #startTimer: number | null = null
+  /** コードを鳴らすか（鳴らす直前に見る．再生中の切り替えがすぐ効く） */
+  #isChordsEnabled = false
+  /** 予約しているコードを鳴らす位置と長さ（今の score から作ったもの） */
+  #chordStrikes: ChordStrike[] = []
+  /**
+   * 鳴っているコード（strikeIndex は #chordStrikes の添字，time は鳴り始める AudioContext の時刻）．
+   * 次のコードを鳴らすとき・その 1 回の鳴り終わりの予約で止める
+   */
+  #soundingChord: { strikeIndex: number; midis: readonly number[]; time: number } | null = null
+  /** 途中から始めたときに，始める位置でコードを鳴らす 1 回だけの予約（再生の時計の予約の ID）．無ければ null */
+  #resumeChordEventId: number | null = null
   /** 鳴らす手（鳴らす直前に見る．再生中の切り替えがすぐ効く） */
   #audibleHands: ReadonlySet<Hand> = new Set<Hand>(['right', 'left'])
   /** 楽譜に書かれたテンポに掛ける倍率（テンポの割合と基準テンポの上書きを合わせたもの．1 = 楽譜のとおり） */
@@ -207,8 +311,11 @@ export class TonePlayer {
    * 再生の時計は先読みして予約を呼ぶため，倍率を変えた時点でまだ効いていない切り替えを入れ直すのに使う．
    */
   #lastTempoChange: { bpm: number; time: number } | null = null
-  /** 今の再生で鳴らし始めた音（PlaybackScore.notes の添字 → 鳴り始める AudioContext の時刻）．鳴らしていない音を止めないために使う */
-  #soundingNotes = new Map<number, number>()
+  /**
+   * 今の再生で鳴らし始めた音（PlaybackScore.notes の添字 → 鳴り始める AudioContext の時刻と，鳴らした Sampler）．
+   * 鳴らしていない音を止めないため，止めるときに鳴らした Sampler で止めるために使う
+   */
+  #soundingNotes = new Map<number, { time: number; sampler: Sampler }>()
   /** 再生を始めるたびに増やす番号．止めた後に届いた古い知らせを捨てるために使う */
   #session = 0
   /**
@@ -219,11 +326,18 @@ export class TonePlayer {
   #activeFrom = Number.POSITIVE_INFINITY
   #endTimer: number | null = null
 
-  private constructor(sampler: Sampler, callbacks: TonePlayerCallbacks) {
+  private constructor(
+    sampler: Sampler,
+    chordSampler: Sampler,
+    softVoice: SoftVoice,
+    callbacks: TonePlayerCallbacks,
+  ) {
     this.#sampler = sampler
+    this.#chordSampler = chordSampler
+    this.#softVoice = softVoice
     this.#metronomeSynth = createClickSynth()
     this.#callbacks = callbacks
-    this.#debugLog = createDebugLog(sampler)
+    this.#debugLog = createDebugLog([sampler, chordSampler, softVoice.filter])
     // ループの終わりに着いた時刻に，鳴っている音を止める（範囲の終わりで鳴り終わる音の予約は，
     // 再生の時計がループの終わりの位置の予約を呼ばずに頭へ戻るため呼ばれない）
     getTransport().on('loop', (time: number) => this.#handleLoop(time))
@@ -244,9 +358,13 @@ export class TonePlayer {
         { cause: error },
       )
     }
-    const sampler = await loadPianoSampler()
-    sampler.toDestination()
-    return new TonePlayer(sampler, callbacks)
+    const buffers = await loadPianoBuffers()
+    return new TonePlayer(
+      createPianoSampler(buffers),
+      createPianoSampler(buffers),
+      createSoftVoice(buffers),
+      callbacks,
+    )
   }
 
   /**
@@ -260,6 +378,7 @@ export class TonePlayer {
     transport.loop = false
     this.#isLoop = false
     this.#score = score
+    this.#chordStrikes = score === null ? [] : chordStrikes(score)
     if (this.#debugLog !== null) {
       this.#debugLog.score = score
       this.#debugLog.loopSourceStepIndices = loop === null ? null : [...loop.sourceStepIndices]
@@ -283,8 +402,28 @@ export class TonePlayer {
     }
     for (const note of timeline.notes) {
       transport.schedule(
-        (time) => this.#attackNote(note.noteIndex, note.midi, note.hand, time),
+        (time) =>
+          this.#attackNote(
+            note.noteIndex,
+            note.midi,
+            note.hand,
+            note.velocity ?? 1,
+            note.isSoft === true,
+            time,
+          ),
         toTicks(note.startTicks),
+      )
+    }
+    // コードも両手の音と同じく，鳴り終わりを先に入れる．オフでも予約しておき，鳴らす直前にオンかを見る
+    for (const [strikeIndex, strike] of this.#chordStrikes.entries()) {
+      const startTicks = beatsToTicks(strike.time)
+      const endTicks = Math.max(startTicks + 1, beatsToTicks(strike.time + strike.duration))
+      transport.schedule((time) => this.#releaseChord(strikeIndex, time), toTicks(endTicks))
+    }
+    for (const [strikeIndex, strike] of this.#chordStrikes.entries()) {
+      transport.schedule(
+        (time) => this.#attackChord(strikeIndex, strike.time, time),
+        toTicks(beatsToTicks(strike.time)),
       )
     }
     for (const tempo of timeline.tempos) {
@@ -330,6 +469,7 @@ export class TonePlayer {
     // 小数の誤差なく一致するようにする（テンポの積分の起点が始めた時刻になるため）
     if (startTime !== requestTime) transport.bpm.setValueAtTime(bpm, startTime)
     this.#activeFrom = startTime
+    this.#scheduleResumeChord(startBeat)
     transport.start(startTime, toTicks(beatsToTicks(startBeat)))
     this.#debugLog?.starts.push({ audioTime: startTime, startBeat, stepIndex })
   }
@@ -342,6 +482,25 @@ export class TonePlayer {
   }
 
   /**
+   * コードを鳴らすかを変える．予約済みのコードは鳴らす直前にこの値を見るため，再生中でもすぐ効く．
+   * 再生中にオフにしたら鳴っているコードをすぐ止め，オンにしたらその位置で効いているコードをすぐ鳴らす
+   */
+  setChordsEnabled(isEnabled: boolean): void {
+    if (this.#isChordsEnabled === isEnabled) return
+    this.#isChordsEnabled = isEnabled
+    const changeTime = now()
+    if (!isEnabled) {
+      this.#silenceChord(changeTime)
+      return
+    }
+    const transport = getTransport()
+    if (this.#score === null || transport.state !== 'started' || this.#isStale(changeTime)) return
+    const beat = ticksToBeats(transport.getTicksAtTime(changeTime))
+    const strikeIndex = chordStrikeIndexToResume(this.#chordStrikes, beat)
+    if (strikeIndex !== null) this.#attackChord(strikeIndex, beat, changeTime)
+  }
+
+  /**
    * 鳴らす手を変える．再生中なら，鳴らさなくなった手の鳴っている音をすぐ止める．
    * ※ Sampler は同じ高さの音をまとめて止めるため，もう片方の手が同じ高さの音を鳴らしていれば，それも止まる
    */
@@ -350,11 +509,11 @@ export class TonePlayer {
     const score = this.#score
     if (score === null) return
     const stopTime = now()
-    for (const [noteIndex, attackTime] of this.#soundingNotes) {
+    for (const [noteIndex, sounding] of this.#soundingNotes) {
       const note = score.notes[noteIndex]
       if (note === undefined || this.#audibleHands.has(note.hand)) continue
       // 先読みで鳴り始めを予約済みの音は，鳴り始める時刻で止める（それより前に止めると止まらないため）
-      this.#sampler.triggerRelease(frequencyOf(note.midi), Math.max(stopTime, attackTime))
+      sounding.sampler.triggerRelease(frequencyOf(note.midi), Math.max(stopTime, sounding.time))
       this.#soundingNotes.delete(noteIndex)
     }
   }
@@ -405,6 +564,10 @@ export class TonePlayer {
       window.clearTimeout(this.#startTimer)
       this.#startTimer = null
     }
+    if (this.#resumeChordEventId !== null) {
+      getTransport().clear(this.#resumeChordEventId)
+      this.#resumeChordEventId = null
+    }
     // 予約済みでまだ鳴っていないカウントのクリック音も鳴らさないよう，音源ごと捨てる
     this.#countInSynth?.dispose()
     this.#countInSynth = null
@@ -414,6 +577,9 @@ export class TonePlayer {
     // 先読みで予約済みの，まだ動かしていないカーソルの移動を取り消す
     getDraw().cancel(0)
     this.#sampler.releaseAll(stopTime)
+    this.#chordSampler.releaseAll(stopTime)
+    for (const sampler of this.#softVoice.samplers) sampler.releaseAll(stopTime)
+    this.#soundingChord = null
     this.#soundingNotes.clear()
     this.#lastTempoChange = null
   }
@@ -478,12 +644,13 @@ export class TonePlayer {
     if (!this.#isLoop || this.#isStale(time)) return
     const score = this.#score
     if (score !== null) {
-      for (const noteIndex of this.#soundingNotes.keys()) {
+      for (const [noteIndex, sounding] of this.#soundingNotes) {
         const note = score.notes[noteIndex]
-        if (note !== undefined) this.#sampler.triggerRelease(frequencyOf(note.midi), time)
+        if (note !== undefined) sounding.sampler.triggerRelease(frequencyOf(note.midi), time)
       }
     }
     this.#soundingNotes.clear()
+    this.#silenceChord(time)
     this.#debugLog?.loopWraps.push({ audioTime: time })
   }
 
@@ -493,19 +660,110 @@ export class TonePlayer {
     getTransport().bpm.setValueAtTime(bpm * this.#tempoFactor, time)
   }
 
-  #attackNote(noteIndex: number, midi: number, hand: Hand, time: number): void {
+  /**
+   * @param velocity 強さ（ふつうの音に対する割合．0〜1）
+   * @param isSoft 柔らかい音色で鳴らすか（NoteEvent.isSoft）
+   */
+  #attackNote(
+    noteIndex: number,
+    midi: number,
+    hand: Hand,
+    velocity: number,
+    isSoft: boolean,
+    time: number,
+  ): void {
     // 片手再生のため，両手の音をすべて予約しておき，鳴らす直前に鳴らす手かを見る（SPEC_02「再生の仕組み」）
     if (!this.#audibleHands.has(hand) || this.#isStale(time)) return
-    this.#sampler.triggerAttack(frequencyOf(midi), time, NOTE_VELOCITY)
-    this.#soundingNotes.set(noteIndex, time)
+    const sampler = isSoft ? this.#nextSoftSampler(midi) : this.#sampler
+    sampler.triggerAttack(frequencyOf(midi), time, NOTE_VELOCITY * velocity)
+    this.#soundingNotes.set(noteIndex, { time, sampler })
     this.#debugLog?.notes.push({ noteIndex, midi, hand, audioTime: time })
   }
 
   #releaseNote(noteIndex: number, midi: number, time: number): void {
     if (this.#isStale(time)) return
     // 途中から再生したときの，鳴らし始めていない音の鳴り終わりで，同じ高さの別の音を止めない
-    if (!this.#soundingNotes.delete(noteIndex)) return
-    this.#sampler.triggerRelease(frequencyOf(midi), time)
+    const sounding = this.#soundingNotes.get(noteIndex)
+    if (sounding === undefined) return
+    this.#soundingNotes.delete(noteIndex)
+    sounding.sampler.triggerRelease(frequencyOf(midi), time)
+  }
+
+  /**
+   * 柔らかい音色で次に使う Sampler．同じ高さでは順に替え，少し重ねて打ち直した前の音の鳴り終わりで
+   * 次の音まで止めないようにする
+   */
+  #nextSoftSampler(midi: number): Sampler {
+    const samplers = this.#softVoice.samplers
+    const index = this.#nextSoftSamplerByMidi.get(midi) ?? 0
+    this.#nextSoftSamplerByMidi.set(midi, (index + 1) % samplers.length)
+    const sampler = samplers[index]
+    if (sampler === undefined) throw new Error(`柔らかい音色の Sampler がありません: ${index}`)
+    return sampler
+  }
+
+  /**
+   * 途中の位置から再生を始めるとき，始める位置がコードを鳴らしている途中なら，始める位置でそのコードを鳴らす予約を
+   * 1 回だけ入れる（ループで頭に戻った後にもう一度呼ばれないよう，1 回きりの予約にする）．
+   * 鳴り終わりは，その 1 回のもとの鳴り終わりの予約で止まる
+   * @param startBeat 再生を始める位置（拍数）
+   */
+  #scheduleResumeChord(startBeat: number): void {
+    const strikeIndex = chordStrikeIndexToResume(this.#chordStrikes, startBeat)
+    if (strikeIndex === null) return
+    this.#resumeChordEventId = getTransport().scheduleOnce(
+      (time) => {
+        this.#resumeChordEventId = null
+        this.#attackChord(strikeIndex, startBeat, time)
+      },
+      toTicks(beatsToTicks(startBeat)),
+    )
+  }
+
+  /**
+   * コードを鳴らす（#chordStrikes の strikeIndex 番目）．鳴っているコードがあれば，先に止める
+   * @param beat 鳴らし始める位置（拍数．開発時の記録に使う）
+   */
+  #attackChord(strikeIndex: number, beat: number, time: number): void {
+    if (!this.#isChordsEnabled || this.#isStale(time)) return
+    const strike = this.#chordStrikes[strikeIndex]
+    if (strike === undefined) return
+    const sounding = this.#soundingChord
+    // 同じ 1 回を同じ時刻に 2 度鳴らさない（再生の時計が同じ予約を続けて呼ぶことがあったため）
+    if (
+      sounding !== null &&
+      sounding.strikeIndex === strikeIndex &&
+      Math.abs(sounding.time - time) < STALE_TICK_TOLERANCE_SEC
+    ) {
+      return
+    }
+    this.#silenceChord(time)
+    const frequencies = strike.midis.map(frequencyOf)
+    this.#chordSampler.triggerAttack(frequencies, time, CHORD_VELOCITY)
+    this.#soundingChord = { strikeIndex, midis: strike.midis, time }
+    this.#debugLog?.chords.push({
+      audioTime: time,
+      midis: [...strike.midis],
+      chordIndex: strike.chordIndex,
+      beat,
+    })
+  }
+
+  /** strikeIndex 番目のコードの鳴り終わり．そのコードが鳴っているときだけ止める（次のコードを止めない） */
+  #releaseChord(strikeIndex: number, time: number): void {
+    if (this.#isStale(time) || this.#soundingChord?.strikeIndex !== strikeIndex) return
+    this.#silenceChord(time)
+  }
+
+  /** 鳴っているコードを止める（先読みで鳴り始めを予約済みなら，鳴り始める時刻で止める） */
+  #silenceChord(time: number): void {
+    const sounding = this.#soundingChord
+    if (sounding === null) return
+    this.#chordSampler.triggerRelease(
+      sounding.midis.map(frequencyOf),
+      Math.max(time, sounding.time),
+    )
+    this.#soundingChord = null
   }
 
   #drawStep(stepIndex: number, time: number): void {

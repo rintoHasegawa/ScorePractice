@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
+import { GRACE_NOTE_BEATS, GRACE_VELOCITY } from './grace-notes.ts'
 import {
   buildPlaybackScore,
+  collectChords,
   collectTempoMarks,
   handOfStaff,
   layOutMeasures,
@@ -8,11 +10,19 @@ import {
 } from './playback-score-builder.ts'
 import type {
   TiedNoteEvent,
+  WalkedChord,
   WalkedMeasure,
   WalkedNote,
   WalkedPosition,
 } from './playback-score-builder.ts'
-import type { Hand } from './playback-score.ts'
+import type { Hand, NoteEvent } from './playback-score.ts'
+import type { Swing } from './swing.ts'
+import {
+  TREMOLO_MAX_VELOCITY,
+  TREMOLO_MIN_VELOCITY,
+  TREMOLO_OVERLAP_SEC,
+  tremoloPartScale,
+} from './tremolo.ts'
 
 // 再生用データの組み立て（SPEC_02「再生用データ」）を確かめる．
 // 長さの入力は全音符 = 1，出力は拍数（4 分音符 = 1）．
@@ -626,5 +636,702 @@ describe('buildPlaybackScore', () => {
         measures: [measure(0, [position(0, [walkedNote(60, 1, { staffIndex: -1 })])])],
       }),
     ).toThrow(Error)
+  })
+})
+
+describe('collectChords', () => {
+  /** コード名を作る（小節の頭からの位置は全音符 = 1） */
+  function walkedChord(
+    offsetWholeNotes: number,
+    rootPitchClass: number,
+    kindName: string | null = 'major',
+    bassPitchClass: number | null = null,
+  ): WalkedChord {
+    return { offsetWholeNotes, rootPitchClass, kindName, bassPitchClass }
+  }
+
+  test('小節の中の位置を，再生順の拍数にする', () => {
+    const walked = [
+      measure(0, [], { chords: [walkedChord(0, 0)] }),
+      measure(1, [], { chords: [walkedChord(1 / 2, 7)] }),
+    ]
+    expect(collectChords(walked, layOutMeasures(walked)).map((c) => c.time)).toEqual([0, 6])
+  })
+
+  test('種類の名前（OSMD の名前）を MusicXML の種類にそろえ，根音とベース音を引き継ぐ', () => {
+    const walked = [measure(0, [], { chords: [walkedChord(0, 2, 'minorseventh', 9)] })]
+    expect(collectChords(walked, layOutMeasures(walked))).toEqual([
+      { time: 0, rootPitchClass: 2, kind: 'minor-seventh', bassPitchClass: 9 },
+    ])
+  })
+
+  test('読めなかった種類（null）は長三和音になる', () => {
+    const walked = [measure(0, [], { chords: [walkedChord(0, 0, null)] })]
+    expect(collectChords(walked, layOutMeasures(walked))[0]?.kind).toBe('major')
+  })
+
+  test('小節の中のコード名は位置の順に並べる', () => {
+    const walked = [measure(0, [], { chords: [walkedChord(1 / 2, 7), walkedChord(0, 0)] })]
+    expect(collectChords(walked, layOutMeasures(walked)).map((c) => c.rootPitchClass)).toEqual([
+      0, 7,
+    ])
+  })
+
+  test('同じ位置に 2 つあるときは，先のもの（上の段のもの）を使う', () => {
+    const walked = [measure(0, [], { chords: [walkedChord(0, 0), walkedChord(0, 9, 'minor')] })]
+    expect(collectChords(walked, layOutMeasures(walked))).toEqual([
+      { time: 0, rootPitchClass: 0, kind: 'major', bassPitchClass: null },
+    ])
+  })
+
+  test('繰り返しで 2 度通る小節のコード名は，2 度入る', () => {
+    const m1 = measure(1, [], { chords: [walkedChord(0, 7)] })
+    const walked = [measure(0, [], { chords: [walkedChord(0, 0)] }), m1, m1]
+    expect(collectChords(walked, layOutMeasures(walked)).map((c) => c.time)).toEqual([0, 4, 8])
+  })
+
+  test('N.C.（none）もコード名として入る', () => {
+    const walked = [measure(0, [], { chords: [walkedChord(0, 0, 'none')] })]
+    expect(collectChords(walked, layOutMeasures(walked))[0]?.kind).toBe('none')
+  })
+
+  test('コード名の無い小節だけなら空になる', () => {
+    const walked = [measure(0, []), measure(1, [])]
+    expect(collectChords(walked, layOutMeasures(walked))).toEqual([])
+  })
+
+  test('buildPlaybackScore は，コード名の無い楽譜では chords を省く', () => {
+    expect('chords' in buildPlaybackScore({ measures: [wholeNoteMeasure(0, 60)] })).toBe(false)
+  })
+
+  test('buildPlaybackScore は，コード名のある楽譜では chords を入れる', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, [position(0, [walkedNote(60, 1)])], { chords: [walkedChord(0, 0)] })],
+    })
+    expect(score.chords).toEqual([
+      { time: 0, rootPitchClass: 0, kind: 'major', bassPitchClass: null },
+    ])
+  })
+})
+
+describe('buildPlaybackScore: 奏法の無い楽譜', () => {
+  test('強さ（velocity）と音色（isSoft）を付けない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { isTiedToNext: true }), walkedNote(48, 1 / 2)]),
+          position(1 / 2, [walkedNote(60, 1 / 2, { isTiedFromPrevious: true })]),
+        ]),
+      ],
+    })
+    expect(score.notes.every((n) => !('velocity' in n) && !('isSoft' in n))).toBe(true)
+  })
+})
+
+describe('buildPlaybackScore: スウィング', () => {
+  /** 8 分のスウィング 2:1 */
+  const SWING: Swing = { first: 2, second: 1, unitBeats: 0.5 }
+
+  /** 8 分音符を 4 つ並べた位置（スウィングの指定つき） */
+  function eighths(swing: Swing | null): WalkedPosition[] {
+    return [0, 1, 2, 3].map((i) =>
+      position(i / 8, [walkedNote(60 + i, 1 / 8)], swing === null ? {} : { swing }),
+    )
+  }
+
+  test('拍の裏で始まる音の頭を 2:1 の位置へ遅らせ，その位置で終わる音の終わりも合わせる', () => {
+    const score = buildPlaybackScore({ measures: [measure(0, eighths(SWING))] })
+    expect(score.notes.map((n) => [n.time, n.duration])).toEqual([
+      [0, expect.closeTo(2 / 3)],
+      [expect.closeTo(2 / 3), expect.closeTo(1 / 3)],
+      [1, expect.closeTo(2 / 3)],
+      [expect.closeTo(1 + 2 / 3), expect.closeTo(1 / 3)],
+    ])
+  })
+
+  test('カーソルの位置も同じだけ動かす（止まる位置の数は変えない）', () => {
+    const score = buildPlaybackScore({ measures: [measure(0, eighths(SWING))] })
+    expect(score.steps.map((s) => s.time)).toEqual(
+      [0, 2 / 3, 1, 1 + 2 / 3].map((v) => expect.closeTo(v)),
+    )
+  })
+
+  test('<straight/> で解除した後は動かさない', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, eighths(SWING)), measure(1, eighths(null))],
+    })
+    expect(score.notes.slice(4).map((n) => n.time)).toEqual([4, 4.5, 5, 5.5])
+  })
+
+  test('3 連符の位置は動かさない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(
+          0,
+          [0, 1, 2].map((i) => position(i / 12, [walkedNote(60 + i, 1 / 12)], { swing: SWING })),
+        ),
+      ],
+    })
+    expect(score.notes.map((n) => n.time)).toEqual([0, 1 / 3, 2 / 3].map((v) => expect.closeTo(v)))
+  })
+
+  test('コード名の位置も同じだけ動かす', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, eighths(SWING), {
+          chords: [
+            { offsetWholeNotes: 1 / 8, rootPitchClass: 0, kindName: 'major', bassPitchClass: null },
+          ],
+        }),
+      ],
+    })
+    expect(score.chords?.[0]?.time).toBeCloseTo(2 / 3)
+  })
+
+  test('小節の数と長さは変えない', () => {
+    const score = buildPlaybackScore({ measures: [measure(0, eighths(SWING))] })
+    expect(score.measures.map((m) => [m.startTime, m.duration])).toEqual([[0, 4]])
+  })
+})
+
+describe('buildPlaybackScore: トレモロ', () => {
+  /** トレモロの音（斜線 1 本＝8 分で打つ） */
+  function tremoloNote(
+    midi: number,
+    lengthWholeNotes: number,
+    overrides: Partial<WalkedNote> = {},
+  ) {
+    return walkedNote(midi, lengthWholeNotes, { tremoloStrokes: 1, ...overrides })
+  }
+
+  /** 高さで絞った音（位置の順） */
+  function notesOf(notes: readonly NoteEvent[], midi: number): NoteEvent[] {
+    return notes.filter((n) => n.midi === midi)
+  }
+
+  test('1 つの音は，同じ音を書かれた刻みで連打する（♩= 120・2 拍・8 分で 4 打）', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, [position(0, [tremoloNote(60, 1 / 2)])])],
+    })
+    expect(notesOf(score.notes, 60)).toHaveLength(4)
+  })
+
+  test('最初の 1 打は元の強さ・ふつうの音色，以降は柔らかい音色で 0.7〜0.92 の強さになる', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, [position(0, [tremoloNote(60, 1 / 2)])])],
+    })
+    const [first, ...rest] = notesOf(score.notes, 60)
+    expect(first === undefined ? null : ['velocity' in first, 'isSoft' in first]).toEqual([
+      false,
+      false,
+    ])
+    for (const n of rest) {
+      expect(n.isSoft).toBe(true)
+      expect(n.velocity).toBeGreaterThanOrEqual(TREMOLO_MIN_VELOCITY)
+      expect(n.velocity).toBeLessThanOrEqual(TREMOLO_MAX_VELOCITY)
+    }
+  })
+
+  test('最後の 1 打は音の終わりまで鳴らす', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, [position(0, [tremoloNote(60, 1 / 2)]), position(1 / 2, [])])],
+    })
+    const last = notesOf(score.notes, 60).at(-1)
+    expect(last === undefined ? null : last.time + last.duration).toBeCloseTo(2)
+  })
+
+  test('各打は次の打の頭から 0.11 秒後まで鳴らし続ける', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, [position(0, [tremoloNote(60, 1 / 2)])])],
+    })
+    const [first, second] = notesOf(score.notes, 60)
+    const overlapBeats = (TREMOLO_OVERLAP_SEC * 120) / 60
+    expect(first === undefined ? null : first.time + first.duration).toBeCloseTo(
+      (second?.time ?? Number.NaN) + overlapBeats,
+    )
+  })
+
+  test('片手のオクターブ（C5・C6）は，低い音から 2 組に分けて交互に打つ', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, [position(0, [tremoloNote(72, 1 / 2), tremoloNote(84, 1 / 2)])])],
+    })
+    const order = [...score.notes].sort((a, b) => a.time - b.time).map((n) => n.midi)
+    expect(order).toEqual([72, 84, 72, 84])
+  })
+
+  test('交互に打つとき，後の組の最初の 1 打も元の強さ・ふつうの音色で鳴らす', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, [position(0, [tremoloNote(72, 1 / 2), tremoloNote(84, 1 / 2)])])],
+    })
+    const [firstHigh] = notesOf(score.notes, 84)
+    expect(
+      firstHigh === undefined ? null : ['velocity' in firstHigh, 'isSoft' in firstHigh],
+    ).toEqual([false, false])
+  })
+
+  test('片手の C2・G2・C3 は，C2 と G2+C3 に分けて交互に打ち，G2+C3 を約 0.87 倍に弱める', () => {
+    const staff = { staffIndex: 1 }
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            tremoloNote(36, 1 / 2, staff),
+            tremoloNote(43, 1 / 2, staff),
+            tremoloNote(48, 1 / 2, staff),
+          ]),
+        ]),
+      ],
+    })
+    const [firstG] = notesOf(score.notes, 43)
+    const [firstC2] = notesOf(score.notes, 36)
+    expect({
+      lowFirst: firstC2?.time,
+      pairTogether: notesOf(score.notes, 43).map((n) => n.time),
+      scale: firstG?.velocity,
+      soft: firstG?.isSoft,
+    }).toEqual({
+      lowFirst: 0,
+      pairTogether: notesOf(score.notes, 48).map((n) => n.time),
+      scale: expect.closeTo(tremoloPartScale(2, 1)),
+      soft: undefined,
+    })
+  })
+
+  test('両手に同じ位置のトレモロがあれば，左手 → 右手 → 左手 … と手の間で交互に打つ', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [tremoloNote(72, 1 / 2), tremoloNote(48, 1 / 2, { staffIndex: 1 })]),
+        ]),
+      ],
+    })
+    const order = [...score.notes].sort((a, b) => a.time - b.time).map((n) => n.hand)
+    expect(order).toEqual(['left', 'right', 'left', 'right'])
+  })
+
+  test('両手のトレモロで，片方の手を消すと残った手は自分の番の打だけになる（半分の数）', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [tremoloNote(72, 1 / 2), tremoloNote(48, 1 / 2, { staffIndex: 1 })]),
+        ]),
+      ],
+    })
+    expect(score.notes.filter((n) => n.hand === 'right')).toHaveLength(2)
+  })
+
+  test('タイで続く次の音にもトレモロがあれば，続けて打ち直し，続きの最初の 1 打も柔らかい音色で鳴らす', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [position(0, [tremoloNote(60, 1, { isTiedToNext: true })])]),
+        measure(1, [position(0, [tremoloNote(60, 1 / 2, { isTiedFromPrevious: true })])]),
+      ],
+    })
+    const continued = notesOf(score.notes, 60).filter((n) => n.time >= 4 - 1e-9)
+    expect({ count: continued.length, firstSoft: continued[0]?.isSoft }).toEqual({
+      count: 4,
+      firstSoft: true,
+    })
+  })
+
+  test('タイで続く次の音にもトレモロがあれば，前の最後の 1 打を続きの最初の打の頭から 0.11 秒後まで伸ばす', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [position(0, [tremoloNote(60, 1, { isTiedToNext: true })])]),
+        measure(1, [position(0, [tremoloNote(60, 1 / 2, { isTiedFromPrevious: true })])]),
+      ],
+    })
+    const before = notesOf(score.notes, 60).filter((n) => n.time < 4 - 1e-9)
+    const last = before.at(-1)
+    const overlapBeats = (TREMOLO_OVERLAP_SEC * 120) / 60
+    expect(last === undefined ? null : last.time + last.duration).toBeCloseTo(4 + overlapBeats)
+  })
+
+  test('タイで続く和音のトレモロは，交互の順を途切れさせない（前が低い音で終われば，続きは高い音から）', () => {
+    // 2.5 拍目から 1.5 拍（8 分で 3 打: 低・高・低）の後，タイで次の小節へ続く
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, []),
+          position(5 / 8, [
+            tremoloNote(72, 3 / 8, { isTiedToNext: true }),
+            tremoloNote(84, 3 / 8, { isTiedToNext: true }),
+          ]),
+        ]),
+        measure(1, [
+          position(0, [
+            tremoloNote(72, 1 / 2, { isTiedFromPrevious: true }),
+            tremoloNote(84, 1 / 2, { isTiedFromPrevious: true }),
+          ]),
+        ]),
+      ],
+    })
+    const firstContinued = [...score.notes]
+      .filter((n) => n.time >= 4 - 1e-9)
+      .sort((a, b) => a.time - b.time)[0]
+    expect(firstContinued?.midi).toBe(84)
+  })
+
+  test('タイで続く次の音にトレモロが無ければ，最後の 1 打をそのまま伸ばす', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [position(0, [tremoloNote(60, 1, { isTiedToNext: true })])]),
+        measure(1, [position(0, [walkedNote(60, 1, { isTiedFromPrevious: true })])]),
+      ],
+    })
+    const notes = notesOf(score.notes, 60)
+    const last = notes.at(-1)
+    expect({
+      count: notes.length,
+      end: last === undefined ? null : last.time + last.duration,
+    }).toEqual({ count: 8, end: expect.closeTo(8) })
+  })
+
+  test('トレモロでもカーソルの止まる位置は増やさない', () => {
+    const score = buildPlaybackScore({
+      measures: [measure(0, [position(0, [tremoloNote(60, 1)])])],
+    })
+    expect(score.steps).toEqual([{ time: 0, measureIndex: 0 }])
+  })
+
+  test('同じ楽譜からは，毎回同じ打ち方になる', () => {
+    const walk = () => ({
+      measures: [measure(0, [position(0, [tremoloNote(60, 1, { tremoloStrokes: 3 })])])],
+    })
+    expect(buildPlaybackScore(walk())).toEqual(buildPlaybackScore(walk()))
+  })
+})
+
+describe('buildPlaybackScore: グリッサンド', () => {
+  /** 柔らかい音色の音（グリッサンドの途中の音） */
+  function softNotes(notes: readonly NoteEvent[]): NoteEvent[] {
+    return notes.filter((n) => n.isSoft === true)
+  }
+
+  test('終わりの音があるもの: 途中の白鍵を柔らかい音色で，終わりの音の頭より前に足す', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const glide = softNotes(score.notes)
+    expect({
+      midis: glide.map((n) => n.midi),
+      inside: glide.every((n) => n.time > 0 && n.time < 2),
+      weaker: glide.every((n) => (n.velocity ?? 1) < 1),
+      hand: [...new Set(glide.map((n) => n.hand))],
+    }).toEqual({ midis: [62, 64, 65, 67, 69, 71], inside: true, weaker: true, hand: ['right'] })
+  })
+
+  test('終わりの音と始まりの音は，ふつうの音色・強さのまま鳴らす', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const plain = score.notes.filter((n) => n.isSoft !== true)
+    expect(plain.map((n) => [n.time, n.midi, n.velocity])).toEqual([
+      [0, 60, undefined],
+      [2, 72, undefined],
+    ])
+  })
+
+  test('宙で終わるもの: 終わりの高さまでの白鍵と終わりの高さを，始まりの音の長さの中に足す', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(72, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: 55 }] })]),
+          position(1 / 2, [walkedNote(60, 1 / 2)]),
+        ]),
+      ],
+    })
+    const glide = softNotes(score.notes)
+    expect({
+      midis: glide.map((n) => n.midi),
+      end: Math.max(...glide.map((n) => n.time + n.duration)) <= 2 + 1e-9,
+    }).toEqual({ midis: [71, 69, 67, 65, 64, 62, 60, 59, 57, 55], end: true })
+  })
+
+  test('宙で終わる下行では，始まりの音を滑らせ終える位置より前で離す', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(72, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: 55 }] })]),
+        ]),
+      ],
+    })
+    const start = score.notes.find((n) => n.midi === 72)
+    expect(start?.duration).toBeLessThan(2)
+  })
+
+  test('1 つの音符が前のグリッサンドの終わりと次のグリッサンドの始まりを兼ねると，両方を滑らせる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [
+            walkedNote(67, 1 / 2, {
+              glissandoStopNumbers: [1],
+              glissandoStarts: [{ number: 2, endMidi: null }],
+            }),
+          ]),
+        ]),
+        measure(1, [position(0, [walkedNote(60, 1, { glissandoStopNumbers: [2] })])]),
+      ],
+    })
+    const glide = softNotes(score.notes)
+    expect({
+      up: glide.filter((n) => n.time < 2).map((n) => n.midi),
+      down: glide.filter((n) => n.time > 2).map((n) => n.midi),
+    }).toEqual({ up: [62, 64, 65], down: [65, 64, 62] })
+  })
+
+  test('組にならない stop は鳴らし方を変えない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2)]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    expect(score.notes).toEqual([
+      { time: 0, duration: 2, midi: 60, hand: 'right' },
+      { time: 2, duration: 2, midi: 72, hand: 'right' },
+    ])
+  })
+
+  test('組にならない start（終わりの音も終わりの高さも無い）は鳴らし方を変えない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2)]),
+        ]),
+      ],
+    })
+    expect(score.notes).toEqual([
+      { time: 0, duration: 2, midi: 60, hand: 'right' },
+      { time: 2, duration: 2, midi: 72, hand: 'right' },
+    ])
+  })
+
+  test('番号の違う stop とは組にしない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [2] })]),
+        ]),
+      ],
+    })
+    expect(softNotes(score.notes)).toEqual([])
+  })
+
+  test('左手のグリッサンドの途中の音は左手になる', () => {
+    const staff = { staffIndex: 1 }
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(48, 1 / 2, { ...staff, glissandoStarts: [{ number: 1, endMidi: null }] }),
+          ]),
+          position(1 / 2, [walkedNote(60, 1 / 2, { ...staff, glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    expect([...new Set(softNotes(score.notes).map((n) => n.hand))]).toEqual(['left'])
+  })
+
+  test('グリッサンドでもカーソルの止まる位置は増やさない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    expect(score.steps.map((s) => s.time)).toEqual([0, 2])
+  })
+
+  test('足した音も含めて，音は位置の順に並ぶ', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const times = score.notes.map((n) => n.time)
+    expect(times).toEqual([...times].sort((a, b) => a - b))
+  })
+})
+
+describe('buildPlaybackScore: 装飾音', () => {
+  /** 装飾音の音（強さが GRACE_VELOCITY の音） */
+  function graceNotes(notes: readonly NoteEvent[]): NoteEvent[] {
+    return notes.filter((n) => n.velocity === GRACE_VELOCITY)
+  }
+
+  test('小節の途中: 本来の音の直前に 1/8 拍で置き，本来の音は動かさない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 4)]),
+          position(1 / 4, [walkedNote(62, 1 / 4)], { graces: [{ staffIndex: 0, midis: [64] }] }),
+        ]),
+      ],
+    })
+    expect({
+      grace: graceNotes(score.notes).map((n) => [n.time, n.duration, n.midi, n.hand]),
+      main: score.notes.find((n) => n.midi === 62),
+    }).toEqual({
+      grace: [[1 - GRACE_NOTE_BEATS, GRACE_NOTE_BEATS, 64, 'right']],
+      main: { time: 1, duration: 1, midi: 62, hand: 'right' },
+    })
+  })
+
+  test('小節の頭: 前に出さず，本来の音の頭から鳴らして本来の音をその分遅らせる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        wholeNoteMeasure(0, 55),
+        measure(1, [
+          position(0, [walkedNote(62, 1 / 4)], { graces: [{ staffIndex: 0, midis: [64] }] }),
+        ]),
+      ],
+    })
+    expect({
+      grace: graceNotes(score.notes).map((n) => n.time),
+      main: score.notes.find((n) => n.midi === 62),
+    }).toEqual({
+      grace: [4],
+      main: { time: 4 + GRACE_NOTE_BEATS, duration: 1 - GRACE_NOTE_BEATS, midi: 62, hand: 'right' },
+    })
+  })
+
+  test('2 つ続く装飾音は，楽譜の順に並べる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 4)]),
+          position(1 / 4, [walkedNote(62, 1 / 4)], {
+            graces: [
+              { staffIndex: 0, midis: [64] },
+              { staffIndex: 0, midis: [65] },
+            ],
+          }),
+        ]),
+      ],
+    })
+    expect(graceNotes(score.notes).map((n) => [n.time, n.midi])).toEqual([
+      [1 - 2 * GRACE_NOTE_BEATS, 64],
+      [1 - GRACE_NOTE_BEATS, 65],
+    ])
+  })
+
+  test('和音の装飾音は同時に鳴らす', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 4)]),
+          position(1 / 4, [walkedNote(62, 1 / 4)], {
+            graces: [{ staffIndex: 0, midis: [64, 67] }],
+          }),
+        ]),
+      ],
+    })
+    expect(graceNotes(score.notes).map((n) => [n.time, n.midi])).toEqual([
+      [1 - GRACE_NOTE_BEATS, 64],
+      [1 - GRACE_NOTE_BEATS, 67],
+    ])
+  })
+
+  test('同じ手の直前の音の鳴り始めより前には出さず，場所に合わせて詰める', () => {
+    // 直前の右手の音は 0.75 拍に鳴り始める．3 つの装飾音を 1 拍目までの 0.25 拍に詰める
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 3 / 16)]),
+          position(3 / 16, [walkedNote(59, 1 / 16)]),
+          position(1 / 4, [walkedNote(62, 1 / 4)], {
+            graces: [
+              { staffIndex: 0, midis: [64] },
+              { staffIndex: 0, midis: [65] },
+              { staffIndex: 0, midis: [67] },
+            ],
+          }),
+        ]),
+      ],
+    })
+    const times = graceNotes(score.notes).map((n) => n.time)
+    expect(times).toEqual([0.75, 0.75 + 0.25 / 3, 0.75 + 0.5 / 3].map((v) => expect.closeTo(v)))
+  })
+
+  test('手は装飾音の書かれた段で決め，別の手の音には縛られない', () => {
+    // 右手は 0.75 拍に音があるが，左手の装飾音は 1 拍目の直前に目安の長さで置ける
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(48, 1 / 4, { staffIndex: 1 })]),
+          position(3 / 16, [walkedNote(60, 1 / 16)]),
+          position(1 / 4, [walkedNote(50, 1 / 4, { staffIndex: 1 })], {
+            graces: [
+              { staffIndex: 1, midis: [52] },
+              { staffIndex: 1, midis: [53] },
+              { staffIndex: 1, midis: [55] },
+            ],
+          }),
+        ]),
+      ],
+    })
+    const graces = graceNotes(score.notes)
+    expect({
+      hands: [...new Set(graces.map((n) => n.hand))],
+      times: graces.map((n) => n.time),
+    }).toEqual({
+      hands: ['left'],
+      times: [1 - 3 * GRACE_NOTE_BEATS, 1 - 2 * GRACE_NOTE_BEATS, 1 - GRACE_NOTE_BEATS].map((v) =>
+        expect.closeTo(v),
+      ),
+    })
+  })
+
+  test('装飾音の強さは本来の音よりやや弱い', () => {
+    expect(GRACE_VELOCITY).toBeLessThan(1)
+  })
+
+  test('装飾音でもカーソルの止まる位置は増やさない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 4)], { graces: [{ staffIndex: 0, midis: [64] }] }),
+        ]),
+      ],
+    })
+    expect(score.steps).toEqual([{ time: 0, measureIndex: 0 }])
+  })
+
+  test('スウィングした音の装飾音は，スウィング後の本来の音の直前に置く', () => {
+    const swing: Swing = { first: 2, second: 1, unitBeats: 0.5 }
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 8)], { swing }),
+          position(1 / 8, [walkedNote(62, 1 / 8)], {
+            swing,
+            graces: [{ staffIndex: 0, midis: [64] }],
+          }),
+        ]),
+      ],
+    })
+    expect(graceNotes(score.notes)[0]?.time).toBeCloseTo(2 / 3 - GRACE_NOTE_BEATS)
   })
 })

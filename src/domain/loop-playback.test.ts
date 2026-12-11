@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { buildLoopPlayback, loopStepIndexOf } from './loop-playback.ts'
 import type {
+  ChordEvent,
   CursorStep,
   MeasureInfo,
   NoteEvent,
@@ -404,5 +405,88 @@ describe('loopStepIndexOf', () => {
     const loop = buildLoopPlayback(score, { start: 0, end: 1 })
     expect(() => loopStepIndexOf(loop, score, 6)).toThrow()
     expect(() => loopStepIndexOf(loop, score, -1)).toThrow()
+  })
+})
+
+describe('buildLoopPlayback: コード名', () => {
+  /** コード名を作る（長三和音） */
+  function chord(time: number, rootPitchClass: number): ChordEvent {
+    return { time, rootPitchClass, kind: 'major', bassPitchClass: null }
+  }
+
+  test('コード名の無い楽譜では，ループ用のデータにもコード名を入れない', () => {
+    const loop = buildLoopPlayback(scoreOfOrder([0, 1, 2]), { start: 1, end: 2 })
+    expect(loop.score.chords).toBeUndefined()
+  })
+
+  test('範囲の中のコード名は，範囲の頭からの位置に移して引き継ぐ', () => {
+    const score = { ...scoreOfOrder([0, 1, 2]), chords: [chord(0, 0), chord(6, 7)] }
+    const loop = buildLoopPlayback(score, { start: 1, end: 2 })
+    expect(loop.score.chords?.find((c) => c.rootPitchClass === 7)?.time).toBeCloseTo(2)
+  })
+
+  test('範囲の頭には，元の再生順でその位置に効いているコード（それより前で最後のもの）を置く', () => {
+    const score = { ...scoreOfOrder([0, 1, 2, 3]), chords: [chord(0, 0), chord(6, 7)] }
+    const loop = buildLoopPlayback(score, { start: 2, end: 3 })
+    expect(loop.score.chords).toEqual([{ ...chord(0, 7) }])
+  })
+
+  test('範囲の頭ちょうどにコード名があれば，1 つだけ入る', () => {
+    const score = { ...scoreOfOrder([0, 1, 2]), chords: [chord(0, 0), chord(4, 7)] }
+    const loop = buildLoopPlayback(score, { start: 1, end: 2 })
+    expect(loop.score.chords).toEqual([chord(0, 7)])
+  })
+
+  test('範囲の頭より前にコードが無ければ（最初のコードより前），範囲の頭には置かない', () => {
+    const score = { ...scoreOfOrder([0, 1, 2]), chords: [chord(6, 7)] }
+    const loop = buildLoopPlayback(score, { start: 0, end: 2 })
+    expect(loop.score.chords).toEqual([chord(6, 7)])
+  })
+
+  test('範囲の頭で効いているのが N.C. なら，N.C. を置く', () => {
+    const nc: ChordEvent = { time: 2, rootPitchClass: 0, kind: 'none', bassPitchClass: null }
+    const score = { ...scoreOfOrder([0, 1, 2]), chords: [chord(0, 0), nc] }
+    const loop = buildLoopPlayback(score, { start: 1, end: 2 })
+    expect(loop.score.chords?.map((c) => [c.time, c.kind])).toEqual([[0, 'none']])
+  })
+
+  test('範囲の外のコード名は入らない', () => {
+    const score = {
+      ...scoreOfOrder([0, 1, 2, 3]),
+      chords: [chord(0, 0), chord(5, 2), chord(13, 9)],
+    }
+    const loop = buildLoopPlayback(score, { start: 1, end: 2 })
+    // 範囲の頭に置く C と，範囲の中の D だけが入り，範囲の後の A は入らない
+    expect(loop.score.chords?.map((c) => c.rootPitchClass)).toEqual([0, 2])
+  })
+
+  test('2 番かっこの頭（並べ直しで元の次の小節が続かないところ）には，元の再生順でその位置に効いているコードを置く', () => {
+    // 再生順 0,1,2,3,1,2,4,5．楽譜上の 3（1 番かっこ）の頭に F，2 度目の 2 の頭に Dm
+    const score = {
+      ...scoreOfOrder(VOLTA_ORDER),
+      chords: [chord(0, 0), chord(12, 5), chord(20, 2)],
+    }
+    const loop = buildLoopPlayback(score, { start: 3, end: 4 })
+    // ループ用の並びは楽譜上の 3（0 拍）・4（4 拍）．4 の頭では元の再生順で Dm が効いている
+    expect(loop.score.chords?.map((c) => [c.time, c.rootPitchClass])).toEqual([
+      [0, 5],
+      [4, 2],
+    ])
+  })
+})
+
+describe('buildLoopPlayback: 奏法の強さと音色', () => {
+  test('音の強さ（velocity）と柔らかい音色（isSoft）を引き継ぐ', () => {
+    const soft: NoteEvent = { ...note(5, 0.5, 70), velocity: 0.8, isSoft: true }
+    const loop = buildLoopPlayback(scoreOfOrder([0, 1, 2], { extraNotes: [soft] }), {
+      start: 1,
+      end: 1,
+    })
+    expect(noteOf(loop.score.notes, 70)).toEqual({ ...soft, time: 1 })
+  })
+
+  test('強さと音色の無い音には，ループ用のデータでも付けない', () => {
+    const loop = buildLoopPlayback(scoreOfOrder([0, 1]), { start: 1, end: 1 })
+    expect(noteOf(loop.score.notes, 61)).toEqual(note(0, 1, 61))
   })
 })

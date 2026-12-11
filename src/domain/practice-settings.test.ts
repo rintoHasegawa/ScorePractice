@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import {
+  DEFAULT_IS_CHORDS_ENABLED,
   DEFAULT_IS_COUNT_IN_ENABLED,
   DEFAULT_PRACTICE_SETTINGS,
   HAND_SELECTIONS,
   audibleHandsOf,
+  isChordsEnabledIn,
 } from './practice-settings.ts'
 
 // 練習モードの再生の設定（SPEC_01「再生パネル」の手の切り替え・テンポ，SPEC_02「保存」の ScoreSettings）を確かめる．
@@ -57,5 +59,23 @@ describe('audibleHandsOf', () => {
 
   test('なしを選ぶと，どちらの手も鳴らさない', () => {
     expect(audibleHandsOf('none')).toEqual([])
+  })
+})
+
+describe('コードのオン・オフ', () => {
+  test('既定値はオフ', () => {
+    expect(DEFAULT_IS_CHORDS_ENABLED).toBe(false)
+  })
+
+  test('設定を変えていないとき（項目を省略）はオフ', () => {
+    expect(isChordsEnabledIn(DEFAULT_PRACTICE_SETTINGS)).toBe(false)
+  })
+
+  test('オンにした設定ではオン', () => {
+    expect(isChordsEnabledIn({ chords: true })).toBe(true)
+  })
+
+  test('オフにした設定ではオフ', () => {
+    expect(isChordsEnabledIn({ chords: false })).toBe(false)
   })
 })

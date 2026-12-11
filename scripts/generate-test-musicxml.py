@@ -14,6 +14,15 @@
 - da-capo-al-fine.musicxml: D.C. al Fine（調査用）
 - dal-segno-al-coda.musicxml: D.S. al Coda（調査用）
 - long-score.musicxml: 同じ音型を繰り返す長い楽譜（自動スクロール・描画の重さの確認用）
+- chords.musicxml: コード名（<harmony>）付き．コードの無い最初の小節・小節の頭のコード・小節の途中（3 拍目）のコード・
+  分数コード・同じコードが 2 小節続く所・マイナー・セブンス・N.C.（右手に音の無い位置に置いたもの）
+- chords-repeat.musicxml: コード名付きで，リピート記号を含むもの（繰り返しで同じコードを 2 度通る・小節の途中のコードが次の小節に続く）
+- chords-no-chord-only.musicxml: コード名が N.C. だけのもの（コードのボタンを押せないことの確認用）
+- grace-notes.musicxml: 装飾音（小節の途中・2 つ続く・小節の頭・和音の装飾音・左手・本来の音の後に付くもの）
+- swing.musicxml: スウィング（8 分の 2:1．3 連符の小節・<straight/> での解除）
+- tremolo.musicxml: トレモロ（片手のオクターブ・片手の 3 音・両手・タイで続くもの・2 音の間のトレモロ）
+- glissando.musicxml: グリッサンド（終わりの音あり・宙で終わる下行・終わりと始まりを兼ねる音・組にならない start）
+- triplets.musicxml: 3 連符（8 分・4 分・16 分）を含む小節（再生順の小節が重複しないことの確認用）
 
 外部のライブラリを使わず，MusicXML の文字列を直接書き出す．
 実行: python3 scripts/generate-test-musicxml.py
@@ -229,6 +238,24 @@ def score_xml(title: str, measures: list[dict], staves: int = 2) -> str:
     )
 
 
+def harmony(root: str, kind: str, bass: str | None = None) -> str:
+    """コード名（<harmony>）．root・bass は「C」「F#」「Bb」のような音名，kind は MusicXML の <kind> の値.
+
+    音符の並びの "@" に入れて，次の音符と同じ位置に置く（OSMD は <offset> を読まないため，位置は置いた場所で決める）.
+    """
+
+    def step_xml(prefix: str, name: str) -> str:
+        alter = {"#": 1, "b": -1}.get(name[1:], 0)
+        alter_xml = f"<{prefix}-alter>{alter}</{prefix}-alter>" if alter != 0 else ""
+        return f"<{prefix}-step>{name[0]}</{prefix}-step>{alter_xml}"
+
+    bass_xml = f"<bass>{step_xml('bass', bass)}</bass>" if bass is not None else ""
+    return f"<harmony><root>{step_xml('root', root)}</root><kind>{kind}</kind>{bass_xml}</harmony>"
+
+
+# N.C.（コードなし）．MuseScore の書き出しと同じく，<root> を置き kind を none にする（OSMD は <root> の無い <harmony> を読まない）
+NO_CHORD = '<harmony><root><root-step text="">C</root-step></root><kind text="N.C.">none</kind></harmony>'
+
 FORWARD_REPEAT = '<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>'
 FINAL_BARLINE = '<barline location="right"><bar-style>light-heavy</bar-style></barline>'
 DOUBLE_BARLINE = '<barline location="right"><bar-style>light-light</bar-style></barline>'
@@ -358,6 +385,287 @@ def long_score() -> str:
     return score_xml("Long Score", measures)
 
 
+def chords() -> str:
+    return score_xml("Chords", [
+        {"time": (4, 4), "before": [tempo_direction(100)],
+         "right": ["C4/4", "D4/4", "E4/4", "F4/4"], "left": ["C3/8", "G3/8"]},
+        {"right": ["@" + harmony("E", "minor"), "G4/8", "@" + harmony("C", "major"), "E4/8"],
+         "left": ["E3/8", "C3/8"]},
+        {"right": ["@" + harmony("D", "major", bass="F#"), "F#4/4", "A4/4", "D5/8"], "left": ["F#2/16"]},
+        {"right": ["@" + harmony("A", "minor-seventh"), "C5/8", "E5/8"], "left": ["A2/16"]},
+        {"right": ["G4/8", "E4/8"], "left": ["A2/8", "E3/8"]},
+        {"right": ["@" + harmony("B", "dominant"), "D#5/16"], "left": ["B2/8", "@" + NO_CHORD, "B2/8"],
+         "right_barline": FINAL_BARLINE},
+    ])
+
+
+def chords_repeat() -> str:
+    return score_xml("Chords Repeat", [
+        {"time": (4, 4), "before": [tempo_direction(120)],
+         "right": ["@" + harmony("C", "major"), "E4/16"], "left": ["C3/16"]},
+        {"left_barline": FORWARD_REPEAT,
+         "right": ["@" + harmony("F", "major"), "A4/8", "@" + harmony("G", "major"), "B4/8"],
+         "left": ["F2/8", "G2/8"]},
+        {"right": ["D5/16"], "left": ["G2/16"],
+         "right_barline": '<barline location="right"><bar-style>light-heavy</bar-style>'
+                          '<repeat direction="backward"/></barline>'},
+        {"right": ["@" + harmony("A", "minor"), "C5/16"], "left": ["A2/16"],
+         "right_barline": FINAL_BARLINE},
+    ])
+
+
+# ---- 奏法（装飾音・スウィング・トレモロ・グリッサンド）と 3 連符の楽譜 ----
+# 3 連符を書けるよう，4 分音符 1 つを 12 に分ける（16 分音符 = 3，8 分の 3 連符 = 4）．
+# 音符は 1 つずつ XML の文字列として組み立て，(XML, 進む長さ) の組で並べる
+
+TECH_DIVISIONS = 12
+
+# divisions → (音符の種類, 付点の数)
+TECH_NOTE_TYPES = {
+    48: ("whole", 0),
+    36: ("half", 1),
+    24: ("half", 0),
+    12: ("quarter", 0),
+    6: ("eighth", 0),
+    3: ("16th", 0),
+}
+
+# 3 連符の divisions → 音符の種類（3:2 の time-modification を付ける）
+TECH_TRIPLET_TYPES = {8: "quarter", 4: "eighth", 2: "16th"}
+
+
+def tech_note(pitches: str, duration: int, staff: int = 1, notations: str = "",
+              first_notations: str = "") -> tuple[str, int]:
+    """音符（"C5+C6" は和音）．notations は和音のすべての音に，first_notations は最初の音にだけ付ける.
+
+    音名の後ろの "~" はタイの始まり，前の "~" はタイの終わり.
+    """
+    voice = RIGHT_VOICE if staff == 1 else LEFT_VOICE
+    if duration in TECH_TRIPLET_TYPES:
+        note_type, dots = TECH_TRIPLET_TYPES[duration], 0
+        time_modification = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>"
+    else:
+        note_type, dots = TECH_NOTE_TYPES[duration]
+        time_modification = ""
+    parts = []
+    for index, pitch_spec in enumerate(pitches.split("+")):
+        tie_stop = pitch_spec.startswith("~")
+        tie_start = pitch_spec.endswith("~")
+        pitch = pitch_spec.strip("~")
+        ties = ('<tie type="stop"/>' if tie_stop else "") + ('<tie type="start"/>' if tie_start else "")
+        tied = ('<tied type="stop"/>' if tie_stop else "") + ('<tied type="start"/>' if tie_start else "")
+        inner = tied + notations + (first_notations if index == 0 else "")
+        parts.append(
+            f"<note>{'<chord/>' if index > 0 else ''}{pitch_xml(pitch)}<duration>{duration}</duration>{ties}"
+            f"<voice>{voice}</voice><type>{note_type}</type>{'<dot/>' * dots}{time_modification}"
+            f"<staff>{staff}</staff>{f'<notations>{inner}</notations>' if inner else ''}</note>"
+        )
+    return "".join(parts), duration
+
+
+def tech_rest(duration: int, staff: int = 1) -> tuple[str, int]:
+    """休符."""
+    voice = RIGHT_VOICE if staff == 1 else LEFT_VOICE
+    note_type, dots = TECH_NOTE_TYPES[duration]
+    return (
+        f"<note><rest/><duration>{duration}</duration><voice>{voice}</voice>"
+        f"<type>{note_type}</type>{'<dot/>' * dots}<staff>{staff}</staff></note>",
+        duration,
+    )
+
+
+def tech_grace(pitches: str, staff: int = 1, slash: bool = False) -> tuple[str, int]:
+    """前打音（長さを持たない．"E4+G4" は和音の装飾音）."""
+    voice = RIGHT_VOICE if staff == 1 else LEFT_VOICE
+    grace = '<grace slash="yes"/>' if slash else "<grace/>"
+    parts = [
+        f"<note>{grace}{'<chord/>' if index > 0 else ''}{pitch_xml(pitch)}<voice>{voice}</voice>"
+        f"<type>eighth</type><staff>{staff}</staff></note>"
+        for index, pitch in enumerate(pitches.split("+"))
+    ]
+    return "".join(parts), 0
+
+
+def tech_raw(xml: str) -> tuple[str, int]:
+    """そのまま置く要素（<direction> 等．長さを持たない）."""
+    return xml, 0
+
+
+def tremolo(strokes: int, tremolo_type: str = "single") -> str:
+    """トレモロの記号（<ornaments> の中の <tremolo>）."""
+    return f'<ornaments><tremolo type="{tremolo_type}">{strokes}</tremolo></ornaments>'
+
+
+def glissando(glissando_type: str, number: int, end: str | None = None) -> str:
+    """グリッサンドの記号．end は宙で終わるものの終わりの高さ（このプロジェクトで決めた <other-notation> の書き方）."""
+    end_xml = (f'<other-notation type="single" number="{number}">gliss-end:{end}</other-notation>'
+               if end is not None else "")
+    return f'<glissando type="{glissando_type}" number="{number}" line-type="wavy"/>{end_xml}'
+
+
+def swing_direction(first: int | None, second: int | None = None, swing_type: str = "eighth") -> str:
+    """スウィングの指定（<sound><swing>）．first が None なら解除（<straight/>）."""
+    if first is None:
+        swing = "<swing><straight/></swing>"
+        words = "Straight"
+    else:
+        swing = (f"<swing><first>{first}</first><second>{second}</second>"
+                 f"<swing-type>{swing_type}</swing-type></swing>")
+        words = "Swing"
+    return (f'<direction placement="above"><direction-type><words>{words}</words></direction-type>'
+            f"<staff>1</staff><sound>{swing}</sound></direction>")
+
+
+def tech_score_xml(title: str, bpm: int, measures: list[dict]) -> str:
+    """奏法の楽譜（4/4・2 段・パートはピアノ 1 つ）.
+
+    measure の項目: right / left（(XML, 長さ) の並び），before（小節の頭に置く XML の並び），right_barline
+    """
+    measure_divisions = TECH_DIVISIONS * 4
+    body = []
+    for index, measure in enumerate(measures):
+        parts = [f'<measure number="{index + 1}">']
+        if index == 0:
+            parts.append(
+                f"<attributes><divisions>{TECH_DIVISIONS}</divisions><key><fifths>0</fifths></key>"
+                "<time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>"
+                '<clef number="1"><sign>G</sign><line>2</line></clef>'
+                '<clef number="2"><sign>F</sign><line>4</line></clef></attributes>'
+            )
+            parts.append(tempo_direction(bpm))
+        parts.extend(measure.get("before", []))
+        right_elapsed = 0
+        for xml, duration in measure["right"]:
+            parts.append(xml)
+            right_elapsed += duration
+        parts.append(f"<backup><duration>{right_elapsed}</duration></backup>")
+        left_elapsed = 0
+        for xml, duration in measure["left"]:
+            parts.append(xml)
+            left_elapsed += duration
+        if right_elapsed != measure_divisions or left_elapsed != measure_divisions:
+            raise ValueError(f"{title} の小節 {index + 1} の長さが違います: {right_elapsed}・{left_elapsed}")
+        if "right_barline" in measure:
+            parts.append(measure["right_barline"])
+        parts.append("</measure>")
+        body.append("".join(parts))
+    measures_text = "\n".join(body)
+    return pretty(
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
+        '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
+        '"http://www.musicxml.org/dtds/partwise.dtd">\n'
+        '<score-partwise version="4.0">\n'
+        f"<work><work-title>{title}</work-title></work>\n"
+        '<part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>\n'
+        f'<part id="P1">\n{measures_text}\n</part>\n'
+        "</score-partwise>\n"
+    )
+
+
+def whole_left(pitch: str = "C3") -> list[tuple[str, int]]:
+    """左手の全音符 1 つ."""
+    return [tech_note(pitch, 48, staff=2)]
+
+
+def rest_left() -> list[tuple[str, int]]:
+    """左手の全休符."""
+    return [tech_rest(48, staff=2)]
+
+
+def grace_notes() -> str:
+    return tech_score_xml("Grace Notes", 120, [
+        # 小節の途中の装飾音（斜線あり 1 つ・続けて 2 つ）
+        {"right": [tech_note("C4", 12), tech_grace("E4", slash=True), tech_note("D4", 12),
+                   tech_grace("F4"), tech_grace("G4"), tech_note("E4", 12), tech_note("F4", 12)],
+         "left": whole_left()},
+        # 小節の頭の装飾音（右手は和音の装飾音，左手にも装飾音）と，本来の音の後に付く装飾音（小節の終わり）
+        {"right": [tech_grace("E4+G4"), tech_note("C5", 24), tech_note("D5", 24), tech_grace("B4")],
+         "left": [tech_grace("A2", staff=2), tech_note("G2", 48, staff=2)],
+         "right_barline": FINAL_BARLINE},
+    ])
+
+
+def eighths(pitches: list[str]) -> list[tuple[str, int]]:
+    """8 分音符の並び."""
+    return [tech_note(pitch, 6) for pitch in pitches]
+
+
+def swing() -> str:
+    scale = ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"]
+    return tech_score_xml("Swing", 120, [
+        {"before": [swing_direction(2, 1)], "right": eighths(scale), "left": whole_left()},
+        # 3 連符（動かさない）と 8 分音符（動かす）
+        {"right": [tech_note("C5", 4), tech_note("D5", 4), tech_note("E5", 4),
+                   tech_note("F5", 6), tech_note("G5", 6), tech_note("E5", 24)],
+         "left": whole_left()},
+        # 解除（<straight/>）
+        {"before": [swing_direction(None)], "right": eighths(scale), "left": whole_left(),
+         "right_barline": FINAL_BARLINE},
+    ])
+
+
+def tremolo_score() -> str:
+    return tech_score_xml("Tremolo", 120, [
+        # 片手のオクターブ（C5・C6）
+        {"right": [tech_note("C5+C6", 24, notations=tremolo(1)), tech_rest(24)], "left": rest_left()},
+        # 片手の 3 音（C2 と G2+C3）
+        {"right": [tech_rest(48)],
+         "left": [tech_note("C2+G2+C3", 24, staff=2, notations=tremolo(1)), tech_rest(24, staff=2)]},
+        # 両手（左手 → 右手の交互）
+        {"right": [tech_note("C5", 24, notations=tremolo(1)), tech_rest(24)],
+         "left": [tech_note("C3", 24, staff=2, notations=tremolo(1)), tech_rest(24, staff=2)]},
+        # タイで続くトレモロ（斜線 2 本）
+        {"right": [tech_note("C5~", 48, notations=tremolo(2))], "left": rest_left()},
+        # タイの続きと，2 音の間のトレモロ（start・stop．書かれた音のとおりに鳴らす）
+        {"right": [tech_note("~C5", 24, notations=tremolo(2)),
+                   tech_note("D5", 12, notations=tremolo(2, "start")),
+                   tech_note("E5", 12, notations=tremolo(2, "stop"))],
+         "left": rest_left(), "right_barline": FINAL_BARLINE},
+    ])
+
+
+def glissando_score() -> str:
+    return tech_score_xml("Glissando", 120, [
+        # 終わりの音があるもの（C4 → C5）
+        {"right": [tech_note("C4", 24, notations=glissando("start", 1)),
+                   tech_note("C5", 24, notations=glissando("stop", 1))],
+         "left": whole_left()},
+        # 宙で終わる下行（C6 → C5）
+        {"right": [tech_note("C6", 24, notations=glissando("start", 1, end="C5")), tech_rest(24)],
+         "left": whole_left()},
+        # 前のグリッサンドの終わりと次の始まりを兼ねる音（C4 → G4 → C4）
+        {"right": [tech_note("C4", 12, notations=glissando("start", 1)),
+                   tech_note("G4", 12, notations=glissando("stop", 1) + glissando("start", 2)),
+                   tech_note("C4", 24, notations=glissando("stop", 2))],
+         "left": whole_left()},
+        # 組にならない start（鳴らし方を変えない）
+        {"right": [tech_note("G4", 24, notations=glissando("start", 3)), tech_note("A4", 24)],
+         "left": whole_left(), "right_barline": FINAL_BARLINE},
+    ])
+
+
+def triplets() -> str:
+    return tech_score_xml("Triplets", 120, [
+        # 8 分の 3 連符を 4 拍分
+        {"right": [tech_note(p, 4) for p in ["C4", "D4", "E4"] * 4], "left": whole_left()},
+        # 4 分の 3 連符を 4 拍分
+        {"right": [tech_note(p, 8) for p in ["G4", "F4", "E4"] * 2], "left": whole_left("G2")},
+        # 16 分の 3 連符・8 分の 3 連符・2 分音符
+        {"right": [tech_note(p, 2) for p in ["C5", "B4", "A4"] * 2]
+                  + [tech_note(p, 4) for p in ["G4", "F4", "E4"]] + [tech_note("D4", 24)],
+         "left": whole_left("F2")},
+        {"right": [tech_note("C4", 48)], "left": whole_left(), "right_barline": FINAL_BARLINE},
+    ])
+
+
+def chords_no_chord_only() -> str:
+    return score_xml("Chords No Chord Only", [
+        {"time": (4, 4), "before": [tempo_direction(120)],
+         "right": ["@" + NO_CHORD, "C4/16"], "left": ["C3/16"]},
+        {"right": ["@" + NO_CHORD, "E4/16"], "left": ["C3/16"], "right_barline": FINAL_BARLINE},
+    ])
+
+
 MXL_CONTAINER = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
     "<container><rootfiles>"
@@ -389,6 +697,14 @@ def main() -> None:
         "da-capo-al-fine.musicxml": da_capo_al_fine(),
         "dal-segno-al-coda.musicxml": dal_segno_al_coda(),
         "long-score.musicxml": long_score(),
+        "chords.musicxml": chords(),
+        "chords-repeat.musicxml": chords_repeat(),
+        "chords-no-chord-only.musicxml": chords_no_chord_only(),
+        "grace-notes.musicxml": grace_notes(),
+        "swing.musicxml": swing(),
+        "tremolo.musicxml": tremolo_score(),
+        "glissando.musicxml": glissando_score(),
+        "triplets.musicxml": triplets(),
     }
     for name, content in fixtures.items():
         (FIXTURE_DIR / name).write_text(content, encoding="utf-8")

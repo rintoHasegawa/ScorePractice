@@ -1,11 +1,12 @@
 // 練習モード（MusicXML の表示と再生）．楽譜を表示部品（src/features/notation/）で描き，取り出した再生用データを
 // 再生エンジン（src/features/playback/）に渡す．再生位置を受け取って楽譜のカーソルを動かし，自動スクロールを切り替える．
 // 止まっている間にタップされた小節へ再生位置を移す（ループの設定中は，ループの開始・終了の指定として扱う）．
-// 再生の設定（手・テンポ・メトロノーム・ループ）とカウントのオン・オフを持ち，再生エンジンに渡す．
+// 再生の設定（手・テンポ・メトロノーム・コード・ループ）とカウントのオン・オフを持ち，再生エンジンに渡す．
 // 楽譜の大きさ（小・中・大）を持ち，変えたら楽譜を描き直す．
 // 読み込めなかったときは理由を表示する（スタイルは PracticeMode.css）．
 import { useEffect, useMemo, useState } from 'react'
 import type { AppError } from '../../domain/app-error.ts'
+import { hasPlayableChords } from '../../domain/chords.ts'
 import {
   IDLE_LOOP_SELECTION,
   START_LOOP_SELECTION,
@@ -18,6 +19,7 @@ import type { LoopRange, LoopSelection } from '../../domain/loop-range.ts'
 import {
   DEFAULT_IS_COUNT_IN_ENABLED,
   DEFAULT_PRACTICE_SETTINGS,
+  isChordsEnabledIn,
 } from '../../domain/practice-settings.ts'
 import type { HandSelection, PracticeSettings } from '../../domain/practice-settings.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
@@ -132,6 +134,10 @@ function PracticeMode({
   useEffect(() => {
     playbackEngine.setMetronomeEnabled(settings.metronome)
   }, [settings.metronome])
+  const isChordsEnabled = isChordsEnabledIn(settings)
+  useEffect(() => {
+    playbackEngine.setChordsEnabled(isChordsEnabled)
+  }, [isChordsEnabled])
   useEffect(() => {
     playbackEngine.setLoop(settings.loop)
   }, [settings.loop])
@@ -189,6 +195,7 @@ function PracticeMode({
   const handleBaseBpmOverrideChange = (baseBpmOverride: number | null) =>
     updateSettings({ baseBpmOverride })
   const handleMetronomeToggle = () => updateSettings({ metronome: !settings.metronome })
+  const handleChordsToggle = () => updateSettings({ chords: !isChordsEnabled })
   const handleCountInChange = (isEnabled: boolean) => {
     setIsCountInEnabled(isEnabled)
     onCountInChange?.(isEnabled)
@@ -269,6 +276,7 @@ function PracticeMode({
           settings.baseBpmOverride,
         )
   const baseBpm = playbackScore === null ? null : scoreBaseBpm(playbackScore.tempos)
+  const hasChords = playbackScore !== null && hasPlayableChords(playbackScore)
   const loopButtonState: LoopButtonState =
     loopSelection.phase !== 'idle' ? 'selecting' : settings.loop !== null ? 'on' : 'off'
   return (
@@ -308,6 +316,9 @@ function PracticeMode({
       data-loop-start={settings.loop?.start}
       data-loop-end={settings.loop?.end}
       data-metronome={settings.metronome}
+      // e2e のテストがコードの設定を確かめるための値（コードを鳴らす設定か・楽譜に鳴らせるコード名があるか．後者は読み込み前は出さない）
+      data-chords={isChordsEnabled}
+      data-has-chords={playbackScore === null ? undefined : hasChords}
       data-count-in={isCountInEnabled}
       // e2e のテストが楽譜の大きさを確かめるための値（small・medium・large）
       data-notation-size={notationSize}
@@ -361,6 +372,9 @@ function PracticeMode({
         onLoopPress={handleLoopPress}
         isMetronomeEnabled={settings.metronome}
         onMetronomeToggle={handleMetronomeToggle}
+        isChordsEnabled={isChordsEnabled}
+        canUseChords={hasChords && hasSteps}
+        onChordsToggle={handleChordsToggle}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
       {isSettingsOpen && baseBpm !== null && (

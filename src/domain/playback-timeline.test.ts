@@ -358,3 +358,31 @@ describe('buildPlaybackTimeline', () => {
     expect(timeline.endTicks).toBe(0)
   })
 })
+
+describe('buildPlaybackTimeline: 奏法の強さと音色', () => {
+  test('音の強さ（velocity）と柔らかい音色（isSoft）を予約に引き継ぐ', () => {
+    const timeline = buildPlaybackTimeline(
+      score({
+        measures: [measure(0, 0)],
+        notes: [{ ...note(0, 1, 60), velocity: 0.75, isSoft: true }],
+      }),
+    )
+    expect(timeline.notes[0]).toMatchObject({ velocity: 0.75, isSoft: true })
+  })
+
+  test('強さだけの音（装飾音等）は，柔らかい音色を付けない', () => {
+    const timeline = buildPlaybackTimeline(
+      score({ measures: [measure(0, 0)], notes: [{ ...note(0, 1, 60), velocity: 0.85 }] }),
+    )
+    expect([timeline.notes[0]?.velocity, timeline.notes[0]?.isSoft]).toEqual([0.85, undefined])
+  })
+
+  test('強さと音色の無い音には，予約でも付けない', () => {
+    const timeline = buildPlaybackTimeline(
+      score({ measures: [measure(0, 0)], notes: [note(0, 1, 60)] }),
+    )
+    expect(Object.keys(timeline.notes[0] ?? {}).sort()).toEqual(
+      ['endTicks', 'hand', 'midi', 'noteIndex', 'startTicks'].sort(),
+    )
+  })
+})

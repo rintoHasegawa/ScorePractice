@@ -11,13 +11,24 @@ export interface TouchPoint {
 /** 指の移動を何段階に分けて送るか */
 const MOVE_STEPS = 8
 
-/** 要素の左上と大きさ（ビューポート基準） */
+/** 要素の大きさを測り直す回数の上限と，測り直すまでの間隔（ミリ秒） */
+const BOX_RETRY_COUNT = 20
+const BOX_RETRY_INTERVAL_MS = 50
+
+/**
+ * 要素の左上と大きさ（ビューポート基準）．
+ * 描き直しで要素が差し替えられる瞬間（PDF のページを拡大後に描き直すとき等）に測ると，大きさが取れないことがある．
+ * その場合は少し待って測り直す
+ */
 export async function boxOf(
   locator: Locator,
 ): Promise<{ x: number; y: number; width: number; height: number }> {
-  const box = await locator.boundingBox()
-  if (box === null) throw new Error('要素が表示されていません')
-  return box
+  for (let attempt = 0; attempt < BOX_RETRY_COUNT; attempt += 1) {
+    const box = await locator.boundingBox()
+    if (box !== null) return box
+    await locator.page().waitForTimeout(BOX_RETRY_INTERVAL_MS)
+  }
+  throw new Error('要素が表示されていません')
 }
 
 /** CDP の操作口を開く */
