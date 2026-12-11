@@ -14,6 +14,9 @@
 - da-capo-al-fine.musicxml: D.C. al Fine（調査用）
 - dal-segno-al-coda.musicxml: D.S. al Coda（調査用）
 - long-score.musicxml: 同じ音型を繰り返す長い楽譜（自動スクロール・描画の重さの確認用）
+- chords.musicxml: コード名（<harmony>）付き．コードの無い最初の小節・小節の頭のコード・小節の途中（3 拍目）のコード・
+  分数コード・同じコードが 2 小節続く所・マイナー・セブンス・N.C.（右手に音の無い位置に置いたもの）
+- chords-repeat.musicxml: コード名付きで，リピート記号を含むもの（繰り返しで同じコードを 2 度通る・小節の途中のコードが次の小節に続く）
 
 外部のライブラリを使わず，MusicXML の文字列を直接書き出す．
 実行: python3 scripts/generate-test-musicxml.py
@@ -229,6 +232,24 @@ def score_xml(title: str, measures: list[dict], staves: int = 2) -> str:
     )
 
 
+def harmony(root: str, kind: str, bass: str | None = None) -> str:
+    """コード名（<harmony>）．root・bass は「C」「F#」「Bb」のような音名，kind は MusicXML の <kind> の値.
+
+    音符の並びの "@" に入れて，次の音符と同じ位置に置く（OSMD は <offset> を読まないため，位置は置いた場所で決める）.
+    """
+
+    def step_xml(prefix: str, name: str) -> str:
+        alter = {"#": 1, "b": -1}.get(name[1:], 0)
+        alter_xml = f"<{prefix}-alter>{alter}</{prefix}-alter>" if alter != 0 else ""
+        return f"<{prefix}-step>{name[0]}</{prefix}-step>{alter_xml}"
+
+    bass_xml = f"<bass>{step_xml('bass', bass)}</bass>" if bass is not None else ""
+    return f"<harmony><root>{step_xml('root', root)}</root><kind>{kind}</kind>{bass_xml}</harmony>"
+
+
+# N.C.（コードなし）．MuseScore の書き出しと同じく，<root> を置き kind を none にする（OSMD は <root> の無い <harmony> を読まない）
+NO_CHORD = '<harmony><root><root-step text="">C</root-step></root><kind text="N.C.">none</kind></harmony>'
+
 FORWARD_REPEAT = '<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>'
 FINAL_BARLINE = '<barline location="right"><bar-style>light-heavy</bar-style></barline>'
 DOUBLE_BARLINE = '<barline location="right"><bar-style>light-light</bar-style></barline>'
@@ -358,6 +379,35 @@ def long_score() -> str:
     return score_xml("Long Score", measures)
 
 
+def chords() -> str:
+    return score_xml("Chords", [
+        {"time": (4, 4), "before": [tempo_direction(100)],
+         "right": ["C4/4", "D4/4", "E4/4", "F4/4"], "left": ["C3/8", "G3/8"]},
+        {"right": ["@" + harmony("E", "minor"), "G4/8", "@" + harmony("C", "major"), "E4/8"],
+         "left": ["E3/8", "C3/8"]},
+        {"right": ["@" + harmony("D", "major", bass="F#"), "F#4/4", "A4/4", "D5/8"], "left": ["F#2/16"]},
+        {"right": ["@" + harmony("A", "minor-seventh"), "C5/8", "E5/8"], "left": ["A2/16"]},
+        {"right": ["G4/8", "E4/8"], "left": ["A2/8", "E3/8"]},
+        {"right": ["@" + harmony("B", "dominant"), "D#5/16"], "left": ["B2/8", "@" + NO_CHORD, "B2/8"],
+         "right_barline": FINAL_BARLINE},
+    ])
+
+
+def chords_repeat() -> str:
+    return score_xml("Chords Repeat", [
+        {"time": (4, 4), "before": [tempo_direction(120)],
+         "right": ["@" + harmony("C", "major"), "E4/16"], "left": ["C3/16"]},
+        {"left_barline": FORWARD_REPEAT,
+         "right": ["@" + harmony("F", "major"), "A4/8", "@" + harmony("G", "major"), "B4/8"],
+         "left": ["F2/8", "G2/8"]},
+        {"right": ["D5/16"], "left": ["G2/16"],
+         "right_barline": '<barline location="right"><bar-style>light-heavy</bar-style>'
+                          '<repeat direction="backward"/></barline>'},
+        {"right": ["@" + harmony("A", "minor"), "C5/16"], "left": ["A2/16"],
+         "right_barline": FINAL_BARLINE},
+    ])
+
+
 MXL_CONTAINER = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
     "<container><rootfiles>"
@@ -389,6 +439,8 @@ def main() -> None:
         "da-capo-al-fine.musicxml": da_capo_al_fine(),
         "dal-segno-al-coda.musicxml": dal_segno_al_coda(),
         "long-score.musicxml": long_score(),
+        "chords.musicxml": chords(),
+        "chords-repeat.musicxml": chords_repeat(),
     }
     for name, content in fixtures.items():
         (FIXTURE_DIR / name).write_text(content, encoding="utf-8")

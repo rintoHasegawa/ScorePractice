@@ -13,6 +13,11 @@ export interface NoteEvent {
   /** 音の高さ（MIDI ノート番号．中央のド = 60） */
   midi: number
   hand: Hand
+  /**
+   * 強さ（ふつうの音に対する割合．0〜1）．省略はふつうの強さ（1）．
+   * 装飾音・グリッサンドの途中の音・トレモロの 2 打目以降をやや弱めに鳴らすのに使う
+   */
+  velocity?: number
 }
 
 /** カーソルが止まる位置 1 つ（どちらかの手に音符か休符がある時点） */
@@ -42,6 +47,50 @@ export interface TempoMark {
   bpm: number
 }
 
+/**
+ * コードの種類（MusicXML の <kind> の値）．none は N.C.（コードなし）．
+ * ここに無い種類（Neapolitan 等）と読めなかった種類は，major として扱う（src/domain/chords.ts の chordKindOf）
+ */
+export type ChordKind =
+  | 'major'
+  | 'minor'
+  | 'augmented'
+  | 'diminished'
+  | 'dominant'
+  | 'major-seventh'
+  | 'minor-seventh'
+  | 'diminished-seventh'
+  | 'augmented-seventh'
+  | 'half-diminished'
+  | 'major-minor'
+  | 'major-sixth'
+  | 'minor-sixth'
+  | 'dominant-ninth'
+  | 'major-ninth'
+  | 'minor-ninth'
+  | 'dominant-11th'
+  | 'major-11th'
+  | 'minor-11th'
+  | 'dominant-13th'
+  | 'major-13th'
+  | 'minor-13th'
+  | 'suspended-second'
+  | 'suspended-fourth'
+  | 'power'
+  | 'pedal'
+  | 'none'
+
+/** コード名 1 つ（MusicXML の <harmony>）．テンション（<degree>）は持たない */
+export interface ChordEvent {
+  /** コードが変わる位置（再生順での曲頭からの拍数）．次のコードまで，このコードが効いている */
+  time: number
+  /** 根音の音名（0 = C，1 = C♯/D♭ … 11 = B）．N.C.（kind が none）では意味を持たない */
+  rootPitchClass: number
+  kind: ChordKind
+  /** 分数コードのベース音の音名（0〜11）．分数コードでなければ null */
+  bassPitchClass: number | null
+}
+
 /** 1 曲分の再生用データ */
 export interface PlaybackScore {
   notes: NoteEvent[]
@@ -49,6 +98,8 @@ export interface PlaybackScore {
   measures: MeasureInfo[]
   /** 先頭は必ず time = 0．MusicXML にテンポが無ければ 120 を入れる */
   tempos: TempoMark[]
+  /** コード名（位置の順．同じ位置には 1 つだけ）．楽譜にコード名が 1 つも無ければ省略する */
+  chords?: ChordEvent[]
 }
 
 /** MusicXML にテンポが書かれていないときのテンポ（4 分音符 / 分．SPEC_01「テンポ」） */

@@ -2,9 +2,16 @@
 // 範囲内では繰り返し記号を無視して楽譜の並び順どおりに 1 回ずつ再生するため，範囲内の小節を楽譜の順に並べ直した
 // 再生用データを別に作る．各小節は，元の再生順でその小節を最初に通ったときの音・カーソルの位置・テンポを使う．
 import { isSameBeat } from './beats.ts'
+import { chordIndexAt } from './chords.ts'
 import type { LoopRange } from './loop-range.ts'
 import { collectTempoMarks } from './playback-score-builder.ts'
-import type { CursorStep, MeasureInfo, NoteEvent, PlaybackScore } from './playback-score.ts'
+import type {
+  ChordEvent,
+  CursorStep,
+  MeasureInfo,
+  NoteEvent,
+  PlaybackScore,
+} from './playback-score.ts'
 import { tempoAt } from './playback-timeline.ts'
 
 /** ループ用の再生用データと，元の再生用データとの対応 */
@@ -45,6 +52,8 @@ function measureIndexAt(measures: readonly MeasureInfo[], time: number): number 
  * - 次の小節へ続く音は，ループ用の並びでも元の再生順でも次に同じ小節が続く間だけ伸ばし，そうでなければ小節の終わりで切る
  *   （範囲の外へ続く音は，範囲の終わりで切る）
  * - テンポは，各小節の頭で効いているテンポと，小節の中のテンポの変化を引き継ぐ
+ * - コード名は，小節の中のものを引き継ぐ．範囲の頭と，ループ用の並びで元の再生順の次の小節が続かないところでは，
+ *   小節の頭に，元の再生順でその位置に効いているコード（それより前で最後に指定されたコード）を置く
  * 範囲内の小節が再生順に 1 つも無いときは，空の再生用データ（steps が空）を返す．
  */
 export function buildLoopPlayback(score: PlaybackScore, range: LoopRange): LoopPlayback {
@@ -96,6 +105,7 @@ export function buildLoopPlayback(score: PlaybackScore, range: LoopRange): LoopP
       duration: end - note.time,
       midi: note.midi,
       hand: note.hand,
+      ...(note.velocity === undefined ? {} : { velocity: note.velocity }),
     })
   }
 
@@ -122,6 +132,8 @@ export function buildLoopPlayback(score: PlaybackScore, range: LoopRange): LoopP
     }
   }
 
+  const chords = score.chords === undefined ? null : loopChordsOf(score, score.chords, picked)
+
   return {
     score: {
       notes: notesByPicked.flat(),
@@ -131,9 +143,37 @@ export function buildLoopPlayback(score: PlaybackScore, range: LoopRange): LoopP
         tempoPoints.length > 0
           ? collectTempoMarks(tempoPoints)
           : [{ time: 0, bpm: tempoAt(score.tempos, 0) }],
+      ...(chords === null ? {} : { chords }),
     },
     sourceStepIndices,
   }
+}
+
+/** ループ用の並びのコード名（buildLoopPlayback の説明を参照） */
+function loopChordsOf(
+  score: PlaybackScore,
+  chords: readonly ChordEvent[],
+  picked: readonly PickedMeasure[],
+): ChordEvent[] {
+  const result: ChordEvent[] = []
+  for (const [index, entry] of picked.entries()) {
+    const previous = picked[index - 1]
+    const isContinued = previous !== undefined && entry.measureIndex === previous.measureIndex + 1
+    const startTime = entry.measure.startTime
+    if (!isContinued) {
+      const activeIndex = chordIndexAt(chords, startTime)
+      const active = activeIndex === null ? undefined : chords[activeIndex]
+      // 小節の頭ちょうどにあるコードは，下で小節の中のものとして入る
+      if (active !== undefined && !isSameBeat(active.time, startTime)) {
+        result.push({ ...active, time: entry.loopStartTime })
+      }
+    }
+    for (const chord of chords) {
+      if (measureIndexAt(score.measures, chord.time) !== entry.measureIndex) continue
+      result.push({ ...chord, time: chord.time + entry.shift })
+    }
+  }
+  return result
 }
 
 /**

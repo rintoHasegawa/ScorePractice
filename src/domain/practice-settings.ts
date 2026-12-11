@@ -19,6 +19,11 @@ export interface PracticeSettings {
   baseBpmOverride: number | null
   /** メトロノームを鳴らすか */
   metronome: boolean
+  /**
+   * コード名のコード（和音）を鳴らすか．省略ならオフ（DEFAULT_IS_CHORDS_ENABLED）．
+   * 後から足した項目のため，保存済みのデータと既定値では省略されている
+   */
+  chords?: boolean
   /** ループの範囲（楽譜上の小節の通し番号）．null ならループなし */
   loop: LoopRange | null
 }
@@ -30,6 +35,14 @@ export const DEFAULT_PRACTICE_SETTINGS: PracticeSettings = {
   baseBpmOverride: null,
   metronome: false,
   loop: null,
+}
+
+/** コードを鳴らすかの既定値（PracticeSettings.chords を省略したときの値．SPEC_01「コード」） */
+export const DEFAULT_IS_CHORDS_ENABLED = false
+
+/** コードを鳴らすか（省略されていれば既定値） */
+export function isChordsEnabledIn(settings: Pick<PracticeSettings, 'chords'>): boolean {
+  return settings.chords ?? DEFAULT_IS_CHORDS_ENABLED
 }
 
 /** カウント（再生を始める前の 1 小節分のクリック音）を鳴らすかの初期値（アプリ全体の設定．SPEC_01「メトロノームとカウント」） */

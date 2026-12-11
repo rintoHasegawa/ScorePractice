@@ -20,6 +20,8 @@ export interface TimelineNote {
   /** 音の高さ（MIDI ノート番号） */
   midi: number
   hand: Hand
+  /** 強さ（ふつうの音に対する割合．0〜1）．省略はふつうの強さ（NoteEvent.velocity と同じ） */
+  velocity?: number
 }
 
 /** カーソルを動かす予約 1 つ（位置は tick） */
@@ -107,7 +109,14 @@ export function buildPlaybackTimeline(score: PlaybackScore): PlaybackTimeline {
   const notes = score.notes.map((note, noteIndex): TimelineNote => {
     const startTicks = beatsToTicks(note.time)
     const endTicks = Math.max(startTicks + 1, beatsToTicks(note.time + note.duration))
-    return { noteIndex, startTicks, endTicks, midi: note.midi, hand: note.hand }
+    return {
+      noteIndex,
+      startTicks,
+      endTicks,
+      midi: note.midi,
+      hand: note.hand,
+      ...(note.velocity === undefined ? {} : { velocity: note.velocity }),
+    }
   })
   const steps = score.steps.map((step, stepIndex): TimelineStep => ({
     stepIndex,
