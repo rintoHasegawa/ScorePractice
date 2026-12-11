@@ -2,13 +2,14 @@
 // 楽譜をたどる部分（OSMD に触れる部分）は src/features/notation/score-walk.ts にあり，ここでは計算だけを行う．
 import { BEAT_EPSILON, isSameBeat, wholeNotesToBeats } from './beats.ts'
 import { chordKindOf } from './chords.ts'
-import { GLISSANDO_VELOCITY, planGlissando } from './glissando.ts'
+import { planGlissando } from './glissando.ts'
 import { GRACE_VELOCITY, placeGraceNotes } from './grace-notes.ts'
 import { DEFAULT_BPM } from './playback-score.ts'
 import { tempoAt } from './playback-timeline.ts'
 import { swingTime } from './swing.ts'
 import type { Swing, SwingSegment } from './swing.ts'
-import { TREMOLO_REPEAT_VELOCITY, tremoloIntervalBeats, tremoloStrikes } from './tremolo.ts'
+import { TREMOLO_OVERLAP_SEC, planTremolo, tremoloNoteSpans, tremoloPartScale } from './tremolo.ts'
+import type { TremoloNoteSpan, TremoloPart, TremoloStrike } from './tremolo.ts'
 import type {
   ChordEvent,
   CursorStep,
@@ -188,6 +189,7 @@ function mergeTiedNotesWithIndex(notes: readonly TiedNoteEvent[]): {
       midi: note.midi,
       hand: note.hand,
       ...(note.velocity === undefined ? {} : { velocity: note.velocity }),
+      ...(note.isSoft === true ? { isSoft: true } : {}),
     })
     mergedIndexOf.push(merged.length - 1)
     if (note.isTiedToNext) {
@@ -279,9 +281,10 @@ function isSameSwing(a: Swing | null, b: Swing | null): boolean {
  * 楽譜をたどった結果から，再生用データを組み立てる．
  * 奏法（SPEC_01「奏法の再生」）は，鳴らす音として展開して notes に入れる．カーソルの止まる位置（steps）は増やさない．
  * 1. スウィング: 効いている区間の裏拍の位置（音の頭と終わり・カーソル・テンポ・コード名）を遅らせる
- * 2. トレモロ: 音の長さの間，同じ音を打ち直す（タイの先にもトレモロがあれば続ける）
+ * 2. トレモロ: 音の長さの間，打ち直す（両手にあれば左手と右手，片手の和音なら低い音と残りの音を交互に．
+ *    タイの先にもトレモロがあれば交互の順を続ける）
  * 3. タイを結ぶ
- * 4. グリッサンド: 始まりの音を縮め，途中の白鍵を足す
+ * 4. グリッサンド: 始まりの音を伸ばした後，終わりの直前に途中の白鍵を素早く滑らせる
  * 5. 装飾音: 本来の音の直前に足す（前に置けなければ本来の音を遅らせる）
  */
 export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
@@ -321,15 +324,28 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
   )
 
   // トレモロを打ち直しに展開してから，タイを結ぶ
+  const spans = sourceNotes.map((source) => {
+    const time = swung(source.time)
+    return { time, duration: swung(source.time + source.duration) - time }
+  })
+  const tremolos = planTremolos(sourceNotes, spans, tempos)
+  const tremoloSpans = tremoloSpansOf(sourceNotes, spans, tremolos)
   const tiedNotes: TiedNoteEvent[] = []
   /** sourceNotes の添字ごとの，最初の tiedNotes の添字 */
   const firstTiedIndexOf: number[] = []
-  for (const source of sourceNotes) {
-    const time = swung(source.time)
-    const duration = swung(source.time + source.duration) - time
+  sourceNotes.forEach((source, sourceIndex) => {
+    const span = spans[sourceIndex] ?? { time: source.time, duration: source.duration }
     firstTiedIndexOf.push(tiedNotes.length)
-    tiedNotes.push(...tremoloNotesOf(source, time, duration, tempos))
-  }
+    tiedNotes.push(
+      ...tremoloNotesOf(
+        source,
+        span.time,
+        span.duration,
+        tremolos.get(sourceIndex) ?? null,
+        tremoloSpans.get(sourceIndex) ?? null,
+      ),
+    )
+  })
   const { merged, mergedIndexOf } = mergeTiedNotesWithIndex(tiedNotes)
   const notes = [...merged]
   const added: NoteEvent[] = []
@@ -361,41 +377,238 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
   }
 }
 
+/** トレモロの音 1 つの打ち方 */
+interface TremoloAssignment {
+  /** その音の属するまとまり（同じ位置のトレモロの音）の打ち直し */
+  strikes: TremoloStrike[]
+  /** その音の組 */
+  part: TremoloPart
+  /** タイで続くトレモロとして打つか（最初の 1 打も打ち直しとして鳴らす） */
+  isContinued: boolean
+  /** その音の組の強さに掛ける割合（tremoloPartScale） */
+  velocityScale: number
+  /** 同じ高さの次の打と重ねる長さ（拍数） */
+  overlapBeats: number
+}
+
+/** トレモロの音 1 打の位置と長さ */
+interface TremoloNoteStrike extends TremoloNoteSpan {
+  /** タイで続くトレモロの最初の打まで伸ばしたか（伸ばした打は次の音へのタイを引き継がない） */
+  isExtended?: true
+}
+
+/** 揺らぎの種にするため，位置（拍数）を整数にするときの倍率 */
+const TREMOLO_SALT_PER_BEAT = 960
+
+/** 1 分の秒数 */
+const SECONDS_PER_MINUTE = 60
+
 /**
- * 音 1 つを，タイを結ぶ前の音にする．トレモロの音は打ち直しの数だけに分ける．
+ * トレモロの音を，同じ位置ごとにまとめて打ち方を決める．
+ * 両手の音があれば，左手の音を first，右手の音を second として手の間で交互に打つ．
+ * 片手だけなら，違う高さが 2 つ以上あるとき一番低い音を first，残りを second として交互に打つ．
+ * 前の音からタイで続くまとまりは，同じ手を含む前のまとまりがちょうど終わる位置なら，続きとして最初の打から弱めに打ち，
+ * 手の組み合わせも同じなら交互の順を続ける
+ * @param spans sourceNotes の添字ごとの，スウィングを掛けた位置と長さ（拍数）
+ * @returns sourceNotes の添字ごとの打ち方（トレモロの音だけ）
+ */
+function planTremolos(
+  sourceNotes: readonly SourceNote[],
+  spans: readonly { time: number; duration: number }[],
+  tempos: readonly TempoMark[],
+): Map<number, TremoloAssignment> {
+  const groups: { time: number; members: number[] }[] = []
+  sourceNotes.forEach((source, sourceIndex) => {
+    const span = spans[sourceIndex]
+    if ((source.walked.tremoloStrokes ?? 0) < 1 || span === undefined) return
+    if (span.duration <= BEAT_EPSILON) return
+    const last = groups[groups.length - 1]
+    // 同じ位置の音は続けて並んでいるため，最後のまとまりだけを見ればよい
+    if (last !== undefined && isSameBeat(last.time, span.time)) {
+      last.members.push(sourceIndex)
+    } else {
+      groups.push({ time: span.time, members: [sourceIndex] })
+    }
+  })
+  const assignments = new Map<number, TremoloAssignment>()
+  /** 手ごとの，その手を含む直前のまとまりの終わる位置，手の組み合わせ，最後に打った組 */
+  const lastByHand = new Map<Hand, { endTime: number; handsKey: string; part: TremoloPart }>()
+  for (const group of groups) {
+    const members = group.members.flatMap((sourceIndex) => {
+      const source = sourceNotes[sourceIndex]
+      const span = spans[sourceIndex]
+      return source === undefined || span === undefined ? [] : [{ sourceIndex, source, span }]
+    })
+    const first = members[0]
+    if (first === undefined) continue
+    const hasLeft = members.some((member) => member.source.hand === 'left')
+    const hasRight = members.some((member) => member.source.hand === 'right')
+    const isHandAlternating = hasLeft && hasRight
+    const lowMidi = Math.min(...members.map((member) => member.source.midi))
+    const partOf = (source: SourceNote): TremoloPart => {
+      if (isHandAlternating) return source.hand === 'left' ? 'first' : 'second'
+      return source.midi === lowMidi ? 'first' : 'second'
+    }
+    const isAlternating =
+      isHandAlternating || members.some((member) => member.source.midi !== lowMidi)
+    const handsKey = isHandAlternating ? 'both' : first.source.hand
+    const duration = Math.max(...members.map((member) => member.span.duration))
+    // 手の組み合わせが変わっても（両手 → 片手等），タイで続くなら続きとして弱めに打つ．
+    // 交互の順は，同じ組み合わせのときだけ引き継ぐ
+    const last = members
+      .map((member) => lastByHand.get(member.source.hand))
+      .find((record) => record !== undefined && isSameBeat(record.endTime, group.time))
+    const isContinued =
+      members.some((member) => member.source.walked.isTiedFromPrevious) && last !== undefined
+    const bpm = tempoAt(tempos, group.time)
+    const strikes = planTremolo({
+      time: group.time,
+      duration,
+      strokes: first.source.walked.tremoloStrokes ?? 1,
+      bpm,
+      isAlternating,
+      startsWithSecond: isContinued && last?.handsKey === handsKey && last.part === 'first',
+      salt: Math.round(group.time * TREMOLO_SALT_PER_BEAT),
+    })
+    const record = {
+      endTime: group.time + duration,
+      handsKey,
+      part: strikes[strikes.length - 1]?.part ?? 'all',
+    }
+    for (const member of members) lastByHand.set(member.source.hand, record)
+    const firstCount = members.filter((member) => partOf(member.source) === 'first').length
+    const secondCount = members.length - firstCount
+    for (const member of members) {
+      const part = isAlternating ? partOf(member.source) : 'all'
+      const velocityScale =
+        part === 'all' || firstCount === 0 || secondCount === 0
+          ? 1
+          : part === 'first'
+            ? tremoloPartScale(firstCount, secondCount)
+            : tremoloPartScale(secondCount, firstCount)
+      assignments.set(member.sourceIndex, {
+        strikes,
+        part,
+        isContinued,
+        velocityScale,
+        overlapBeats: (TREMOLO_OVERLAP_SEC * bpm) / SECONDS_PER_MINUTE,
+      })
+    }
+  }
+  return assignments
+}
+
+/**
+ * トレモロの音ごとの打ち直しの位置と長さ（tremoloNoteSpans）．
+ * タイの先の音もトレモロで続くときは，最後の 1 打を，続きの音の最初の打の頭から重ねる長さだけ後まで伸ばす
+ * （タイの境目で切れ目が聞こえないようにする）
+ * @returns sourceNotes の添字ごとの打ち直し（トレモロの音だけ）
+ */
+function tremoloSpansOf(
+  sourceNotes: readonly SourceNote[],
+  spans: readonly { time: number; duration: number }[],
+  tremolos: ReadonlyMap<number, TremoloAssignment>,
+): Map<number, TremoloNoteStrike[]> {
+  const result = new Map<number, TremoloNoteStrike[]>()
+  for (const [sourceIndex, tremolo] of tremolos) {
+    const span = spans[sourceIndex]
+    if (span === undefined) continue
+    const endTime = span.time + span.duration
+    result.set(
+      sourceIndex,
+      tremoloNoteSpans(tremolo.strikes, tremolo.part, endTime, tremolo.overlapBeats),
+    )
+  }
+  for (const [sourceIndex, tremolo] of tremolos) {
+    const source = sourceNotes[sourceIndex]
+    const span = spans[sourceIndex]
+    const own = result.get(sourceIndex)
+    const lastSpan = own?.[own.length - 1]
+    if (source === undefined || span === undefined || own === undefined || lastSpan === undefined) {
+      continue
+    }
+    if (!source.walked.isTiedToNext) continue
+    const endTime = span.time + span.duration
+    const nextFirst = continuedTremoloFirstSpan(sourceNotes, spans, result, sourceIndex, endTime)
+    if (nextFirst === null) continue
+    own[own.length - 1] = {
+      ...lastSpan,
+      duration: nextFirst.time + tremolo.overlapBeats - lastSpan.time,
+      isExtended: true,
+    }
+  }
+  return result
+}
+
+/**
+ * sourceIndex の音からタイで続く，トレモロの音の最初の打（同じ手・同じ高さで，ちょうど endTime に始まり，
+ * 前からタイでつながる音）．無ければ null
+ */
+function continuedTremoloFirstSpan(
+  sourceNotes: readonly SourceNote[],
+  spans: readonly { time: number; duration: number }[],
+  tremoloSpans: ReadonlyMap<number, TremoloNoteSpan[]>,
+  sourceIndex: number,
+  endTime: number,
+): TremoloNoteSpan | null {
+  const source = sourceNotes[sourceIndex]
+  if (source === undefined) return null
+  for (let index = sourceIndex + 1; index < sourceNotes.length; index += 1) {
+    const candidate = sourceNotes[index]
+    const span = spans[index]
+    if (candidate === undefined || span === undefined) continue
+    if (span.time > endTime + BEAT_EPSILON) break
+    if (
+      candidate.hand === source.hand &&
+      candidate.midi === source.midi &&
+      candidate.walked.isTiedFromPrevious &&
+      isSameBeat(span.time, endTime)
+    ) {
+      return tremoloSpans.get(index)?.[0] ?? null
+    }
+  }
+  return null
+}
+
+/**
+ * 音 1 つを，タイを結ぶ前の音にする．トレモロの音は，その音の組が打つ打ち直しの数だけに分ける．
+ * 各組の最初の 1 打は元の音色・強さで，以降は柔らかい音色で弱めに鳴らす．
  * 打ち直しの頭はタイを結ばず（打ち直すため），最後の 1 打だけが次の音へのタイを引き継ぐ
- * （タイの先にトレモロが無ければ，最後の 1 打をそのまま伸ばす）
+ * （タイの先にトレモロが無ければ，最後の 1 打をそのまま伸ばす．あれば tremoloSpansOf で伸ばしてあるため引き継がない）
+ * @param tremolo トレモロの打ち方．トレモロでなければ null
+ * @param noteSpans その音の打ち直し（tremoloSpansOf の結果）．トレモロでなければ null
  */
 function tremoloNotesOf(
   source: SourceNote,
   time: number,
   duration: number,
-  tempos: readonly TempoMark[],
+  tremolo: TremoloAssignment | null,
+  noteSpans: readonly TremoloNoteStrike[] | null,
 ): TiedNoteEvent[] {
   const base = { midi: source.midi, hand: source.hand }
-  const strokes = source.walked.tremoloStrokes ?? 0
-  if (strokes < 1 || duration <= BEAT_EPSILON) {
-    return [
-      {
-        ...base,
-        time,
-        duration,
-        isTiedFromPrevious: source.walked.isTiedFromPrevious,
-        isTiedToNext: source.walked.isTiedToNext,
-      },
-    ]
+  const plain: TiedNoteEvent = {
+    ...base,
+    time,
+    duration,
+    isTiedFromPrevious: source.walked.isTiedFromPrevious,
+    isTiedToNext: source.walked.isTiedToNext,
   }
-  const interval = tremoloIntervalBeats(strokes, tempoAt(tempos, time))
-  const strikes = tremoloStrikes(time, duration, interval)
-  return strikes.map((strike, index) => {
-    const isRepeat = index > 0 || source.walked.isTiedFromPrevious
+  if (tremolo === null || noteSpans === null || noteSpans.length === 0) return [plain]
+  if (duration <= BEAT_EPSILON) return [plain]
+  return noteSpans.map((span, index) => {
+    const strike = tremolo.strikes[span.strikeIndex]
+    // 組ごとの最初の 1 打は元の強さ・音色で鳴らす（和音を交互に打つとき，second の組の頭も弱めない）
+    const isFirst = index === 0 && !tremolo.isContinued
+    const velocity = (isFirst ? 1 : (strike?.velocity ?? 1)) * tremolo.velocityScale
+    const isLast = index === noteSpans.length - 1
     return {
       ...base,
-      time: strike.time,
-      duration: strike.duration,
+      time: span.time,
+      duration: span.duration,
       isTiedFromPrevious: false,
-      isTiedToNext: index === strikes.length - 1 && source.walked.isTiedToNext,
-      ...(isRepeat ? { velocity: TREMOLO_REPEAT_VELOCITY } : {}),
+      isTiedToNext: isLast && span.isExtended !== true && source.walked.isTiedToNext,
+      ...(velocity < 1 ? { velocity } : {}),
+      ...(isFirst ? {} : { isSoft: true as const }),
     }
   })
 }
@@ -432,8 +645,16 @@ function addGlissandos(
     })
     if (plan === null) return
     notes[startIndex] = { ...current, duration: Math.min(current.duration, plan.startDuration) }
-    const velocity = (start.velocity ?? 1) * GLISSANDO_VELOCITY
-    for (const glide of plan.glide) added.push({ ...glide, hand: start.hand, velocity })
+    const baseVelocity = start.velocity ?? 1
+    for (const glide of plan.glide) {
+      // 途中の音は柔らかい音色で鳴らす（硬い打鍵音が粒立って聞こえないようにする）
+      added.push({
+        ...glide,
+        hand: start.hand,
+        velocity: baseVelocity * glide.velocity,
+        isSoft: true,
+      })
+    }
   }
   sourceNotes.forEach((source, sourceIndex) => {
     const mergedIndex = mergedIndexOfSource(sourceIndex)

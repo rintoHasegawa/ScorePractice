@@ -106,6 +106,7 @@ export function buildLoopPlayback(score: PlaybackScore, range: LoopRange): LoopP
       midi: note.midi,
       hand: note.hand,
       ...(note.velocity === undefined ? {} : { velocity: note.velocity }),
+      ...(note.isSoft === true ? { isSoft: true } : {}),
     })
   }
 

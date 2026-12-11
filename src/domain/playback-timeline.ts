@@ -22,6 +22,8 @@ export interface TimelineNote {
   hand: Hand
   /** 強さ（ふつうの音に対する割合．0〜1）．省略はふつうの強さ（NoteEvent.velocity と同じ） */
   velocity?: number
+  /** 柔らかく鳴らすか（NoteEvent.isSoft と同じ）．省略はふつうの音色 */
+  isSoft?: true
 }
 
 /** カーソルを動かす予約 1 つ（位置は tick） */
@@ -116,6 +118,7 @@ export function buildPlaybackTimeline(score: PlaybackScore): PlaybackTimeline {
       midi: note.midi,
       hand: note.hand,
       ...(note.velocity === undefined ? {} : { velocity: note.velocity }),
+      ...(note.isSoft === true ? { isSoft: true } : {}),
     }
   })
   const steps = score.steps.map((step, stepIndex): TimelineStep => ({
