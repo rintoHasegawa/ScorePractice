@@ -1,0 +1,1042 @@
+import { expect, test } from '@playwright/test'
+import type { CDPSession, Locator, Page } from '@playwright/test'
+import { keyboardRangeOf } from '../src/domain/piano-keyboard.ts'
+import { isNoteSoundingAt } from '../src/domain/piano-roll.ts'
+import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
+import type { PlaybackScore } from '../src/domain/playback-score.ts'
+import {
+  addFiles,
+  backToHome,
+  expectHomeScreen,
+  fixtureAs,
+  openFromList,
+} from './helpers/library.ts'
+import { configure, loopParts, requireLoopRecord } from './helpers/loop.ts'
+import { extractPlaybackScore } from './helpers/notation.ts'
+import { openPractice, practiceParts, requireRecord } from './helpers/playback.ts'
+import type { PracticeParts } from './helpers/playback.ts'
+import {
+  PLAYING_TIMEOUT_MS,
+  play,
+  scoreOf,
+  settingsParts,
+  tapMeasure,
+  waitForStep,
+} from './helpers/practice.ts'
+import { boxOf, openTouchSession } from './helpers/touch.ts'
+import type { TouchPoint } from './helpers/touch.ts'
+
+// 練習モードの表示の切り替えと落ちる音符の表示（SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示」「指での位置の移動」，
+// SPEC_02「落ちる音符の表示（練習モード）」）を確かめる．
+// - 表示は設定画面の「表示」で 楽譜（既定）／落ちる音符／半々 から選ぶ．曲ごとに保存し，開き直し・再読み込みで戻る
+// - 表示を切り替えても，再生・再生位置・ループは変わらない
+// - 再生中は帯が再生の時計に合わせて動き，鳴っている音の鍵に色が付く．テンポの割合で落ちる速さが変わる
+// - 止まっている間は指の上下のドラッグで再生位置が動き，離すと小節の頭に吸い付く．再生中のドラッグは無視する
+// - 描いた内容は，開発サーバーでだけ置かれる window.__scorePracticePianoRoll.snapshot() で読む（色や形は確かめない）
+// - 鳴らした音は window.__scorePracticePlayback の記録で確かめる
+
+// PianoRoll.tsx は import.meta.env（Vite の型）を使うため e2e の型チェックに読み込めず，ここで同じ形を宣言する
+declare global {
+  interface Window {
+    __scorePracticePianoRoll?: { snapshot: () => PianoRollFrame | null }
+  }
+}
+
+/** 両手の小さな楽譜（4/4・4 小節・♩= 100） */
+const BASIC_XML = 'basic-two-hands.musicxml'
+
+/** 長い楽譜（4/4・120 小節・♩= 120．再生を続けたまま操作するときに使う） */
+const LONG_XML = 'long-score.musicxml'
+
+/** long-score のテンポ（♩/分） */
+const LONG_BPM = 120
+
+/** 落ちる速さ（拍/秒）の許容の割合 */
+const RATE_TOLERANCE = 0.12
+
+/** 拍数の許容の幅（再生中の位置を，画面の書き換えの間隔をはさんで読むときの幅） */
+const LIVE_BEAT_TOLERANCE = 0.2
+
+/** 位置の比べる細かさ（data-position-beats は小数第 3 位まで） */
+const POSITION_DIGITS = 3
+
+/** 「変わらない」ことを見るために待つ時間（ミリ秒） */
+const NO_CHANGE_WAIT_MS = 500
+
+/** 設定を変えてから，書き込みが済んだとみなすまで待つ時間（ミリ秒．settings-persistence.spec.ts と同じ） */
+const SAVE_SETTLE_MS = 1000
+
+/** 時間を短くするための基準テンポ（上限） */
+const FAST_BASE_BPM = 300
+
+/** 指の移動を何段階に分けて送るか */
+const DRAG_MOVE_STEPS = 8
+
+/** 指を離す前に待つ時間（ミリ秒．最後の移動が届いてから離す） */
+const DRAG_RELEASE_WAIT_MS = 50
+
+/** 縦向き・横向きの画面の大きさ */
+const PORTRAIT = { width: 800, height: 1280 }
+const LANDSCAPE = { width: 1280, height: 800 }
+
+type ViewName = 'score' | 'roll' | 'split'
+
+/** 表示の種類と，設定画面のボタンの名前 */
+const VIEW_LABELS: Readonly<Record<ViewName, string>> = {
+  score: '楽譜',
+  roll: '落ちる音符',
+  split: '半々',
+}
+
+/** 落ちる音符の部品 */
+interface RollParts {
+  roll: Locator
+  canvas: Locator
+}
+
+/** 落ちる音符の部品を取り出す */
+function rollParts(page: Page): RollParts {
+  return {
+    roll: page.getByTestId('piano-roll'),
+    canvas: page.getByTestId('piano-roll-canvas'),
+  }
+}
+
+/** 設定画面の「表示」のボタン */
+function viewButton(page: Page, view: ViewName): Locator {
+  return page
+    .getByRole('dialog')
+    .getByRole('button', { name: `表示 ${VIEW_LABELS[view]}`, exact: true })
+}
+
+/** 設定画面を開いて表示を選び，閉じる */
+async function selectView(page: Page, parts: PracticeParts, view: ViewName): Promise<void> {
+  const s = settingsParts(page)
+  await s.openSettingsButton.click()
+  await expect(s.dialog).toBeVisible()
+  await viewButton(page, view).click()
+  await expect(viewButton(page, view)).toHaveAttribute('aria-pressed', 'true')
+  await expect(s.dialog.getByTestId('practice-view-setting')).toHaveAttribute('data-view', view)
+  await s.closeButton.click()
+  await expect(s.dialog).toBeHidden()
+  await expect(parts.mode).toHaveAttribute('data-view', view)
+}
+
+/** 最後に描いた内容．まだ描いていなければテストを失敗させる */
+async function snapshotOf(page: Page): Promise<PianoRollFrame> {
+  const frame = await page.evaluate(() => window.__scorePracticePianoRoll?.snapshot() ?? null)
+  if (frame === null) throw new Error('落ちる音符の表示がまだ描かれていません')
+  return frame
+}
+
+/** 最後に描いた内容が条件を満たすまで待つ */
+async function waitForFrame(page: Page, predicate: (frame: PianoRollFrame) => boolean) {
+  await expect
+    .poll(async () => {
+      const frame = await page.evaluate(() => window.__scorePracticePianoRoll?.snapshot() ?? null)
+      return frame !== null && predicate(frame)
+    })
+    .toBe(true)
+}
+
+/** data-position-beats の値 */
+async function positionOf(roll: Locator): Promise<number> {
+  return Number(await roll.getAttribute('data-position-beats'))
+}
+
+/** 拍数を data-position-beats の書き方にする */
+function positionText(beats: number): string {
+  return beats.toFixed(POSITION_DIGITS)
+}
+
+/** 再生中の位置を，ページの中で一定の間隔で読む（描いた時刻と位置） */
+async function samplePositions(
+  page: Page,
+  durationMs: number,
+): Promise<{ timeMs: number; beats: number }[]> {
+  return page.evaluate(async (durationMs) => {
+    const samples: { timeMs: number; beats: number }[] = []
+    const end = performance.now() + durationMs
+    while (performance.now() < end) {
+      const frame = window.__scorePracticePianoRoll?.snapshot()
+      if (frame !== null && frame !== undefined) {
+        samples.push({ timeMs: performance.now(), beats: frame.positionBeats })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    return samples
+  }, durationMs)
+}
+
+/** 読んだ位置から，進む速さ（拍/秒）を求める（最初と最後の差） */
+function rateOf(samples: readonly { timeMs: number; beats: number }[]): number {
+  const first = samples[0]
+  const last = samples.at(-1)
+  if (first === undefined || last === undefined || last.timeMs <= first.timeMs) {
+    throw new Error('位置を読めていません')
+  }
+  return (last.beats - first.beats) / ((last.timeMs - first.timeMs) / 1000)
+}
+
+/** 速さが期待の値に近いことを確かめる */
+function expectRateNear(actual: number, expected: number): void {
+  expect(actual).toBeGreaterThan(expected * (1 - RATE_TOLERANCE))
+  expect(actual).toBeLessThan(expected * (1 + RATE_TOLERANCE))
+}
+
+/** 落ちる音符の領域の中の点（左右の中央．上端からの割合 ratio の高さ） */
+async function rollPoint(roll: Locator, ratio: number): Promise<TouchPoint> {
+  const box = await boxOf(roll)
+  return { x: box.x + box.width / 2, y: box.y + box.height * ratio }
+}
+
+/** 指を from に置いて to まで動かす（まだ離さない） */
+async function touchAndMove(session: CDPSession, from: TouchPoint, to: TouchPoint): Promise<void> {
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: from.x, y: from.y, id: 1 }],
+  })
+  for (let step = 1; step <= DRAG_MOVE_STEPS; step++) {
+    const t = step / DRAG_MOVE_STEPS
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, id: 1 }],
+    })
+  }
+}
+
+/** 指を離す */
+async function release(page: Page, session: CDPSession): Promise<void> {
+  await page.waitForTimeout(DRAG_RELEASE_WAIT_MS)
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
+/** 指を from から to まで動かして離す */
+async function drag(
+  page: Page,
+  session: CDPSession,
+  from: TouchPoint,
+  to: TouchPoint,
+): Promise<void> {
+  await touchAndMove(session, from, to)
+  await release(page, session)
+}
+
+/** 楽譜の，その小節（再生順の添字）で最初にカーソルが止まる位置（steps の添字） */
+function firstStepOfMeasure(score: PlaybackScore, measureIndex: number): number {
+  const index = score.steps.findIndex((step) => step.measureIndex === measureIndex)
+  if (index < 0) throw new Error(`小節 ${measureIndex} に止まる位置がありません`)
+  return index
+}
+
+/** その位置で鳴っている音の高さ（小さい順．重複なし） */
+function soundingMidisAt(score: PlaybackScore, beats: number): number[] {
+  const midis = new Set(
+    score.notes.filter((note) => isNoteSoundingAt(note, beats)).map((note) => note.midi),
+  )
+  return [...midis].sort((a, b) => a - b)
+}
+
+/** 開始・終了の小節をタップしてループを設定する（楽譜が見えている表示で） */
+async function setLoop(page: Page, parts: PracticeParts, first: number, second: number) {
+  const session = await openTouchSession(page)
+  await loopParts(page).loopButton.click()
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
+  await tapMeasure(page, session, parts.viewer, first)
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
+  await tapMeasure(page, session, parts.viewer, second)
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
+}
+
+/** 練習モードの再生状態が state であることを確かめる */
+async function expectState(parts: PracticeParts, state: string): Promise<void> {
+  await expect(parts.mode).toHaveAttribute('data-playback-state', state)
+}
+
+test.describe('表示の切り替え', () => {
+  test('開いたときは楽譜の表示で，落ちる音符の領域は無い', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await expect(parts.mode).toHaveAttribute('data-view', 'score')
+    await expect(parts.viewer).toBeVisible()
+    await expect(rollParts(page).roll).toHaveCount(0)
+  })
+
+  test('設定画面の「表示」は，開いたときは「楽譜」が選ばれている', async ({ page }) => {
+    await openPractice(page, BASIC_XML)
+    const s = settingsParts(page)
+    await s.openSettingsButton.click()
+    await expect(s.dialog.getByTestId('practice-view-setting')).toHaveAttribute(
+      'data-view',
+      'score',
+    )
+    await expect(viewButton(page, 'score')).toHaveAttribute('aria-pressed', 'true')
+    await expect(viewButton(page, 'roll')).toHaveAttribute('aria-pressed', 'false')
+    await expect(viewButton(page, 'split')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('「落ちる音符」を選ぶと，落ちる音符だけが見え，楽譜は見えない', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll, canvas } = rollParts(page)
+    await expect(roll).toBeVisible()
+    await expect(canvas).toBeVisible()
+    await expect(parts.viewer).toBeHidden()
+  })
+
+  test('「半々」を選ぶと，上に楽譜・下に落ちる音符が同じ高さで並ぶ', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'split')
+    const { roll } = rollParts(page)
+    await expect(roll).toBeVisible()
+    await expect(parts.viewer).toBeVisible()
+    const viewerBox = await boxOf(parts.viewer)
+    const rollBox = await boxOf(roll)
+    expect(viewerBox.y + viewerBox.height).toBeLessThanOrEqual(rollBox.y + 1)
+    // 境目の線（2 px）の分を許す
+    expect(Math.abs(viewerBox.height - rollBox.height)).toBeLessThanOrEqual(4)
+  })
+
+  test('「楽譜」に戻すと，落ちる音符の領域が無くなり，楽譜が見える', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    await selectView(page, parts, 'score')
+    await expect(rollParts(page).roll).toHaveCount(0)
+    await expect(parts.viewer).toBeVisible()
+  })
+
+  test('鍵盤の範囲は，曲で使う音域から決めた範囲になる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const score = await extractPlaybackScore(page, BASIC_XML)
+    const expected = keyboardRangeOf(score.notes.map((note) => note.midi))
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    await expect(roll).toHaveAttribute('data-lowest-midi', String(expected.lowestMidi))
+    await expect(roll).toHaveAttribute('data-highest-midi', String(expected.highestMidi))
+  })
+
+  test('止まっている間も，曲の頭で鳴り始める音の鍵に色が付く', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const score = await extractPlaybackScore(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    await expect(rollParts(page).roll).toHaveAttribute(
+      'data-active-midis',
+      soundingMidisAt(score, 0).join(','),
+    )
+    await expect(rollParts(page).roll).toHaveAttribute('data-position-beats', positionText(0))
+  })
+
+  test('再生中に表示を切り替えても再生は止まらず，位置が進み続ける', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await play(parts)
+    for (const view of ['roll', 'split', 'score', 'split'] as const) {
+      await selectView(page, parts, view)
+      await expectState(parts, 'playing')
+    }
+    const { roll } = rollParts(page)
+    const before = await positionOf(roll)
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expectState(parts, 'playing')
+    expect(await positionOf(roll)).toBeGreaterThan(before)
+    // 再生を始め直していない（途中で止まって頭から鳴り直していない）
+    expect((await requireRecord(page)).starts).toHaveLength(1)
+  })
+
+  test('表示を切り替えても，止まっている再生位置は変わらない', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const session = await openTouchSession(page)
+    await tapMeasure(page, session, parts.viewer, 2)
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+    const stepIndex = await parts.mode.getAttribute('data-step-index')
+    await selectView(page, parts, 'roll')
+    await expect(parts.mode).toHaveAttribute('data-step-index', stepIndex ?? '')
+    await expect(rollParts(page).roll).toHaveAttribute('data-position-beats', positionText(8))
+    await selectView(page, parts, 'split')
+    await expect(parts.mode).toHaveAttribute('data-step-index', stepIndex ?? '')
+  })
+})
+
+test.describe('再生中の落ちる音符', () => {
+  test('再生すると位置が楽譜のテンポの速さで進む', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    const samples = await samplePositions(page, 2000)
+    expectRateNear(rateOf(samples), LONG_BPM / 60)
+  })
+
+  test('再生中は data-position-beats も進む', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    const { roll } = rollParts(page)
+    await expect.poll(() => positionOf(roll)).toBeGreaterThan(1)
+  })
+
+  test('テンポを 50% にすると，進む速さが半分になる', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    const s = settingsParts(page)
+    for (let i = 0; i < 10; i++) await s.slowerButton.click()
+    await expect(parts.mode).toHaveAttribute('data-tempo-rate', '0.5')
+    await play(parts)
+    const samples = await samplePositions(page, 2000)
+    expectRateNear(rateOf(samples), (LONG_BPM / 60) * 0.5)
+  })
+
+  test('縦の縮尺はテンポの割合を変えても変わらない', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'roll')
+    const before = (await snapshotOf(page)).pxPerBeat
+    const s = settingsParts(page)
+    for (let i = 0; i < 10; i++) await s.slowerButton.click()
+    await expect(parts.mode).toHaveAttribute('data-tempo-rate', '0.5')
+    expect((await snapshotOf(page)).pxPerBeat).toBeCloseTo(before)
+  })
+
+  test('鳴っている鍵は，予約された楽譜でその位置に鳴っている音と同じ', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    const score = scoreOf(await requireRecord(page))
+    for (let i = 0; i < 8; i++) {
+      const frame = await snapshotOf(page)
+      expect(frame.activeMidis).toEqual(soundingMidisAt(score, frame.positionBeats))
+      await page.waitForTimeout(300)
+    }
+  })
+
+  test('最後まで再生する間に色が付いた鍵は，鳴らした音の高さと同じ', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    // data-active-midis の移り変わりを記録する
+    await page.evaluate(() => {
+      const roll = document.querySelector('[data-testid="piano-roll"]')
+      if (roll === null) throw new Error('落ちる音符の領域がありません')
+      const seen = new Set<string>()
+      const collect = () => {
+        for (const midi of (roll.getAttribute('data-active-midis') ?? '').split(',')) {
+          if (midi !== '') seen.add(midi)
+        }
+      }
+      new MutationObserver(collect).observe(roll, { attributes: true })
+      ;(window as unknown as { __activeMidis: Set<string> }).__activeMidis = seen
+    })
+    await play(parts)
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'stopped', {
+      timeout: 30_000,
+    })
+    const record = await requireRecord(page)
+    const played = [...new Set(record.notes.map((n) => n.midi))].sort((a, b) => a - b)
+    const seen = await page.evaluate(() =>
+      [...(window as unknown as { __activeMidis: Set<string> }).__activeMidis]
+        .map(Number)
+        .sort((a, b) => a - b),
+    )
+    expect(played.length).toBeGreaterThan(0)
+    expect(seen).toEqual(played)
+  })
+
+  test('カーソルが次の位置に移ったときの帯の位置は，その位置の拍数に合う', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'split')
+    // カーソル（音と同じ時刻に動く）が動いたときの，落ちる音符の位置を記録する
+    await page.evaluate(() => {
+      const mode = document.querySelector('[data-testid="practice-mode"]')
+      if (mode === null) throw new Error('練習モードがありません')
+      const pairs: { stepIndex: number; beats: number }[] = []
+      new MutationObserver(() => {
+        if (mode.getAttribute('data-playback-state') !== 'playing') return
+        const frame = window.__scorePracticePianoRoll?.snapshot()
+        if (frame === null || frame === undefined) return
+        pairs.push({
+          stepIndex: Number(mode.getAttribute('data-step-index')),
+          beats: frame.positionBeats,
+        })
+      }).observe(mode, { attributes: true, attributeFilter: ['data-step-index'] })
+      ;(window as unknown as { __stepPairs: typeof pairs }).__stepPairs = pairs
+    })
+    await play(parts)
+    await waitForStep(parts, 6)
+    const score = scoreOf(await requireRecord(page))
+    const pairs = await page.evaluate(
+      () =>
+        (window as unknown as { __stepPairs: { stepIndex: number; beats: number }[] }).__stepPairs,
+    )
+    const moved = pairs.filter((pair) => pair.stepIndex > 0)
+    expect(moved.length).toBeGreaterThan(2)
+    for (const pair of moved) {
+      const time = score.steps[pair.stepIndex]?.time ?? Number.NaN
+      expect(Math.abs(pair.beats - time)).toBeLessThanOrEqual(LIVE_BEAT_TOLERANCE)
+    }
+  })
+
+  test('帯の横の位置は，同じ高さの鍵の中に収まる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const frame = await snapshotOf(page)
+    expect(frame.bars.length).toBeGreaterThan(0)
+    for (const bar of frame.bars) {
+      const key = frame.keys.find((k) => k.midi === bar.midi)
+      expect(key).toBeDefined()
+      if (key === undefined) continue
+      expect(bar.leftPx).toBeGreaterThanOrEqual(key.leftPx - 0.01)
+      expect(bar.leftPx + bar.widthPx).toBeLessThanOrEqual(key.leftPx + key.widthPx + 0.01)
+      expect(bar.leftPx + bar.widthPx / 2).toBeCloseTo(key.leftPx + key.widthPx / 2, 1)
+    }
+  })
+
+  test('止まっている間は，曲の頭の音の帯の下端が鍵盤の上端に届いている', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const frame = await snapshotOf(page)
+    const first = frame.bars.filter((bar) => Math.abs(bar.time) < 1e-6)
+    expect(first.length).toBeGreaterThan(0)
+    for (const bar of first) expect(bar.topPx + bar.heightPx).toBeCloseTo(frame.keyboardTopPx, 1)
+  })
+
+  test('カウント中は位置が動かず，カウントが終わると進み始める', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    await expect(parts.mode).toHaveAttribute('data-count-in', 'true')
+    await parts.playButton.click()
+    await expectState(parts, 'counting')
+    const samples = await samplePositions(page, 800)
+    await expectState(parts, 'counting')
+    expect(samples.length).toBeGreaterThan(0)
+    for (const sample of samples) expect(sample.beats).toBe(0)
+    await expect(rollParts(page).roll).toHaveAttribute('data-position-beats', positionText(0))
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing', {
+      timeout: PLAYING_TIMEOUT_MS,
+    })
+    await expect.poll(() => positionOf(rollParts(page).roll)).toBeGreaterThan(0)
+  })
+
+  test('一時停止すると，その位置で止まったまま動かない', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    await waitForStep(parts, 3)
+    await parts.pauseButton.click()
+    await expectState(parts, 'paused')
+    const { roll } = rollParts(page)
+    const paused = await positionOf(roll)
+    expect(paused).toBeGreaterThan(0)
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    expect(await positionOf(roll)).toBeCloseTo(paused)
+    expect((await snapshotOf(page)).positionBeats).toBeCloseTo(paused)
+  })
+
+  test('一時停止した位置は，カーソルの位置の拍数', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    await waitForStep(parts, 3)
+    await parts.pauseButton.click()
+    await expectState(parts, 'paused')
+    const score = scoreOf(await requireRecord(page))
+    const stepIndex = Number(await parts.mode.getAttribute('data-step-index'))
+    const time = score.steps[stepIndex]?.time ?? Number.NaN
+    await expect(rollParts(page).roll).toHaveAttribute('data-position-beats', positionText(time))
+  })
+
+  test('停止すると，先頭に戻る', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    await waitForStep(parts, 3)
+    await parts.stopButton.click()
+    await expectState(parts, 'stopped')
+    await expect(rollParts(page).roll).toHaveAttribute('data-position-beats', positionText(0))
+  })
+})
+
+test.describe('片手再生の帯', () => {
+  test('両手のときは，すべての帯が鳴らす側', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const frame = await snapshotOf(page)
+    expect(new Set(frame.bars.map((bar) => bar.hand))).toEqual(new Set(['right', 'left']))
+    expect(frame.bars.every((bar) => bar.isAudible)).toBe(true)
+  })
+
+  test('「右手」にすると，左手の帯は消えずに弾く側になる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    await settingsParts(page).handButton('右手').click()
+    await expect(parts.mode).toHaveAttribute('data-hands', 'right')
+    await waitForFrame(page, (frame) =>
+      frame.bars.every((bar) => bar.isAudible === (bar.hand === 'right')),
+    )
+    const frame = await snapshotOf(page)
+    expect(frame.bars.some((bar) => bar.hand === 'left')).toBe(true)
+  })
+
+  test('「左手」にすると，右手の帯が弾く側になる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    await settingsParts(page).handButton('左手').click()
+    await expect(parts.mode).toHaveAttribute('data-hands', 'left')
+    await waitForFrame(page, (frame) =>
+      frame.bars.every((bar) => bar.isAudible === (bar.hand === 'left')),
+    )
+  })
+
+  test('「なし」にすると，すべての帯が弾く側になる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    await settingsParts(page).handButton('なし').click()
+    await expect(parts.mode).toHaveAttribute('data-hands', 'none')
+    await waitForFrame(
+      page,
+      (frame) => frame.bars.length > 0 && frame.bars.every((b) => !b.isAudible),
+    )
+  })
+
+  test('「右手」で再生中も，左手の帯は弾く側のまま描かれる', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await settingsParts(page).handButton('右手').click()
+    await play(parts)
+    await waitForStep(parts, 2)
+    const frame = await snapshotOf(page)
+    const left = frame.bars.filter((bar) => bar.hand === 'left')
+    expect(left.length).toBeGreaterThan(0)
+    expect(left.every((bar) => !bar.isAudible)).toBe(true)
+    expect(frame.bars.filter((bar) => bar.hand === 'right').every((bar) => bar.isAudible)).toBe(
+      true,
+    )
+  })
+})
+
+test.describe('ループ中の落ちる音符', () => {
+  test('ループがあると，範囲の頭の線と範囲の位置が描かれる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await setLoop(page, parts, 1, 2)
+    await selectView(page, parts, 'roll')
+    const frame = await snapshotOf(page)
+    expect(frame.loopBounds).not.toBeNull()
+    expect(frame.loopLines.some((line) => Math.abs(line.time) < 1e-6)).toBe(true)
+    // 止まっている位置は範囲の頭（範囲の外の曲の頭からは始めない）
+    expect(frame.positionBeats).toBe(0)
+  })
+
+  test('ループが無いときは，ループの線は描かれない', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const frame = await snapshotOf(page)
+    expect(frame.loopBounds).toBeNull()
+    expect(frame.loopLines).toEqual([])
+  })
+
+  test('ループ中は，範囲の外の音の帯は描かれない', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const score = await extractPlaybackScore(page, BASIC_XML)
+    await setLoop(page, parts, 1, 2)
+    await selectView(page, parts, 'roll')
+    const frame = await snapshotOf(page)
+    // 楽譜上の小節 1〜2 で鳴り始める音の高さ
+    const start = score.measures[1]?.startTime ?? Number.NaN
+    const end = (score.measures[2]?.startTime ?? Number.NaN) + (score.measures[2]?.duration ?? 0)
+    const inRange = new Set(
+      score.notes.filter((n) => n.time >= start - 1e-6 && n.time < end - 1e-6).map((n) => n.midi),
+    )
+    expect(frame.bars.length).toBeGreaterThan(0)
+    for (const bar of frame.bars) expect(inRange.has(bar.midi)).toBe(true)
+  })
+
+  test('ループ中は，範囲の終わりまで行くと範囲の頭に戻って進む', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await setLoop(page, parts, 1, 2)
+    await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    const samples = await samplePositions(page, 4000)
+    const record = await requireLoopRecord(page)
+    expect(record.loopWraps.length).toBeGreaterThanOrEqual(1)
+    // ループ用の並びの長さ（範囲の 2 小節 = 8 拍）を越えない
+    const lastMeasure = scoreOf(record).measures.at(-1)
+    const loopEnd = (lastMeasure?.startTime ?? 0) + (lastMeasure?.duration ?? 0)
+    expect(loopEnd).toBeCloseTo(8)
+    for (const sample of samples) {
+      expect(sample.beats).toBeGreaterThanOrEqual(0)
+      expect(sample.beats).toBeLessThan(loopEnd + 1e-6)
+    }
+    // 途中で頭に戻っている（位置が下がる所がある）
+    const wrapped = samples.some((s, i) => i > 0 && s.beats < (samples[i - 1]?.beats ?? 0) - 1)
+    expect(wrapped).toBe(true)
+  })
+
+  test('ループ中に色が付く鍵は，範囲の中の音だけ', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await setLoop(page, parts, 1, 2)
+    await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    const record = await requireLoopRecord(page)
+    const loopMidis = new Set(scoreOf(record).notes.map((n) => n.midi))
+    for (let i = 0; i < 10; i++) {
+      const frame = await snapshotOf(page)
+      for (const midi of frame.activeMidis) expect(loopMidis.has(midi)).toBe(true)
+      await page.waitForTimeout(200)
+    }
+  })
+
+  test('落ちる音符だけの表示で「ループ」を押すと，半々の表示に切り替わって範囲の指定に入る', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    await loopParts(page).loopButton.click()
+    await expect(parts.mode).toHaveAttribute('data-view', 'split')
+    await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
+    await expect(parts.viewer).toBeVisible()
+    // そのまま小節をタップして範囲を決められる
+    const session = await openTouchSession(page)
+    await tapMeasure(page, session, parts.viewer, 1)
+    await tapMeasure(page, session, parts.viewer, 2)
+    await expect(parts.mode).toHaveAttribute('data-loop-start', '1')
+    await expect(parts.mode).toHaveAttribute('data-loop-end', '2')
+    // 切り替えた表示はそのまま残る
+    await expect(parts.mode).toHaveAttribute('data-view', 'split')
+  })
+
+  test('範囲の指定の途中で落ちる音符だけの表示に切り替えると，指定を取りやめる', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'split')
+    await loopParts(page).loopButton.click()
+    await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
+    await selectView(page, parts, 'roll')
+    await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
+    await expect(parts.mode).not.toHaveAttribute('data-loop-start', /.*/)
+  })
+
+  test('落ちる音符だけの表示でも，既にあるループを解除できる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await setLoop(page, parts, 1, 2)
+    await selectView(page, parts, 'roll')
+    await loopParts(page).loopButton.click()
+    await expect(parts.mode).not.toHaveAttribute('data-loop-start', /.*/)
+    await expect(parts.mode).toHaveAttribute('data-view', 'roll')
+    await waitForFrame(page, (frame) => frame.loopBounds === null)
+  })
+})
+
+test.describe('指での位置の移動', () => {
+  test('止まっている間に下へドラッグすると，指を動かしている間に位置が先へ進む', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.15)
+    await touchAndMove(session, from, { x: from.x, y: from.y + 2.5 * pxPerBeat })
+    await expect.poll(() => positionOf(roll)).toBeCloseTo(2.5, 1)
+    await release(page, session)
+  })
+
+  test('指を離すと，一番近い小節の頭に吸い付き，再生位置もその小節に移る', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const score = await extractPlaybackScore(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.1)
+    // 4.6 拍分 → 一番近い小節の頭は 4 拍（楽譜上の小節 1）
+    await drag(page, session, from, { x: from.x, y: from.y + 4.6 * pxPerBeat })
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '1')
+    await expect(parts.mode).toHaveAttribute(
+      'data-step-index',
+      String(firstStepOfMeasure(score, 1)),
+    )
+    // 位置を移すだけで，再生は始めない（楽譜で小節をタップしたときと同じく，一時停止の扱いになる）
+    await expect(parts.mode).toHaveAttribute('data-playback-state', /^(stopped|paused)$/)
+  })
+
+  test('ドラッグで移した位置から再生すると，その小節の頭から鳴る', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const score = await extractPlaybackScore(page, BASIC_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.1)
+    await drag(page, session, from, { x: from.x, y: from.y + 7.7 * pxPerBeat })
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(8))
+    await play(parts)
+    const record = await requireRecord(page)
+    expect(record.starts[0]?.stepIndex).toBe(firstStepOfMeasure(score, 2))
+    expect(record.starts[0]?.startBeat).toBeCloseTo(8)
+  })
+
+  test('上へドラッグすると前へ戻る', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const session = await openTouchSession(page)
+    await tapMeasure(page, session, parts.viewer, 3)
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '3')
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(12))
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const from = await rollPoint(roll, 0.8)
+    await drag(page, session, from, { x: from.x, y: from.y - 4.3 * pxPerBeat })
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(8))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+  })
+
+  test('少し（6 px 未満）しか動かさなければ，位置は変わらない', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.3)
+    await drag(page, session, from, { x: from.x, y: from.y + 4 })
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(0))
+    await expect(parts.mode).toHaveAttribute('data-step-index', '0')
+  })
+
+  test('一時停止中もドラッグで位置が動く', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    await waitForStep(parts, 2)
+    await parts.pauseButton.click()
+    await expectState(parts, 'paused')
+    const { roll } = rollParts(page)
+    const before = await positionOf(roll)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.1)
+    await drag(page, session, from, { x: from.x, y: from.y + 6 * pxPerBeat })
+    await expect.poll(() => positionOf(roll)).toBeGreaterThan(before + 2)
+    // 小節の頭（4 の倍数）に吸い付く
+    expect((await positionOf(roll)) % 4).toBeCloseTo(0)
+    await expectState(parts, 'paused')
+  })
+
+  test('再生中のドラッグは無視され，再生が続く', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    await play(parts)
+    await waitForStep(parts, 4)
+    const { roll } = rollParts(page)
+    const before = await positionOf(roll)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    // 上へ大きく動かす（効いていれば曲の頭へ戻る）
+    const from = await rollPoint(roll, 0.8)
+    await drag(page, session, from, { x: from.x, y: from.y - 6 * pxPerBeat })
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expectState(parts, 'playing')
+    expect(await positionOf(roll)).toBeGreaterThan(before)
+    expect((await requireRecord(page)).starts).toHaveLength(1)
+  })
+
+  test('ループ中は，範囲より先へドラッグしても範囲の最後の小節にとどまる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await setLoop(page, parts, 1, 2)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const box = await boxOf(roll)
+    const from = { x: box.x + box.width / 2, y: box.y + 5 }
+    // 範囲（8 拍）より長く動かす
+    const to = { x: from.x, y: Math.min(box.y + box.height - 5, from.y + 9.5 * pxPerBeat) }
+    expect((to.y - from.y) / pxPerBeat).toBeGreaterThan(8)
+    await drag(page, session, from, to)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+  })
+
+  test('ループ中は，範囲の頭より前へドラッグしても範囲の頭にとどまる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const session = await openTouchSession(page)
+    await setLoop(page, parts, 1, 2)
+    await tapMeasure(page, session, parts.viewer, 2)
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const from = await rollPoint(roll, 0.9)
+    await drag(page, session, from, { x: from.x, y: from.y - 7 * pxPerBeat })
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(0))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '1')
+  })
+
+  test('半々の表示でもドラッグで位置が動き，楽譜のカーソルも移る', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'split')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const box = await boxOf(roll)
+    const from = { x: box.x + box.width / 2, y: box.y + 5 }
+    const to = { x: from.x, y: from.y + 4.2 * pxPerBeat }
+    expect(to.y).toBeLessThan(box.y + box.height)
+    await drag(page, session, from, to)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '1')
+  })
+})
+
+test.describe('表示の保存', () => {
+  /** 曲名 title の練習モードを一覧から開き，読み終えるまで待つ */
+  async function openTitle(page: Page, title: string): Promise<PracticeParts> {
+    await openFromList(page, title)
+    const parts = practiceParts(page)
+    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    return parts
+  }
+
+  test('選んだ表示は曲ごとに保存され，開き直すと戻る', async ({ page }) => {
+    await page.goto('./')
+    await addFiles(page, [
+      await fixtureAs(BASIC_XML, 'Roll Song.musicxml'),
+      await fixtureAs(BASIC_XML, 'Other Song.musicxml'),
+    ])
+    let parts = await openTitle(page, 'Roll Song')
+    await selectView(page, parts, 'roll')
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await backToHome(page)
+    parts = await openTitle(page, 'Other Song')
+    await expect(parts.mode).toHaveAttribute('data-view', 'score')
+    await backToHome(page)
+    parts = await openTitle(page, 'Roll Song')
+    await expect(parts.mode).toHaveAttribute('data-view', 'roll')
+    await expect(rollParts(page).roll).toBeVisible()
+  })
+
+  test('選んだ表示は，再読み込みしても戻る', async ({ page }) => {
+    await page.goto('./')
+    await addFiles(page, [await fixtureAs(BASIC_XML, 'Split Song.musicxml')])
+    let parts = await openTitle(page, 'Split Song')
+    await selectView(page, parts, 'split')
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await page.reload()
+    await expectHomeScreen(page)
+    parts = await openTitle(page, 'Split Song')
+    await expect(parts.mode).toHaveAttribute('data-view', 'split')
+    await expect(rollParts(page).roll).toBeVisible()
+    await expect(parts.viewer).toBeVisible()
+  })
+
+  test('「ループ」で半々に切り替わった表示も保存される', async ({ page }) => {
+    await page.goto('./')
+    await addFiles(page, [await fixtureAs(BASIC_XML, 'Loop Song.musicxml')])
+    let parts = await openTitle(page, 'Loop Song')
+    await selectView(page, parts, 'roll')
+    await loopParts(page).loopButton.click()
+    await expect(parts.mode).toHaveAttribute('data-view', 'split')
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await backToHome(page)
+    parts = await openTitle(page, 'Loop Song')
+    await expect(parts.mode).toHaveAttribute('data-view', 'split')
+  })
+})
+
+test.describe('画面の向き', () => {
+  /** canvas が落ちる音符の領域いっぱいに，画素密度に合った画素数で描かれていることを確かめる */
+  async function expectCanvasFillsRoll(page: Page): Promise<void> {
+    const { roll, canvas } = rollParts(page)
+    await expect
+      .poll(async () => {
+        const size = await roll.evaluate((element) => ({
+          width: element.clientWidth,
+          height: element.clientHeight,
+        }))
+        const frame = await page.evaluate(() => window.__scorePracticePianoRoll?.snapshot() ?? null)
+        return (
+          frame !== null &&
+          Math.abs(frame.widthPx - size.width) < 1 &&
+          Math.abs(frame.heightPx - size.height) < 1
+        )
+      })
+      .toBe(true)
+    const rollBox = await boxOf(roll)
+    const canvasBox = await boxOf(canvas)
+    expect(Math.abs(canvasBox.x - rollBox.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(canvasBox.y - rollBox.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(canvasBox.width - rollBox.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(canvasBox.height - rollBox.height)).toBeLessThanOrEqual(1)
+    const pixels = await canvas.evaluate((element) => {
+      const c = element as HTMLCanvasElement
+      return {
+        width: c.width,
+        height: c.height,
+        expectedWidth: Math.round(c.clientWidth * (window.devicePixelRatio || 1)),
+        expectedHeight: Math.round(c.clientHeight * (window.devicePixelRatio || 1)),
+      }
+    })
+    expect(pixels.width).toBe(pixels.expectedWidth)
+    expect(pixels.height).toBe(pixels.expectedHeight)
+    expect(pixels.width).toBeGreaterThan(0)
+    expect(pixels.height).toBeGreaterThan(0)
+    // 鍵盤は描く領域の下端まで
+    const frame = await snapshotOf(page)
+    const whiteKey = frame.keys.find((key) => !key.isBlack)
+    expect((whiteKey?.topPx ?? 0) + (whiteKey?.heightPx ?? 0)).toBeCloseTo(frame.heightPx, 0)
+  }
+
+  for (const view of ['roll', 'split'] as const) {
+    test(`縦向きの「${VIEW_LABELS[view]}」で，canvas が領域いっぱいに描かれる`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(PORTRAIT)
+      const parts = await openPractice(page, BASIC_XML)
+      await selectView(page, parts, view)
+      await expectCanvasFillsRoll(page)
+    })
+
+    test(`横向きの「${VIEW_LABELS[view]}」で，canvas が領域いっぱいに描かれる`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(LANDSCAPE)
+      const parts = await openPractice(page, BASIC_XML)
+      await selectView(page, parts, view)
+      await expectCanvasFillsRoll(page)
+    })
+
+    test(`「${VIEW_LABELS[view]}」で画面を回すと，新しい大きさで描き直す`, async ({ page }) => {
+      await page.setViewportSize(PORTRAIT)
+      const parts = await openPractice(page, BASIC_XML)
+      await selectView(page, parts, view)
+      await expectCanvasFillsRoll(page)
+      const portraitWidth = (await snapshotOf(page)).widthPx
+      await page.setViewportSize(LANDSCAPE)
+      await expectCanvasFillsRoll(page)
+      expect((await snapshotOf(page)).widthPx).toBeGreaterThan(portraitWidth)
+    })
+  }
+
+  test('横向きの「半々」でも，楽譜が上・落ちる音符が下に同じ高さで並ぶ', async ({ page }) => {
+    await page.setViewportSize(LANDSCAPE)
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'split')
+    const viewerBox = await boxOf(parts.viewer)
+    const rollBox = await boxOf(rollParts(page).roll)
+    expect(viewerBox.y + viewerBox.height).toBeLessThanOrEqual(rollBox.y + 1)
+    expect(Math.abs(viewerBox.height - rollBox.height)).toBeLessThanOrEqual(4)
+  })
+})

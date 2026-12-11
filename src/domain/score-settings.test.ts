@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { MeasureInfo, PlaybackScore } from './playback-score.ts'
+import { practiceViewOf } from './practice-view.ts'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_SCORE_SETTINGS,
@@ -233,6 +234,35 @@ describe('normalizeScoreSettings', () => {
     })
   })
 
+  describe('練習モードの表示', () => {
+    test.each(['score', 'roll', 'split'] as const)('%s はそのまま使われる', (view) => {
+      expect(normalizeScoreSettings(savedSettings({ view })).view).toBe(view)
+    })
+
+    test('保存されていなければ，表示の項目が無い（楽譜の表示で開く）', () => {
+      const normalized = normalizeScoreSettings({ hands: 'right' })
+      expect('view' in normalized).toBe(false)
+      expect(practiceViewOf(normalized)).toBe('score')
+    })
+
+    test.each(['piano', 'Roll', '', 1, null, true, ['roll']])(
+      '知らない値・形の違う値（%s）は，表示の項目が無い（楽譜の表示で開く）',
+      (value) => {
+        const normalized = normalizeScoreSettings({ view: value })
+        expect('view' in normalized).toBe(false)
+        expect(practiceViewOf(normalized)).toBe('score')
+      },
+    )
+
+    test('表示が壊れていても，他の項目はそのまま使われる', () => {
+      expect(normalizeScoreSettings({ hands: 'left', view: 'unknown' }).hands).toBe('left')
+    })
+
+    test('表示の項目の無い既存の保存データは，既定値と同じになる', () => {
+      expect(normalizeScoreSettings(savedSettings())).toEqual(DEFAULT_SCORE_SETTINGS)
+    })
+  })
+
   test('一部の項目が壊れていても，他の項目はそのまま使われる', () => {
     const normalized = normalizeScoreSettings({
       ...savedSettings({ hands: 'right', tempoRate: 0.6, loop: { start: 0, end: 1 } }),
@@ -298,6 +328,18 @@ describe('practiceSettingsOf', () => {
       metronome: true,
       loop: { start: 0, end: 0 },
     })
+  })
+})
+
+describe('practiceSettingsOf: 練習モードの表示', () => {
+  test.each(['score', 'roll', 'split'] as const)('表示（%s）を取り出す', (view) => {
+    expect(practiceSettingsOf(savedSettings({ view })).view).toBe(view)
+  })
+
+  test('表示が保存されていなければ，表示の項目が無い（楽譜の表示）', () => {
+    const settings = practiceSettingsOf(savedSettings())
+    expect('view' in settings).toBe(false)
+    expect(practiceViewOf(settings)).toBe('score')
   })
 })
 
