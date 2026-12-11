@@ -64,6 +64,8 @@ class PlaybackEngine {
   #loop: LoopPlayback | null = null
   /** メトロノームを鳴らすか */
   #isMetronomeEnabled = false
+  /** コード名のコードを鳴らすか */
+  #isChordsEnabled = false
   /** 再生を始める前にカウントを鳴らすか */
   #isCountInEnabled = DEFAULT_IS_COUNT_IN_ENABLED
 
@@ -178,6 +180,15 @@ class PlaybackEngine {
   setMetronomeEnabled(isEnabled: boolean): void {
     this.#isMetronomeEnabled = isEnabled
     this.#player?.setMetronomeEnabled(isEnabled)
+  }
+
+  /**
+   * コード名のコードを鳴らすかを変える（SPEC_01「コード」）．再生中でもすぐ効く．鳴らす手の切り替えとは別に効く
+   * （「なし」とあわせればコードだけを鳴らせる）
+   */
+  setChordsEnabled(isEnabled: boolean): void {
+    this.#isChordsEnabled = isEnabled
+    this.#player?.setChordsEnabled(isEnabled)
   }
 
   /** 再生を始める前にカウントを鳴らすかを変える（次に再生を始めるときから効く） */
@@ -306,6 +317,7 @@ class PlaybackEngine {
       })
       player.setAudibleHands(audibleHandsOf(this.#hands))
       player.setMetronomeEnabled(this.#isMetronomeEnabled)
+      player.setChordsEnabled(this.#isChordsEnabled)
       this.#player = player
       this.#syncPlayerScore()
       this.#applyTempo()

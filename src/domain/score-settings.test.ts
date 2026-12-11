@@ -202,6 +202,24 @@ describe('normalizeScoreSettings', () => {
     })
   })
 
+  describe('コードのオン・オフ', () => {
+    test.each([true, false])('%s はそのまま使われる', (chords) => {
+      expect(normalizeScoreSettings({ chords }).chords).toBe(chords)
+    })
+
+    test('コードのオン・オフを保存する前のデータ（項目が無い）は，項目を省略する（コードなし）', () => {
+      expect('chords' in normalizeScoreSettings({ hands: 'right' })).toBe(false)
+    })
+
+    test.each(['true', 1, null])('形の違う値（%s）は項目を省略する（コードなし）', (value) => {
+      expect('chords' in normalizeScoreSettings({ chords: value })).toBe(false)
+    })
+
+    test('設定が保存されていないときは，項目を省略する（コードなし）', () => {
+      expect('chords' in normalizeScoreSettings(undefined)).toBe(false)
+    })
+  })
+
   describe('ループの範囲', () => {
     test('null（ループなし）はそのまま使われる', () => {
       expect(normalizeScoreSettings({ loop: null }).loop).toBeNull()
@@ -340,6 +358,20 @@ describe('practiceSettingsOf: 練習モードの表示', () => {
     const settings = practiceSettingsOf(savedSettings())
     expect('view' in settings).toBe(false)
     expect(practiceViewOf(settings)).toBe('score')
+  })
+})
+
+describe('practiceSettingsOf: コードのオン・オフ', () => {
+  test('コードのオン・オフを引き継ぐ', () => {
+    expect(practiceSettingsOf(savedSettings({ chords: true })).chords).toBe(true)
+  })
+
+  test('オフにした設定も引き継ぐ', () => {
+    expect(practiceSettingsOf(savedSettings({ chords: false })).chords).toBe(false)
+  })
+
+  test('項目の無い設定では，項目を省略する（コードなし）', () => {
+    expect('chords' in practiceSettingsOf(savedSettings())).toBe(false)
   })
 })
 

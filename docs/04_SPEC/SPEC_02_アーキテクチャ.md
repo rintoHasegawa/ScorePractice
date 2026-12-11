@@ -10,6 +10,7 @@
   - 理由: 計算の部分は単体テストで確かめられる．ライブラリを呼ぶ部分はブラウザと音が無いと確かめられないため，実機での確認に回す
 - **再生の時刻は「拍」で持つ**: 音符の位置と長さは，秒ではなく拍数（4 分音符 = 1）で持つ．テンポを変えても音符のデータは作り直さず，再生側の速さだけを変える
 - **楽譜の解釈は OSMD に任せる**: MusicXML を自前で解釈せず，OSMD が読み込んだ結果から再生用のデータを取り出す．表示と再生が同じ解釈に基づくため，カーソルと音がずれない
+  - 例外: OSMD が読まない記号（スウィング・宙で終わるグリッサンド）だけは，MusicXML の文字列を直接読み，小節・段・位置で OSMD の音符と対応づける（下記「奏法の取り出しと展開」）
 - **状態管理のライブラリは入れない**: React の標準機能（`useState`・`useReducer`・Context）で始める
 
 ## 全体の構成 (Overall Structure)
@@ -60,6 +61,10 @@ interface NoteEvent {
   /** 音の高さ（MIDI ノート番号．中央のド = 60） */
   midi: number
   hand: Hand
+  /** 強さ（ふつうの音に対する割合．0〜1）．省略はふつうの強さ．装飾音・グリッサンドの途中の音・トレモロの 2 打目以降で使う */
+  velocity?: number
+  /** 柔らかい音色で鳴らすか．省略はふつうの音色．トレモロの打ち直し（各組の最初の 1 打を除く）・グリッサンドの途中の音に付ける */
+  isSoft?: true
 }
 
 /** カーソルが止まる位置 1 つ（どちらかの手に音符か休符がある時点） */
@@ -89,6 +94,20 @@ interface TempoMark {
   bpm: number
 }
 
+/** コードの種類（MusicXML の <kind> の値．none は N.C.）．全種類は src/domain/playback-score.ts */
+type ChordKind = 'major' | 'minor' | 'dominant' | 'minor-seventh' | /* … */ 'none'
+
+/** コード名 1 つ（MusicXML の <harmony>）．テンション（<degree>）は持たない */
+interface ChordEvent {
+  /** コードが変わる位置（拍数）．次のコードまで，このコードが効いている */
+  time: number
+  /** 根音の音名（0 = C … 11 = B） */
+  rootPitchClass: number
+  kind: ChordKind
+  /** 分数コードのベース音の音名（0〜11）．分数コードでなければ null */
+  bassPitchClass: number | null
+}
+
 /** 1 曲分の再生用データ */
 interface PlaybackScore {
   notes: NoteEvent[]
@@ -96,12 +115,45 @@ interface PlaybackScore {
   measures: MeasureInfo[]
   /** 先頭は必ず time = 0．MusicXML にテンポが無ければ 120 を入れる */
   tempos: TempoMark[]
+  /** コード名（位置の順．同じ位置には 1 つだけ）．楽譜にコード名が 1 つも無ければ省略する */
+  chords?: ChordEvent[]
 }
 ```
 
 - すべて再生順（繰り返し記号を展開した後の順）に並べる
 - 譜表が 1 段しか無い MusicXML は，すべて右手として扱う．3 段以上ある場合は，1 段目を右手，それ以外を左手として扱う（ピアノの 2 段譜を前提とするため，深追いしない）
 - 弱起（最初の小節が短い曲）は，`MeasureInfo.duration` が拍子より短い小節として表す
+
+### コード名の取り出し
+
+- OSMD は `<harmony>` を，読んだ時点の小節の中の位置（直後の音符の位置）の，その段の `SourceStaffEntry.ChordContainers`（`ChordSymbolContainer`）に入れる．その位置に音符が無い段でも，音符の無い `SourceStaffEntry` を作って入れる．カーソルの反復子は音符の無い位置に止まらないため，再生順にたどる中で小節に入るたびに，その小節（`SourceMeasure.VerticalSourceStaffEntryContainers`）のコード名を位置（`Timestamp`．小節の頭から）ごとに集める（`src/features/notation/score-walk.ts`）．繰り返しで 2 度通る小節のコード名は 2 度入る
+- 根音は `RootPitch`，ベース音は `BassPitch`（音名 `FundamentalNote` と変化記号の半音の数 `AccidentalHalfTones` から 0〜11 にする），種類は `ChordKind`（OSMD の `ChordSymbolEnum`．`'minorseventh'` のような名前を MusicXML の `kind` の値にそろえる．`src/domain/chords.ts` の `chordKindOf`）
+- 同じ位置に 2 つ以上あるときは上の段のものを使う．拍数への変換と並べ方は `src/domain/playback-score-builder.ts` の `collectChords`
+- OSMD から取れない・OSMD の読み方による制約
+  - `<offset>` は読まれない（`<harmony>` を置いた場所の位置になる）
+  - `<degree>`（テンション）は `ChordDegrees` に入るが，最初の版では鳴らさない
+  - `<kind>` の `text` 属性が `aug`・`dim` のときは，`<kind>` の値より優先して augmented・diminished として読まれる（例: `<kind text="dim">diminished-seventh</kind>` は dim として表示・再生される）
+  - OSMD の知らない `<kind>` の値は種類が読めず（表示は根音だけ），長三和音として鳴らす
+  - `<root>` の無い `<harmony>`（N.C. を `<root>` 無しで書いたもの等）は OSMD が読まない（表示も再生もされない）．N.C. は MuseScore の書き出しと同じく `<root>` を置き `<kind>none</kind>` とする．ローマ数字（`<numeral>`）のコードは根音が無いため鳴らさない
+
+### 奏法の取り出しと展開
+
+装飾音・スウィング・トレモロ・グリッサンド（SPEC_01「奏法の再生」）は，再生用データを作る段階で鳴らす音に展開して `notes` に入れる．再生の仕組み（片手再生・ループ・途中からの再生）は変えない．`steps` は増やさない（スウィングでは時刻だけ動かす）．
+
+| 奏法 | 取り出し方 | 理由 |
+| --- | --- | --- |
+| 装飾音 | OSMD．カーソルの反復子が，本来の音と同じ位置の `CurrentVoiceEntries` に `VoiceEntry.IsGrace` のものとして返す（1 つの `VoiceEntry` が同時に鳴らすまとまり 1 つ．順に並ぶ）．`GraceAfterMainNote` のものは鳴らさない | OSMD がすべて読む |
+| トレモロ | OSMD．`Note.TremoloInfo.tremoloStrokes`（斜線の本数）．`tremoloBetweenNotes`・`tremoloBetweenNotesStart`/`Stop`・`tremoloUnmeasured` のものは扱わない | OSMD が読む |
+| スウィング | MusicXML を直接読む．`<direction>`・小節直下の `<sound>` の `<swing>` | OSMD は `<sound><swing>` を読まない |
+| グリッサンド | MusicXML を直接読む．`<glissando>` の start・stop と number，同じ `<notations>` の `<other-notation>` の `gliss-end:音名` | OSMD は stop の無い（宙で終わる）ものを捨て，1 つの音符が stop と start を兼ねると片方しか持てない（`Note.NoteGlissando` が 1 つ） |
+
+- MusicXML の文字列は，OSMD の `onXMLRead`（`.mxl` は展開した後の XML が渡される）で控えを取り，`DOMParser` で読む（`src/features/notation/score-marks.ts`）．`<divisions>`・`<backup>`・`<forward>`・`<chord/>`・装飾音（長さを持たない）をたどって小節の中の位置を求め，段はパートの順に `<staves>` を積み上げて数える．最初のパートの小節の数が OSMD の小節の数と違うときは使わない
+- 対応づけ（`src/features/notation/score-walk.ts`）: スウィングは，再生順にたどりながら，小節の中の位置までの切り替えを効かせる（繰り返しで戻っても再生順の状態になる）．グリッサンドは，同じ小節・同じ段・同じ位置の音のうち，書かれた高さに最も近い音に付ける
+- 展開（`src/domain/playback-score-builder.ts` の `buildPlaybackScore`）: スウィング（`swing.ts`）→ トレモロ（`tremolo.ts`．同じ位置のトレモロの音をまとめ，両手にあれば左手・右手，片手なら一番低い音・残りの音の 2 組に交互に割り当てる．タイを結ぶ前に打ち直しへ分け，各音の最後の 1 打だけがタイを引き継ぐ．タイで続くまとまりは，同じ手を含む前のまとまりの続きとして弱めに打ち，手の組み合わせが同じなら最後の組から交互の順を続ける．タイの先もトレモロなら，最後の 1 打を続きの最初の打と重ねるまで伸ばす）→ タイを結ぶ → グリッサンド（`glissando.ts`．再生順に同じ番号の start と次の stop を組にする．始まりの音は滑らせ始めた後まで伸ばし，途中の音を足す）→ 装飾音（`grace-notes.ts`）の順に行う．スウィングを先に掛け，グリッサンドと装飾音の位置をスウィング後の音に合わせる
+- 実時間の値（トレモロの間隔 0.07〜0.08 秒・グリッサンドの滑らせる時間 0.2〜0.7 秒と間隔の下限 0.01 秒）は，その位置の楽譜のテンポで拍数に直す（テンポの割合・基準テンポの上書きは考えない）
+- トレモロとグリッサンドの間隔と強さの揺らぎは乱数を使わず，打の順と位置（拍数）から整数のハッシュで決める（`deterministicJitter`）．同じ楽譜からは毎回同じ再生用データができる
+- トレモロの打ち直しは，同じ高さの次の打と 0.11 秒だけ重ねる．Sampler は同じ高さの音をまとめて止めるため，柔らかい音色の Sampler を 3 つ用意し，高さごとに順に使い回す（重ねた前の打の鳴り終わりで，次の打まで止まらないようにする．下記「再生の仕組み」）
+- 装飾音は小節の頭より前に出さない．区間ループと途中からの再生は音を鳴り始める位置の小節で選ぶため，前の小節にはみ出すと，装飾音だけが取り残されたり鳴らなかったりするため
 
 ### 区間ループの扱い
 
@@ -112,6 +164,7 @@ interface PlaybackScore {
 - 音は鳴り始める位置の小節に属する．範囲の外（または並べ直しで直前に来ない小節）からタイで続いてくる音は鳴らさない．次の小節へ続く音は，ループ用の並びでも元の再生順でも次に同じ小節が続く間だけ伸ばし，そうでなければ小節の終わり（範囲の外へ続く音は範囲の終わり）で切る
 - ループ用の steps の添字と元の steps の添字の対応も作る．カーソル（OSMD）は元の steps の添字で動かすため，ループ用の位置を元の添字に直して渡す（範囲の頭に戻るときは後ろへ飛ぶ）．再生エンジンが画面に知らせる再生位置も，元の steps の添字とする
 - 元の再生位置からループ用の位置へは，範囲内の小節を最初に通る位置ならそのまま，2 度目以降に通る位置なら同じ小節の同じ位置に対応させる．範囲の外なら範囲の頭から始める
+- コード名は，各小節の中のものを引き継ぐ．範囲の頭と，ループ用の並びで元の再生順の次の小節が続かないところ（1 番かっこの後の 2 番かっこ等）では，小節の頭に，元の再生順でその位置に効いているコード（それより前で最後に指定されたコード）を置く．これで，ループの頭に戻ったときもその位置のコードが鳴る
 
 ## 再生の仕組み (Playback Engine)
 
@@ -119,7 +172,8 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 
 | 機能 | 実現方法 |
 | --- | --- |
-| 発音 | `Tone.Sampler` にピアノのサンプル音源を読み込み，`NoteEvent` を 1 つずつ時刻を指定して鳴らす |
+| 発音 | `Tone.Sampler` にピアノのサンプル音源を読み込み，`NoteEvent` を 1 つずつ時刻を指定して鳴らす．`isSoft` の音は柔らかい音色の経路で鳴らす（下記） |
+| 柔らかい音色 | 読み込んだ音源を共有する `Tone.Sampler` を 3 つ（立ち上がり 0.02 秒・余韻 1 秒）作り，`Tone.Filter`（ローパス 4.5 kHz）を通して出力へつなぐ．同じ高さの音は 3 つを順に使い（高さごとに数える），止めるときは鳴らした Sampler で止める．停止・一時停止・手の切り替え・ループの頭へ戻るときも，両手の音と同じく止める |
 | 時刻の指定 | 拍数を Transport の位置に変換して予約する．秒には直さない |
 | テンポ変更 | Transport のテンポを「楽譜のテンポ × 倍率」にする（倍率 = 割合 × 基準テンポの上書きの比．計算は `src/domain/tempo.ts`）．予約済みの音は拍の位置で持たれているため，再生中でもすぐ反映される．Transport は先読みして予約を呼ぶため，倍率を変えた時点でまだ効いていないテンポの切り替えは，新しい倍率で入れ直す |
 | 途中のテンポ変化 | `tempos` に従って Transport のテンポを切り替える予約を入れる |
@@ -128,12 +182,21 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 | カーソル | `CursorStep` ごとに画面更新の予約を入れる（`Tone.Draw` を使い，音が実際に鳴る時刻に合わせて画面を動かす） |
 | メトロノーム | 小節と拍子から拍の位置を求め（`src/domain/metronome.ts`），短いクリック音を予約する．音は合成音（サンプル不要）．オフでも予約しておき，鳴らす直前にオンかを見る（再生中の切り替えがすぐ効く） |
 | カウント | 再生の前に 1 小節分のクリック音を鳴らし，鳴り終わる時刻に Transport を始める．クリック音はカウントごとに作る音源で鳴らし，一時停止・停止のときは音源ごと捨てて，予約済みのクリック音も鳴らさない |
+| コード | 下記「コードの再生」 |
+
+### コードの再生 (Chord Playback)
+
+- 鳴らす位置と長さ・鳴らす音は `src/domain/chords.ts` で求める．`chordStrikes` が，コードが変わる位置と小節の頭（最初のコード以降）を鳴らす位置とし，各位置で効いているコードを次の位置（N.C.・曲の終わりを含む）まで鳴らす 1 回の並びを作る．N.C. の間は鳴らさない．鳴らす音は `chordVoicing`（ベース音を C2〜B2 に 1 つ，構成音を C3〜B3 に音名ごとに 1 つ）
+- 両手の音とは別の `Tone.Sampler` で鳴らす（Sampler は同じ高さの音をまとめて止めるため，同じ Sampler だとコードを止めたときに同じ高さの両手の音まで止まる）．ピアノ音源は 1 度だけ読み込み（`Tone.ToneAudioBuffers`），読み込んだ音を 2 つの Sampler で共有する．強さは両手の音より控えめにする
+- 1 回ごとに鳴り始めと鳴り終わりを Transport に予約する（鳴り終わりを先に入れる）．オフでも予約しておき，鳴らす直前にオンかを見る．鳴らすときは鳴っているコードを先に止め，鳴り終わりの予約は，その 1 回が鳴っているときだけ止める
+- 途中の位置から始めるとき，その位置がある 1 回の途中なら（`chordStrikeIndexToResume`），始める位置にその 1 回を鳴らす予約を 1 度きり（`scheduleOnce`）入れる．鳴り終わりはその 1 回のもとの予約で止まる．ループの頭は，ループ用の再生用データの頭にコードが置かれるため，ふだんの予約で鳴る
+- 再生中にオンにしたときは，その位置の 1 回をすぐ鳴らし，オフにしたときは鳴っているコードをすぐ止める．ループで頭に戻るとき（`loop`）と停止のときも止める
 
 ### 再生エンジンと画面の関係
 
 再生エンジンは React の外に置く 1 つのオブジェクトとし，画面からは次の形で使う．
 
-- 操作: 読み込み（`PlaybackScore` を渡す），再生，一時停止，停止，位置の移動，テンポ・手・ループ・メトロノームの設定
+- 操作: 読み込み（`PlaybackScore` を渡す），再生，一時停止，停止，位置の移動，テンポ・手・ループ・メトロノーム・コードの設定
 - 通知: 再生状態と現在の位置が変わったら，登録された関数を呼ぶ．画面はこれを受けて表示を更新する
 
 再生状態は次の 5 つ．
@@ -265,12 +328,14 @@ interface ScoreSettings {
   baseBpmOverride: number | null
   hands: 'both' | 'right' | 'left' | 'none'
   metronome: boolean
+  /** コードを鳴らすか．省略ならオフ（後から足した項目のため，それより前に保存されたデータには無い） */
+  chords?: boolean
   /** ループの範囲（楽譜上の小節の通し番号）．null ならループなし */
   loop: { start: number; end: number } | null
 }
 ```
 
-- 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`loop`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
+- 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`chords`・`loop`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
 - `files` の値は `{ scoreId, kind, name, type, blob }`（`name` は取り込んだときのファイル名，`type` は MIME タイプ）．読み出すときは `File` に戻して表示の部品に渡す
 - `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`）
 - 保存されていた値は形を確かめてから使う（`parseScoreRecord`・`normalizeScoreSettings`・`normalizeAppSettings`）．欠かせない項目の壊れた曲は一覧に出さず，設定の壊れた項目は既定値に直す
