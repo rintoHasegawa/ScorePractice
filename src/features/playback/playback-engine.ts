@@ -224,6 +224,16 @@ class PlaybackEngine {
     this.#setSnapshot({ ...this.#snapshot, state, stepIndex })
   }
 
+  /**
+   * 再生中の今の位置（拍数）．落ちる音符の表示が，1 フレームごとに滑らかに動かすために読む（React の state を通さない）．
+   * 鳴らしている再生用データ（ループ中はループ用のもの．範囲の頭 = 0）の拍数で返し，ループ中は範囲の終わりを
+   * 越えた値を返すことがある．再生中（playing）でないとき・再生の時計が動き始める前は null
+   */
+  getPositionBeats = (): number | null => {
+    if (this.#snapshot.state !== 'playing' || this.#player === null) return null
+    return this.#player.currentBeat()
+  }
+
   /** 今のテンポの設定を，音を鳴らす部分に渡す */
   #applyTempo(): void {
     const score = this.#score

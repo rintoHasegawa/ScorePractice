@@ -1,9 +1,11 @@
 // 練習モードの「その他の設定」の小さな画面（再生パネルの設定ボタンから開く）．
-// 項目は上から: 基準テンポ（ステップ 8），カウントのオン・オフ（ステップ 10），楽譜の大きさ（ステップ 12）．
+// 項目は上から: 表示（楽譜／落ちる音符／半々．PracticeViewSetting.tsx），基準テンポ（ステップ 8），カウントのオン・オフ（ステップ 10），楽譜の大きさ（ステップ 12）．
 import { useEffect, useEffectEvent, useRef } from 'react'
+import type { PracticeView } from '../../domain/practice-view.ts'
 import { NOTATION_SIZES, NOTATION_SIZE_LABELS } from '../../domain/score-settings.ts'
 import type { NotationSize } from '../../domain/score-settings.ts'
 import { MAX_BASE_BPM, MIN_BASE_BPM, clampBaseBpm } from '../../domain/tempo.ts'
+import PracticeViewSetting from './PracticeViewSetting.tsx'
 import './PracticeSettingsDialog.css'
 
 /** 基準テンポのボタンで変える量（4 分音符 / 分．値の左に下げるボタン，右に上げるボタンを並べる） */
@@ -25,6 +27,10 @@ interface PracticeSettingsDialogProps {
   notationSize: NotationSize
   /** 楽譜の大きさを選んだときに呼ばれる */
   onNotationSizeChange: (size: NotationSize) => void
+  /** 練習モードの表示（楽譜／落ちる音符／半々）．省略なら表示の項目を出さない */
+  view?: PracticeView
+  /** 表示を選んだときに呼ばれる */
+  onViewChange?: (view: PracticeView) => void
   /** 閉じるときに呼ばれる */
   onClose: () => void
 }
@@ -43,6 +49,8 @@ function PracticeSettingsDialog({
   onCountInChange,
   notationSize,
   onNotationSizeChange,
+  view,
+  onViewChange,
   onClose,
 }: PracticeSettingsDialogProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
@@ -101,6 +109,9 @@ function PracticeSettingsDialog({
             閉じる
           </button>
         </header>
+        {view !== undefined && onViewChange !== undefined && (
+          <PracticeViewSetting view={view} onViewChange={onViewChange} />
+        )}
         <section
           className="practice-settings__item"
           aria-labelledby="practice-settings-base-bpm"

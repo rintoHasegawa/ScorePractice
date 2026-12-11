@@ -393,6 +393,18 @@ export class TonePlayer {
     transport.bpm.setValueAtTime(tempoAt(score.tempos, beat) * factor, changeTime)
   }
 
+  /**
+   * 今耳に届いている再生位置（拍数．予約した再生用データの頭 = 0）．再生の時計が動いていない間
+   * （止まっている・カウント中）は null．ループ中は範囲の終わりを越えた値を返すことがある（呼ぶ側で頭からの位置に直す）
+   */
+  currentBeat(): number | null {
+    const transport = getTransport()
+    // 再生の時計は先読みして進むため，予約の時刻（AudioContext の時刻）と同じ「今」で位置を読む
+    const time = immediate()
+    if (transport.state !== 'started' || time < this.#activeFrom) return null
+    return ticksToBeats(transport.getTicksAtTime(time))
+  }
+
   /** 再生を止める（位置は呼んだ側が覚えておく）．鳴っている音も止める */
   stop(): void {
     this.#session += 1
