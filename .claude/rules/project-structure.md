@@ -24,6 +24,7 @@ ScorePractice/
 │   │   ├── pdf-view/       PDF の表示（PDF.js）
 │   │   ├── notation/       MusicXML の表示と再生用データの取り出し（OSMD）
 │   │   ├── playback/       再生（Tone.js）
+│   │   ├── piano-roll/     落ちる音符の表示（canvas．外部ライブラリなし）
 │   │   ├── library/        楽譜と設定の保存（IndexedDB）
 │   │   └── wake-lock/      画面の自動消灯を止める（Screen Wake Lock API）
 │   ├── domain/             型と純粋な関数

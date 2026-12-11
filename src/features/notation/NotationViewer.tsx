@@ -6,7 +6,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AppError } from '../../domain/app-error.ts'
-import { autoScrollTopFor, isOtherSystem, isRangeVisible } from '../../domain/auto-scroll.ts'
+import { autoScrollTopForRange, isOtherSystem, isRangeVisible } from '../../domain/auto-scroll.ts'
 import type { ScrollViewport, VerticalRange } from '../../domain/auto-scroll.ts'
 import type { Point } from '../../domain/geometry.ts'
 import { loopHighlightRects } from '../../domain/loop-range.ts'
@@ -199,7 +199,7 @@ function NotationViewer({
     if (range === null || scrollElement === null) return
     const viewport = viewportOf(scrollElement)
     if (!isForced && isRangeVisible(range, viewport)) return
-    autoScrollTo(autoScrollTopFor(range.topPx, viewport))
+    autoScrollTo(autoScrollTopForRange(range, viewport))
   })
 
   /** カーソルを動かした後，次の段に移ったとき・描き直したときは自動でスクロールする */

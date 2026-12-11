@@ -3,7 +3,8 @@ import { defineConfig } from '@playwright/test'
 // 画面を実際に動かして確かめるテスト（e2e）の設定．
 // ヘッドレスの Chromium で，タブレット相当の画面とタッチ操作を再現する．
 // 実行: npm run e2e（開発サーバーは自動で起動・終了する）
-const PORT = 5199
+// ポートは環境変数 E2E_PORT で変えられる（ワークツリーで別のサーバーと取り合わないため．既定は 5199）
+const PORT = Number(process.env.E2E_PORT ?? 5199)
 
 export default defineConfig({
   testDir: './e2e',

@@ -50,3 +50,18 @@ export function isRangeVisible(range: VerticalRange, viewport: ScrollViewport): 
 export function isOtherSystem(previousTopPx: number | null, topPx: number): boolean {
   return previousTopPx === null || Math.abs(previousTopPx - topPx) > SAME_SYSTEM_TOLERANCE_PX
 }
+
+/**
+ * カーソルのある段を表示範囲に収めるための，スクロール位置．段の上端を上から 3 分の 1 あたりに置くと段の下端が
+ * 表示範囲からはみ出すとき（半々の表示等で表示範囲が低いとき）は，段の下端が表示範囲の下端に来るまで上げる
+ * （段が表示範囲より高いときは，段の上端を表示範囲の上端に合わせる）．中身の上端・下端を越えないよう丸める．
+ * 段が収まるときは autoScrollTopFor と同じ位置になる
+ * @param range 段の縦の範囲（楽譜の上端から）
+ */
+export function autoScrollTopForRange(range: VerticalRange, viewport: ScrollViewport): number {
+  const anchored = range.topPx - viewport.viewportHeightPx * AUTO_SCROLL_ANCHOR_RATIO
+  const bottomAligned = range.topPx + range.heightPx - viewport.viewportHeightPx
+  const target = Math.min(range.topPx, Math.max(anchored, bottomAligned))
+  const maxScrollTop = Math.max(0, viewport.contentHeightPx - viewport.viewportHeightPx)
+  return Math.min(maxScrollTop, Math.max(0, target))
+}

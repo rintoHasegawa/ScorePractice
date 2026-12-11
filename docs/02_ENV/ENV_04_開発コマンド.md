@@ -36,6 +36,7 @@
 | `npx playwright test e2e/smoke.spec.ts` | 特定のファイルだけを実行する（パスを差し替える） |
 | `npx playwright install --with-deps chromium` | テスト用のブラウザを入れる（初回と，Playwright を更新したとき） |
 
+- ポートは環境変数 `E2E_PORT` で変えられる（例: `E2E_PORT=5299 npm run e2e`．ワークツリーで別の作業のサーバーと同時に動かすとき．既に動いているサーバーを再利用するため，同じポートだと別のブランチのサーバーに対してテストしてしまう）
 - 設定は `playwright.config.ts`．画面はタブレットの縦向き相当（800 × 1280，タッチあり）
 - 失敗したときの画面の写しは `e2e-results/` に出る（git の対象外）
 - `npm run check` には含めていない（時間がかかるため）．画面に関わる変更をしたときに実行する

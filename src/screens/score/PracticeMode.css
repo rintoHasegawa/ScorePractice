@@ -56,3 +56,34 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
+
+/*
+ * 表示が「落ちる音符」「半々」のとき（SPEC_01「練習モードの表示の切り替え」）．
+ * 楽譜の表示部品は，切り替えても読み込み直さない（再生用データが作り直されて再生が止まらない）よう，常に置いておく．
+ * 半々: 楽譜（上）と落ちる音符（下）を同じ高さで上下に並べる．
+ * 落ちる音符だけ: 楽譜は同じ幅のまま（描き直しを起こさない）後ろに隠し，落ちる音符を広げる．
+ */
+.practice-mode--roll {
+  position: relative;
+}
+
+.practice-mode--split .practice-mode__score {
+  flex: 1 1 0;
+}
+
+.practice-mode--roll .practice-mode__score {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.practice-mode__roll {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.practice-mode--split .practice-mode__roll {
+  border-top: 2px solid #9ca3af;
+}

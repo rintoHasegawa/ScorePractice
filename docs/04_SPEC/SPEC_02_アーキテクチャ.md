@@ -36,6 +36,7 @@
 | 楽譜表示 | MusicXML を OSMD で描く．カーソル・小節のタップ・ループ範囲の色付け．再生用データの取り出し | `src/features/notation/` |
 | 再生 | 音源の読み込み，発音，メトロノーム，再生状態の管理 | `src/features/playback/` |
 | 保存 | 楽譜ファイルと設定の読み書き | `src/features/library/` |
+| 落ちる音符の表示 | 鍵盤と，鍵盤に向かって落ちる音符の帯を canvas に描く．指のドラッグで再生位置を動かす（外部ライブラリは使わない） | `src/features/piano-roll/` |
 | 画面の点灯 | 楽譜画面を開いている間，画面の自動消灯を止める（Screen Wake Lock API） | `src/features/wake-lock/` |
 | 計算 | 再生用データの型と，それを扱う純粋な関数 | `src/domain/` |
 
@@ -231,6 +232,50 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 - ループ範囲の色付け: 同じ表示位置の情報を使い，楽譜の上に半透明の四角形を重ねる
 - ループ範囲の色付けは，範囲内の小節の表示位置を段ごとにまとめた四角形とする（段をまたぐ範囲は段ごとに分かれる）．計算は `src/domain/loop-range.ts`
 - 画面の幅が変わったら描き直す（位置の情報も取り直す）
+
+## 落ちる音符の表示（練習モード） (Piano Roll)
+
+SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示」を実現する．
+
+### 部品の分け方
+
+| 部分 | 置き場所 | 役割 |
+| --- | --- | --- |
+| 表示の種類 | `src/domain/practice-view.ts` | `PracticeView`（`'score' \| 'roll' \| 'split'`）と既定値（`'score'`），保存されていた値の検査 |
+| 鍵盤の計算 | `src/domain/piano-keyboard.ts` | 鍵盤の範囲，各鍵の四角形（白鍵・黒鍵），帯を置く横の範囲 |
+| 落ちる音符の計算 | `src/domain/piano-roll.ts` | 表示する並び，再生位置，縦の縮尺，画面に出す帯・小節線・拍の線・ループの線，今鳴っている音，ドラッグ量から拍数への変換と小節の頭への吸い付け |
+| 描画と指の操作 | `src/features/piano-roll/` | canvas（2D）への描画（`draw-piano-roll.ts`），アニメーションとドラッグ（`PianoRoll.tsx`）．外部ライブラリは使わない |
+| つなぎ | `src/screens/score/PracticeRollPane.tsx` | 再生エンジンの再生位置・設定を落ちる音符の表示に渡し，ドラッグを終えた位置を再生エンジンの位置の移動（`seek`）に直す |
+
+### 設定の保存
+
+- 表示は曲ごとの設定 `PracticeSettings` の `view?: PracticeView` に持つ（`ScoreSettings` は `PracticeSettings` を `extends` するため，そのまま保存される）
+- 省略されていれば既定値（楽譜）とする（`practiceViewOf`）．`normalizeScoreSettings` は，保存されていた値が知っている値なら残し，無い・知らない値なら項目を省く（既定値に直すのと同じ）．表示の項目が無い既存の保存データは，そのまま楽譜の表示で開く
+
+### 表示の組み立て
+
+- 楽譜の表示部品（OSMD）は，どの表示でも作ったままにする（作り直すと再生用データが作り直され，再生が止まるため）．落ちる音符だけの表示では，楽譜を同じ幅のまま後ろに隠す（幅が変わらないため描き直しも起きない）
+- 半々は，楽譜と落ちる音符の領域を同じ高さで上下に並べる（CSS の flex で 1:1）
+- 楽譜の表示（既定）では，画面の作り（DOM の構造・大きさ）は落ちる音符の表示を足す前と同じ（落ちる音符の領域を置かない）
+
+### 位置と時刻
+
+- 表示する並びは，ループなしなら読み込んだ再生用データ，ループ中は再生エンジンと同じループ用の再生用データ（`buildLoopPlayback`．範囲の頭 = 0 拍）とする（鳴る順のとおりに見せるため）．小節番号は楽譜上の小節の通し番号に，弱起があれば 0，無ければ 1 を足す
+- 帯の位置は拍数から求める: 位置 t（拍数）の音の帯の下端は，鍵盤の上端から (t − 再生位置) × 縮尺 だけ上
+- 止まっている間（カウント中を含む）の再生位置は，再生エンジンの再生位置（steps の添字）を次に再生を始める位置に直したもの（ループ中に範囲の外なら範囲の頭）
+- 再生中は，`requestAnimationFrame` で 1 フレームごとに再生エンジンの `getPositionBeats()` を読んで描く（React の state は更新しない）．`getPositionBeats()` は，音を鳴らす部分（`tone-player.ts` の `currentBeat()`）が，再生の時計（Transport）の今耳に届いている時刻（AudioContext の `currentTime`）での位置を拍数で返したもの．予約した音と同じ時刻の物差しで読むため，帯が鍵盤に届く時刻と音が鳴る時刻がそろう．ループ中は範囲の終わりを越えた値を頭からの位置に直す
+- 端末の画素密度（`devicePixelRatio`）に合わせた画素数で描く．領域の大きさの変化（`ResizeObserver`）で描き直す
+
+### ドラッグでの位置の移動
+
+- 指の移動量（px）を縮尺で割って拍数に直し，0〜並びの終わりに収める（`positionAfterDrag`）．指を離したら一番近い小節の頭に吸い付け，その小節で最初にカーソルが止まる位置（steps の添字．ループ中は元の steps の添字に直す）を再生エンジンの `seek` に渡す（`rollSeekTargetOf`）
+
+### e2e のテストのための口
+
+- `practice-mode` の `data-view`（`score`・`roll`・`split`）
+- 落ちる音符の領域 `data-testid="piano-roll"`: `data-lowest-midi`・`data-highest-midi`（鍵盤の範囲），`data-position-beats`（今の再生位置．表示する並びの拍数．再生中は 0.1 秒に 1 回だけ書き換える），`data-active-midis`（今色を付けている鍵．カンマ区切り）．canvas は `data-testid="piano-roll-canvas"`
+- 開発時だけ `window.__scorePracticePianoRoll.snapshot()` が，最後に描いた内容（`PianoRollFrame`: 帯・鍵・小節線・拍の線・ループの線の位置と大きさ（canvas の左上からの CSS の px），再生位置，縮尺）を返す．本番のビルドには含めない
+- 設定画面の項目 `data-testid="practice-view-setting"`（`data-view`）．ボタンの名前は「表示 楽譜」「表示 落ちる音符」「表示 半々」（`aria-pressed`）
 
 ## PDF 表示（見るだけモード） (PDF View)
 

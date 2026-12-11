@@ -1,0 +1,79 @@
+// 練習モードの落ちる音符の領域（表示が「落ちる音符」「半々」のとき）．再生エンジン（src/features/playback/）の
+// 再生位置と設定を，落ちる音符の表示（src/features/piano-roll/）につなぐ．ドラッグを終えた位置は，一番近い小節の頭に
+// 吸い付けてから再生エンジンの再生位置に渡す（SPEC_01「落ちる音符の表示」）．
+import { useMemo } from 'react'
+import type { LoopRange } from '../../domain/loop-range.ts'
+import { keyboardRangeOf } from '../../domain/piano-keyboard.ts'
+import {
+  pianoRollTimelineOf,
+  rollPositionOfStep,
+  rollSeekTargetOf,
+} from '../../domain/piano-roll.ts'
+import { audibleHandsOf } from '../../domain/practice-settings.ts'
+import type { HandSelection } from '../../domain/practice-settings.ts'
+import type { PlaybackScore } from '../../domain/playback-score.ts'
+import PianoRoll from '../../features/piano-roll/PianoRoll.tsx'
+import { playbackEngine } from '../../features/playback/playback-engine.ts'
+import type { PlaybackSnapshot } from '../../features/playback/playback-engine.ts'
+
+interface PracticeRollPaneProps {
+  /** 読み込んだ楽譜の再生用データ．読み込み中・読み込めなかったときは null */
+  playbackScore: PlaybackScore | null
+  /** ループの範囲．null ならループなし */
+  loop: LoopRange | null
+  /** 手の切り替え（鳴らさない側の帯は，自分が弾く側として描く） */
+  hands: HandSelection
+  /** この楽譜の再生の様子 */
+  playback: PlaybackSnapshot
+  /** ドラッグで再生位置を移したときに呼ばれる（半々の表示で，楽譜をカーソルの位置までスクロールするため） */
+  onSeek?: () => void
+}
+
+/** 楽譜を読み込むまで出す案内 */
+const LOADING_MESSAGE = '楽譜を読み込んでいます…'
+
+/** 落ちる音符の領域 */
+function PracticeRollPane({ playbackScore, loop, hands, playback, onSeek }: PracticeRollPaneProps) {
+  // 描くたびに作り直さないよう，元の値が変わったときだけ作る（再生中は 1 フレームごとに読むため）
+  const timeline = useMemo(
+    () => (playbackScore === null ? null : pianoRollTimelineOf(playbackScore, loop)),
+    [playbackScore, loop],
+  )
+  // 鍵盤の範囲は，ループの有無で変わらないよう曲全体の音域から決める
+  const keyboardRange = useMemo(
+    () => keyboardRangeOf(playbackScore?.notes.map((note) => note.midi) ?? []),
+    [playbackScore],
+  )
+  const isLoaded = playbackScore !== null && playback.score === playbackScore
+  const positionBeats =
+    timeline === null || playbackScore === null || !isLoaded
+      ? 0
+      : rollPositionOfStep(timeline, playbackScore, playback.stepIndex)
+  const isStopped = playback.state === 'stopped' || playback.state === 'paused'
+
+  const handleSeekRequest = (beats: number) => {
+    if (timeline === null || !isLoaded || !isStopped) return
+    const target = rollSeekTargetOf(timeline, beats)
+    if (target === null) return
+    playbackEngine.seek(target.stepIndex)
+    onSeek?.()
+  }
+
+  return (
+    <div className="practice-mode__roll">
+      <PianoRoll
+        timeline={timeline}
+        keyboardRange={keyboardRange}
+        positionBeats={positionBeats}
+        isPlaying={playback.state === 'playing'}
+        getLivePositionBeats={playbackEngine.getPositionBeats}
+        audibleHands={audibleHandsOf(hands)}
+        canDrag={isLoaded && isStopped}
+        onSeekRequest={handleSeekRequest}
+        message={playbackScore === null ? LOADING_MESSAGE : null}
+      />
+    </div>
+  )
+}
+
+export default PracticeRollPane

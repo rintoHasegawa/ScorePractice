@@ -22,6 +22,12 @@ import {
   isChordsEnabledIn,
 } from '../../domain/practice-settings.ts'
 import type { HandSelection, PracticeSettings } from '../../domain/practice-settings.ts'
+import {
+  isNotationVisible,
+  isPianoRollVisible,
+  practiceViewOf,
+} from '../../domain/practice-view.ts'
+import type { PracticeView } from '../../domain/practice-view.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
 import {
   DEFAULT_APP_SETTINGS,
@@ -45,6 +51,7 @@ import type { LoopButtonState } from '../../features/playback/PlaybackPanel.tsx'
 import { playbackEngine } from '../../features/playback/playback-engine.ts'
 import type { PlaybackSnapshot } from '../../features/playback/playback-engine.ts'
 import { usePlayback } from '../../features/playback/use-playback.ts'
+import PracticeRollPane from './PracticeRollPane.tsx'
 import PracticeSettingsDialog from './PracticeSettingsDialog.tsx'
 import './PracticeMode.css'
 
@@ -123,6 +130,7 @@ function PracticeMode({
     playbackScore !== null && engineSnapshot.score === playbackScore
       ? engineSnapshot
       : NOT_LOADED_PLAYBACK
+  const view = practiceViewOf(settings)
 
   // 再生の設定を再生エンジンに渡す（再生中でもすぐ効く）
   useEffect(() => {
@@ -200,6 +208,11 @@ function PracticeMode({
     setIsCountInEnabled(isEnabled)
     onCountInChange?.(isEnabled)
   }
+  /** 表示（楽譜／落ちる音符／半々）を変える．再生・再生位置・ループはそのまま．楽譜が見えなくなるならループの設定を取りやめる */
+  const handleViewChange = (nextView: PracticeView) => {
+    if (!isNotationVisible(nextView)) setLoopSelection(IDLE_LOOP_SELECTION)
+    updateSettings({ view: nextView })
+  }
   const handleNotationSizeChange = (size: NotationSize) => {
     if (size === notationSize) return
     setNotationSize(size)
@@ -219,6 +232,8 @@ function PracticeMode({
       return
     }
     if (isPlaying) playbackEngine.pause()
+    // ループの範囲は楽譜の小節をタップして選ぶため，落ちる音符だけの表示なら半々の表示に切り替える
+    if (!isNotationVisible(view)) updateSettings({ view: 'split' })
     setLoopSelection(START_LOOP_SELECTION)
   }
   /**
@@ -281,11 +296,13 @@ function PracticeMode({
     loopSelection.phase !== 'idle' ? 'selecting' : settings.loop !== null ? 'on' : 'off'
   return (
     <section
-      className="practice-mode"
+      className={view === 'score' ? 'practice-mode' : `practice-mode practice-mode--${view}`}
       aria-label="練習モード"
       aria-busy={notation.status === 'loading'}
       data-testid="practice-mode"
       data-status={notation.status}
+      // e2e のテストが表示（score・roll・split）を確かめるための値
+      data-view={view}
       // e2e のテストが再生用データの概要を確かめるための値（読み込み前は出さない）
       data-measure-count={playbackScore?.measures.length}
       data-step-count={playbackScore?.steps.length}
@@ -354,6 +371,15 @@ function PracticeMode({
           </button>
         )}
       </div>
+      {isPianoRollVisible(view) && (
+        <PracticeRollPane
+          playbackScore={playbackScore}
+          loop={settings.loop}
+          hands={settings.hands}
+          playback={playback}
+          onSeek={() => followCursor(false)}
+        />
+      )}
       <PlaybackPanel
         playback={playback}
         isDisabled={!hasSteps}
@@ -386,6 +412,8 @@ function PracticeMode({
           onCountInChange={handleCountInChange}
           notationSize={notationSize}
           onNotationSizeChange={handleNotationSizeChange}
+          view={view}
+          onViewChange={handleViewChange}
           onClose={() => setIsSettingsOpen(false)}
         />
       )}

@@ -7,6 +7,7 @@ import {
   audibleHandsOf,
   isChordsEnabledIn,
 } from './practice-settings.ts'
+import { practiceViewOf } from './practice-view.ts'
 
 // 練習モードの再生の設定（SPEC_01「再生パネル」の手の切り替え・テンポ，SPEC_02「保存」の ScoreSettings）を確かめる．
 
@@ -35,6 +36,10 @@ describe('DEFAULT_PRACTICE_SETTINGS', () => {
 
   test('設定を変えていないときはループが無い', () => {
     expect(DEFAULT_PRACTICE_SETTINGS.loop).toBeNull()
+  })
+
+  test('設定を変えていないときの表示は楽譜', () => {
+    expect(practiceViewOf(DEFAULT_PRACTICE_SETTINGS)).toBe('score')
   })
 })
 

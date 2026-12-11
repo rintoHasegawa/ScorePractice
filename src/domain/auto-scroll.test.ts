@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   AUTO_SCROLL_ANCHOR_RATIO,
   autoScrollTopFor,
+  autoScrollTopForRange,
   isOtherSystem,
   isRangeVisible,
 } from './auto-scroll.ts'
@@ -123,5 +124,59 @@ describe('isOtherSystem', () => {
 
   test('前の段（上．繰り返しで戻ったとき）に移っても，別の段とみなす', () => {
     expect(isOtherSystem(700, 500)).toBe(true)
+  })
+})
+
+// 半々の表示（SPEC_01「練習モードの表示の切り替え」）では表示する高さが半分になるため，
+// 段を上から 3 分の 1 に置くと段の下端がはみ出すときは，段の下端が見える所まで上げる．
+describe('autoScrollTopForRange', () => {
+  test('段が収まるときは，autoScrollTopFor と同じ位置になる', () => {
+    const range = { topPx: 2000, heightPx: 200 }
+    expect(autoScrollTopForRange(range, viewport())).toBeCloseTo(autoScrollTopFor(2000, viewport()))
+  })
+
+  test('段の下端が表示範囲の下端ちょうどに来るときも，autoScrollTopFor と同じ位置になる', () => {
+    // 上から 3 分の 1（300 px）に置くと，段の下端は 300 + 600 = 900 px（表示範囲の下端）
+    const range = { topPx: 2000, heightPx: 600 }
+    expect(autoScrollTopForRange(range, viewport())).toBeCloseTo(1700)
+  })
+
+  test('上から 3 分の 1 に置くと段の下端がはみ出すときは，段の下端が表示範囲の下端に来る位置にする', () => {
+    // 表示範囲 450 px（半々）・段 400 px: 3 分の 1 に置くと 150 + 400 = 550 > 450 → 2400 − 450 = 1950
+    const v = viewport({ viewportHeightPx: 450 })
+    const range = { topPx: 2000, heightPx: 400 }
+    const top = autoScrollTopForRange(range, v)
+    expect(top).toBeCloseTo(1950)
+    expect(range.topPx + range.heightPx - top).toBeCloseTo(v.viewportHeightPx)
+  })
+
+  test('はみ出すときも，段の上端は表示範囲の中に残る', () => {
+    const v = viewport({ viewportHeightPx: 450 })
+    const range = { topPx: 2000, heightPx: 400 }
+    expect(autoScrollTopForRange(range, v)).toBeLessThanOrEqual(range.topPx)
+  })
+
+  test('段が表示範囲より高いときは，段の上端を表示範囲の上端に合わせる', () => {
+    const range = { topPx: 2000, heightPx: 500 }
+    expect(autoScrollTopForRange(range, viewport({ viewportHeightPx: 300 }))).toBeCloseTo(2000)
+  })
+
+  test('段の高さが表示範囲の高さちょうどなら，段の上端を表示範囲の上端に合わせる', () => {
+    const range = { topPx: 2000, heightPx: 300 }
+    expect(autoScrollTopForRange(range, viewport({ viewportHeightPx: 300 }))).toBeCloseTo(2000)
+  })
+
+  test('楽譜の最初の段では，上端を越えず 0 にする', () => {
+    expect(autoScrollTopForRange({ topPx: 100, heightPx: 200 }, viewport())).toBe(0)
+  })
+
+  test('楽譜の最後の段では，中身の下端を越えない位置に丸める', () => {
+    // 最大のスクロール位置 = 6000 − 900 = 5100
+    expect(autoScrollTopForRange({ topPx: 5800, heightPx: 200 }, viewport())).toBeCloseTo(5100)
+  })
+
+  test('中身が表示範囲より低い（スクロールできない）ときは 0 にする', () => {
+    const v = viewport({ contentHeightPx: 400, viewportHeightPx: 450 })
+    expect(autoScrollTopForRange({ topPx: 200, heightPx: 150 }, v)).toBe(0)
   })
 })

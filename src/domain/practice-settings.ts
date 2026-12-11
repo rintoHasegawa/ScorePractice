@@ -3,6 +3,7 @@
 // ステップ 12 で保存・復元する（それまでは画面を開いている間だけ覚える）．
 import type { LoopRange } from './loop-range.ts'
 import type { Hand } from './playback-score.ts'
+import type { PracticeView } from './practice-view.ts'
 
 /** 手の切り替え（SPEC_01「再生パネル」）．none は音符を鳴らさずにカーソルだけを進める */
 export type HandSelection = 'both' | 'right' | 'left' | 'none'
@@ -26,6 +27,8 @@ export interface PracticeSettings {
   chords?: boolean
   /** ループの範囲（楽譜上の小節の通し番号）．null ならループなし */
   loop: LoopRange | null
+  /** 練習モードの表示（楽譜／落ちる音符／半々）．省略なら楽譜（practice-view.ts の practiceViewOf で読む） */
+  view?: PracticeView
 }
 
 /** 設定を変えていないときの値（両手・100%・楽譜のとおりのテンポ・メトロノームなし・ループなし） */

@@ -8,6 +8,7 @@ import {
 } from './practice-settings.ts'
 import type { HandSelection, PracticeSettings } from './practice-settings.ts'
 import type { PlaybackScore } from './playback-score.ts'
+import { parsePracticeView } from './practice-view.ts'
 import type { ScoreMode } from './score-file.ts'
 import {
   MAX_BASE_BPM,
@@ -144,7 +145,15 @@ export function normalizeScoreSettings(value: unknown): ScoreSettings {
     metronome: normalizeMetronome(source.metronome),
     ...normalizedChordsOf(source.chords),
     loop: normalizeLoop(source.loop),
+    // 表示は，保存されていない・知らない値なら省略する（省略 = 既定値の楽譜）
+    ...viewEntryOf(source.view),
   }
+}
+
+/** 保存されていた表示が知っている値なら { view } を，そうでなければ空のオブジェクトを返す */
+function viewEntryOf(value: unknown): Pick<ScoreSettings, 'view'> {
+  const view = parsePracticeView(value)
+  return view === null ? {} : { view }
 }
 
 /**
@@ -173,6 +182,7 @@ export function practiceSettingsOf(settings: ScoreSettings): PracticeSettings {
     metronome: settings.metronome,
     ...(settings.chords === undefined ? {} : { chords: settings.chords }),
     loop: settings.loop,
+    ...(settings.view === undefined ? {} : { view: settings.view }),
   }
 }
 
