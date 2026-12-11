@@ -11,6 +11,19 @@ export interface PlaybackRecord {
   starts: { audioTime: number; startBeat: number; stepIndex: number }[]
   notes: { noteIndex: number; midi: number; hand: Hand; audioTime: number }[]
   steps: { stepIndex: number; audioTime: number; drawnAt: number }[]
+  /**
+   * 鳴らしたコード．midis は鳴らした音（低い順），chordIndex は score.chords の添字，
+   * beat は鳴らし始めた位置（拍数．途中から始めたときは始めた位置）
+   */
+  chords: ChordRecord[]
+}
+
+/** 鳴らしたコード 1 回の記録（src/features/playback/tone-player.ts の PlaybackDebugLog の chords と同じ形） */
+export interface ChordRecord {
+  audioTime: number
+  midis: number[]
+  chordIndex: number
+  beat: number
 }
 
 // tone-player.ts は import.meta.env（Vite の型）を使うため e2e の型チェックに読み込めず，ここで同じ形を宣言する
@@ -81,6 +94,7 @@ export async function readRecord(page: Page): Promise<PlaybackRecord | null> {
       starts: [...log.starts],
       notes: [...log.notes],
       steps: [...log.steps],
+      chords: log.chords.map((chord) => ({ ...chord, midis: [...chord.midis] })),
     }
   })
 }
