@@ -69,6 +69,8 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 | --- | --- |
 | `bash scripts/omr/setup.sh` | 変換の道具（Audiveris 等）を入れる．入っていれば何もしない |
 | `bash scripts/omr/convert.sh "samples/<曲名>.pdf"` | Audiveris で読み取り，`samples/work/<曲名>/` にページ画像と直す前の MusicXML を作る |
+| `python3 -I scripts/omr/crop-bars.py "samples/<曲名>.pdf" "samples/work/<曲名>/crops"` | 段ごと・小節ごとの大きな画像を切り出す（変換した楽譜と見比べる用） |
+| `python3 -I scripts/omr/musicxml-tool.py dump <ファイル> [最初 最後]` | 小節ごとの内容（拍の位置・音の高さ・長さ・タイ・記号）を文字で出す．小節は通し番号（1 始まり） |
 | `python3 -I scripts/omr/musicxml-tool.py check <ファイル>` | 機械的な検査（小節の長さ，タイの対応，和音のトレモロ等）．問題があれば終了コード 1 |
 | `python3 -I scripts/omr/musicxml-tool.py pack <入力.musicxml> <出力.mxl>` | `.mxl` にまとめる（`unpack` で逆） |
 | `OMR_FILE=<ファイル> npx playwright test -c scripts/omr/playwright.config.ts` | アプリと同じ読み込みにかけ，小節の長さと手の分かれ方を確かめて，再生順・テンポ・コードの数を表示する |

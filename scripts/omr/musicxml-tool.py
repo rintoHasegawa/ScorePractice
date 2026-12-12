@@ -8,6 +8,7 @@
   python3 scripts/omr/musicxml-tool.py beam <入力.musicxml> <出力.musicxml>
   python3 scripts/omr/musicxml-tool.py gaps <入力.musicxml または .mxl>
   python3 scripts/omr/musicxml-tool.py rests <入力.musicxml> <出力.musicxml>
+  python3 scripts/omr/musicxml-tool.py dump <入力.musicxml または .mxl> [最初の小節 最後の小節]
 
 check は，楽譜の画像を見なくても分かる誤りを探す（小節の長さ，タイの対応，和音のトレモロ等）．
 見つけた問題は「問題:」の行に出し，1 つでもあれば終了コード 1 で終わる．
@@ -22,6 +23,10 @@ gaps は，譜表ごとに「音符も休符も書かれていない時間」を
 rests は，その時間を休符で埋める（音は変えない．楽譜では休符が表示されるようになる）．
 空いた時間は，休符の書き落としのほかに，音符の読み落としのこともある．
 rests を使う前に，gaps が出した場所を楽譜の画像で見て，休符であることを確かめる．
+
+dump は，小節ごとの内容（拍の位置・音の高さ・長さ・タイ・記号・コード名）を文字で出す．
+楽譜の画像と 1 小節ずつ見比べるために使う（XML を直接読むより速く，読み違いが少ない）．
+小節は通し番号（1 始まり．<measure> の並び順）で指定する．省くと全部を出す．
 """
 
 import sys
@@ -331,6 +336,164 @@ def pitch_name(note: ElementTree.Element) -> str | None:
     return f"{text_of(pitch, 'step')}{alter}{text_of(pitch, 'octave')}"
 
 
+# dump で使う，音符の種類の呼び名
+NOTE_TYPE_NAMES = {
+    "whole": "全", "half": "2分", "quarter": "4分", "eighth": "8分",
+    "16th": "16分", "32nd": "32分", "64th": "64分",
+}  # fmt: skip
+# dump で出す，音符に付く記号（<notations> の中の要素名 → 呼び名）
+NOTATION_NAMES = {
+    "staccato": "スタッカート", "accent": "アクセント", "tenuto": "テヌート", "fermata": "フェルマータ",
+    "arpeggiate": "アルペジオ", "tremolo": "トレモロ", "trill-mark": "トリル",
+}  # fmt: skip
+HAND_NAMES = {"1": "右手", "2": "左手"}
+
+
+def format_beat(position: Fraction) -> str:
+    """小節の頭からの位置（4 分音符 = 1）を，「2.5」のような拍の番号（1 始まり）にする"""
+    beat = position + 1
+    if beat.denominator in (1, 2, 4, 8, 16, 32):
+        return f"{float(beat):g}"
+    whole = beat.numerator // beat.denominator
+    return f"{whole}+{beat - whole}"
+
+
+def describe_note(notes: list[ElementTree.Element]) -> str:
+    """同じ位置で鳴る音符（和音）を 1 つの説明にする"""
+    first = notes[0]
+    parts: list[str] = []
+    if first.find("rest") is not None:
+        parts.append("休符")
+    else:
+        names = [pitch_name(note) or "?" for note in notes]
+        parts.append(names[0] if len(names) == 1 else "[" + " ".join(names) + "]")
+    if first.find("grace") is not None:
+        parts.append("装飾音")
+    type_text = text_of(first, "type")
+    length = NOTE_TYPE_NAMES.get(type_text or "", type_text or "長さ不明")
+    length = "付点" * len(first.findall("dot")) + length
+    actual = text_of(first, "time-modification/actual-notes")
+    if actual:
+        length += f"（{actual}連符）"
+    parts.append(length)
+    # タイは和音の音ごとに違うことがあるので，付いている音の名前を添える
+    for tie_type, label in (("stop", "前からタイ"), ("start", "次へタイ")):
+        tied = [pitch_name(note) or "?" for note in notes if note.find(f"tie[@type='{tie_type}']") is not None]
+        if tied and len(tied) == len(notes):
+            parts.append(label)
+        elif tied:
+            parts.append(f"{label}（{' '.join(tied)} だけ）")
+    marks: list[str] = []
+    for note in notes:
+        for element in note.iterfind("notations//*"):
+            if element.tag in NOTATION_NAMES and NOTATION_NAMES[element.tag] not in marks:
+                marks.append(NOTATION_NAMES[element.tag])
+            elif element.tag == "glissando":
+                mark = "グリッサンドの" + ("始まり" if element.get("type") == "start" else "終わり")
+                if mark not in marks:
+                    marks.append(mark)
+            elif element.tag == "other-notation" and (element.text or "").startswith("gliss-end:"):
+                # 宙で終わるグリッサンドの行き先（このプロジェクトで決めた書き方）
+                marks.append(f"（行き先の音符は無く，{(element.text or '').split(':', 1)[1]} まで）")
+    return " ".join(parts + marks)
+
+
+def describe_harmony(harmony: ElementTree.Element) -> str:
+    alters = {"-1": "b", "1": "#"}
+    name = (text_of(harmony, "root/root-step") or "?") + alters.get(text_of(harmony, "root/root-alter") or "", "")
+    kind = harmony.find("kind")
+    kind_text = "" if kind is None else kind.get("text", kind.text or "")
+    if kind_text == "N.C.":
+        return "N.C."
+    bass = text_of(harmony, "bass/bass-step")
+    if bass:
+        return f"{name}{kind_text}/{bass}{alters.get(text_of(harmony, 'bass/bass-alter') or '', '')}"
+    return f"{name}{kind_text}"
+
+
+def describe_direction(direction: ElementTree.Element) -> list[str]:
+    """再生や読み方に関わる指示（文字・セーニョ・コーダ・8va・テンポ）を説明にする．ペダルと強弱は出さない"""
+    found: list[str] = []
+    for element in direction.iterfind("direction-type/*"):
+        if element.tag == "words" and element.text and element.text.strip():
+            found.append(f"文字「{element.text.strip()}」")
+        elif element.tag == "segno":
+            found.append("セーニョ")
+        elif element.tag == "coda":
+            found.append("コーダの印")
+        elif element.tag == "octave-shift":
+            kind = {"down": "8va の始まり", "up": "8vb の始まり", "stop": "8va・8vb の終わり"}
+            found.append(kind.get(element.get("type", ""), "オクターブ記号") + f"（譜表 {text_of(direction, 'staff') or '1'}）")
+        elif element.tag == "metronome":
+            found.append(f"テンポ {text_of(element, 'per-minute')}")
+    return found
+
+
+def dump(path: Path, first: int | None, last: int | None) -> int:
+    root = ElementTree.fromstring(read_musicxml(path))
+    for part in root.findall("part"):
+        if len(root.findall("part")) > 1:
+            print(f"=== パート {part.attrib['id']} ===")
+        divisions = Fraction(1)
+        for index, measure in enumerate(part.findall("measure")):
+            # divisions は前の小節から引き継ぐので，出さない小節でも読む
+            lines: list[str] = []
+            cursor = Fraction(0)
+            onset = Fraction(0)
+            # (譜表, 声部) → [(位置, 和音の音符)]
+            voices: dict[tuple[str, str], list[tuple[Fraction, list[ElementTree.Element]]]] = {}
+            harmonies: list[str] = []
+            marks: list[str] = []
+            for element in measure:
+                if element.tag == "attributes":
+                    divisions = Fraction(text_of(element, "divisions") or str(divisions))
+                    if element.find("key") is not None:
+                        marks.append(f"調号 {text_of(element, 'key/fifths')}（♯ が正，♭ が負）")
+                    if element.find("time") is not None:
+                        marks.append(f"拍子 {text_of(element, 'time/beats')}/{text_of(element, 'time/beat-type')}")
+                    for clef in element.findall("clef"):
+                        marks.append(f"音部記号 {text_of(clef, 'sign')}（譜表 {clef.get('number', '1')}，{format_beat(cursor)} 拍）")
+                elif element.tag in ("backup", "forward"):
+                    amount = Fraction(text_of(element, "duration") or "0") / divisions
+                    cursor += amount if element.tag == "forward" else -amount
+                elif element.tag == "harmony":
+                    harmonies.append(f"{format_beat(cursor)} 拍 {describe_harmony(element)}")
+                elif element.tag == "direction":
+                    marks.extend(f"{text}（{format_beat(cursor)} 拍）" for text in describe_direction(element))
+                elif element.tag == "barline":
+                    repeat = element.find("repeat")
+                    if repeat is not None:
+                        marks.append("繰り返しの" + ("始まり" if repeat.get("direction") == "forward" else "終わり（戻る）"))
+                    ending = element.find("ending")
+                    if ending is not None:
+                        marks.append(f"{ending.get('number')} 番かっこの {ending.get('type')}")
+                elif element.tag == "note":
+                    key = (text_of(element, "staff") or "1", text_of(element, "voice") or "1")
+                    if element.find("chord") is not None and voices.get(key):
+                        voices[key][-1][1].append(element)
+                        continue
+                    if element.find("grace") is not None:
+                        voices.setdefault(key, []).append((cursor, [element]))
+                        continue
+                    onset = cursor
+                    cursor += Fraction(text_of(element, "duration") or "0") / divisions
+                    voices.setdefault(key, []).append((onset, [element]))
+            number = index + 1
+            if (first is not None and number < first) or (last is not None and number > last):
+                continue
+            print(f"小節 {number}（添字 {index}，印刷 {measure.get('number', '?')}）")
+            if marks:
+                lines.append("記号: " + "，".join(marks))
+            if harmonies:
+                lines.append("コード: " + " / ".join(harmonies))
+            for (staff, voice), chords in sorted(voices.items()):
+                body = " | ".join(f"{format_beat(position)} 拍 {describe_note(notes)}" for position, notes in chords)
+                lines.append(f"{HAND_NAMES.get(staff, '譜表 ' + staff)}（声部 {voice}）: {body}")
+            for line in lines:
+                print(f"  {line}")
+    return 0
+
+
 def check(path: Path) -> int:
     root = ElementTree.fromstring(read_musicxml(path))
     problems: list[str] = []
@@ -526,6 +689,10 @@ def main() -> int:
         return 0
     if len(arguments) == 2 and arguments[0] == "check":
         return check(Path(arguments[1]))
+    if len(arguments) in (2, 4) and arguments[0] == "dump":
+        if len(arguments) == 2:
+            return dump(Path(arguments[1]), None, None)
+        return dump(Path(arguments[1]), int(arguments[2]), int(arguments[3]))
     print(__doc__, file=sys.stderr)
     return 2
 
