@@ -126,3 +126,19 @@ PWA としてのインストールとオフライン動作には，HTTPS での�
 
 - `npm install` の後に「4 moderate severity vulnerabilities」と表示される．`vite-plugin-pwa` がビルド時に使うパッケージ（`glob`・`minimatch`）に対するもので，配布するアプリには含まれない．`npm audit fix --force` は `vite-plugin-pwa` を古い版に戻してしまうため実行しない（修正版が出たら Dependabot の更新で解消する）
 - 楽譜表示のライブラリ（OSMD）を含めるとアプリのファイルが 2 MiB を超え，既定の設定ではオフライン用の保存対象から外れる．`vite.config.ts` で上限を 10 MiB に上げてある
+
+## Google ドライブのフォルダ制限 (Google Drive Folder Restriction)
+
+Claude Code から Google ドライブのコネクタ（`/mcp` の「claude.ai Google Drive」）を使うとき，触れる範囲を指定したフォルダの配下だけに制限している．フック `.claude/hooks/restrict_drive_access.py` が，ドライブのツールの呼び出しを検査する．
+
+- 設定ファイルは `.claude/drive-access.local.json`（git の対象外．フォルダの ID を公開しないため）．新しく clone した環境では自分で作る．無い間は，ドライブのツールがすべて拒否される
+
+  ```json
+  { "allowed_folders": ["<触ってよいフォルダの ID>"], "known_ids": [] }
+  ```
+
+- `known_ids` は，配下だと確かめられたファイル・フォルダの ID で，フックが自動で書き足す
+- 共有・最近のファイルの一覧・フォルダで絞らない検索は，常に拒否される
+- 制限が効くのは，このリポジトリで動かす Claude Code だけである．コネクタ自体はドライブ全体を読めるので，claude.ai のチャットや他のリポジトリには効かない
+- フックのテスト: `python3 -B -m unittest discover -s .claude/hooks/tests`
+

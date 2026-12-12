@@ -56,3 +56,6 @@ e2e-results/
 test-results/
 playwright-report/
 .tools/
+
+# Google ドライブのフックの設定（フォルダの ID を含むため公開しない）
+.claude/drive-access.local.json
