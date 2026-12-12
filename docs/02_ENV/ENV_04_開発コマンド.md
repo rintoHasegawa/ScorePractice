@@ -60,6 +60,21 @@
 | `npm install <パッケージ名>` | アプリ本体の依存を追加する |
 | `npm install -D <パッケージ名>` | 開発用の依存を追加する |
 
+## 楽譜の変換 (Score Conversion)
+
+PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換する．ふだんは Claude Code で `/convert-score samples/<曲名>.pdf` を実行する（下のコマンドを順に実行し，間の修正をサブエージェントが行う）．手順の正本は `.claude/skills/convert-score/SKILL.md`．
+
+| コマンド | 内容 |
+| --- | --- |
+| `bash scripts/omr/setup.sh` | 変換の道具（Audiveris 等）を入れる．入っていれば何もしない |
+| `bash scripts/omr/convert.sh "samples/<曲名>.pdf"` | Audiveris で読み取り，`samples/work/<曲名>/` にページ画像と直す前の MusicXML を作る |
+| `python3 -I scripts/omr/musicxml-tool.py check <ファイル>` | 機械的な検査（小節の長さ，タイの対応，和音のトレモロ等）．問題があれば終了コード 1 |
+| `python3 -I scripts/omr/musicxml-tool.py pack <入力.musicxml> <出力.mxl>` | `.mxl` にまとめる（`unpack` で逆） |
+| `OMR_FILE=<ファイル> npx playwright test -c scripts/omr/playwright.config.ts` | アプリと同じ読み込みにかけ，小節の長さと手の分かれ方を確かめて，再生順・テンポ・コードの数を表示する |
+
+- 楽譜と作業用のファイルは `samples/` の中だけに置く（git の対象外）．変換した楽譜は `samples/claude/` に出力する
+- アプリでの読み込み確認は，開発サーバーを 5198 番で自動で起動する（`OMR_PORT` で変えられる．`npm run e2e` の 5199 番とは別）
+
 ## 公開 (Deploy)
 
 公開用のコマンドは無い．`main` に取り込まれると，GitHub Actions（`.github/workflows/deploy.yml`）が自動でビルドして GitHub Pages に公開する．
