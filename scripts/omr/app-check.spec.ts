@@ -2,6 +2,7 @@
 // 読み込めること，小節の長さが拍子と合うこと，右手・左手の両方に音があることを確かめ，
 // 再生順・テンポ・コードの数・メロディ（ピアノ以外のパート）の音の数を表示する（表示された再生順は，楽譜の繰り返しと見比べて人または Claude が確かめる）．
 // 実行: OMR_FILE=<パス> npx playwright test -c scripts/omr/playwright.config.ts
+// OMR_SHOT=<画像のパス> を足すと，描いた楽譜の画像（全ページ）を保存する
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -34,10 +35,11 @@ test('変換した楽譜がアプリで読み込めて，小節の長さと手�
   const filePath = process.env.OMR_FILE
   if (filePath === undefined) throw new Error('OMR_FILE に楽譜のパスを指定してください')
   const bytes = Array.from(await readFile(filePath))
+  const screenshotPath = process.env.OMR_SHOT
   await page.goto('/')
 
   const score: PlaybackScore = await page.evaluate(
-    async ({ bytes, fileName }) => {
+    async ({ bytes, fileName, keepScore }) => {
       // 開発サーバーが配信するソースを直接読み込む（Vite が TypeScript を変換する）
       const modulePath = '/src/features/notation/notation-document.ts'
       const notation = (await import(
@@ -50,12 +52,15 @@ test('変換した楽譜がアプリで読み込めて，小節の長さと手�
       const opened = await notation.openNotation(container, file, { scale: 1, onRender: () => {} })
         .promise
       const result = opened.playbackScore
+      if (keepScore) return result
       opened.destroy()
       container.remove()
       return result
     },
-    { bytes, fileName: path.basename(filePath) },
+    { bytes, fileName: path.basename(filePath), keepScore: screenshotPath !== undefined },
   )
+  // OMR_SHOT を指定したときは，描いた楽譜の画像を保存する（連桁や記号の見え方を目で確かめるため）
+  if (screenshotPath !== undefined) await page.screenshot({ path: screenshotPath, fullPage: true })
 
   const badMeasures = score.measures
     .map((measure, order) => ({ measure, order }))
