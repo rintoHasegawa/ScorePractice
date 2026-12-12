@@ -1,6 +1,6 @@
 // 練習モード（MusicXML の表示と再生）．楽譜を表示部品（src/features/notation/）で描き，取り出した再生用データを
 // 再生エンジン（src/features/playback/）に渡す．再生位置を受け取って楽譜のカーソルを動かし，自動スクロールを切り替える．
-// 止まっている間にタップされた小節へ再生位置を移す（ループの設定中は，ループの開始・終了の指定として扱う）．
+// タップされた小節へ再生位置を移す（再生中・カウント中なら，その小節から続けて再生する．ループの設定中は，ループの開始・終了の指定として扱う）．
 // 再生の設定（手・テンポ・メトロノーム・コード・メロディ・ループ）とカウントのオン・オフを持ち，再生エンジンに渡す．
 // 楽譜の大きさ（小・中・大）を持ち，変えたら楽譜を描き直す．
 // 読み込めなかったときは理由を表示する（スタイルは PracticeMode.css）．
@@ -187,7 +187,7 @@ function PracticeMode({
       playbackEngine.pause()
       return
     }
-    // ループの設定中に再生を押したら，設定を取りやめる（再生中の小節のタップは受け付けないため）
+    // ループの設定中に再生を押したら，設定を取りやめる（再生中の小節のタップは再生位置の移動に使うため）
     setLoopSelection(IDLE_LOOP_SELECTION)
     followCursor(false)
     playbackEngine.play().catch((error: unknown) => setUnexpectedError(error))
@@ -244,12 +244,12 @@ function PracticeMode({
     setLoopSelection(START_LOOP_SELECTION)
   }
   /**
-   * 止まっている間（停止中・一時停止中）だけ受け付ける．ループの設定中は開始・終了の小節の指定とし，
-   * それ以外はタップされた小節の頭（最初に通る位置）へ再生位置を移す（ループ中は範囲の外の小節を無視する）
+   * ループの設定中（止まっている間だけ）は開始・終了の小節の指定とし，それ以外はタップされた小節の頭
+   * （最初に通る位置）へ再生位置を移す（ループ中は範囲の外の小節を無視する）．
+   * 再生中・カウント中のタップでは，その小節から続けて再生し，自動スクロールを再開する（SPEC_01「再生を始める位置」）
    */
   const handleMeasureTap = (sourceIndex: number) => {
     if (playbackScore === null || playback.score !== playbackScore) return
-    if (playback.state !== 'stopped' && playback.state !== 'paused') return
     if (loopSelection.phase !== 'idle') {
       const result = selectLoopMeasure(loopSelection, sourceIndex)
       setLoopSelection(result.selection)
@@ -260,6 +260,7 @@ function PracticeMode({
     const stepIndex = stepIndexOfSourceMeasure(playbackScore, sourceIndex)
     if (stepIndex === null) return
     playbackEngine.seek(stepIndex)
+    if (isPlaying) followCursor(false)
   }
 
   // 色を付ける範囲（ループの範囲．設定中は選んだ開始の小節）．描くたびに作り直さないよう，元の値が変わったときだけ作る
