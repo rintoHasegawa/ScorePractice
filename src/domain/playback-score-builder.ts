@@ -107,6 +107,11 @@ export interface WalkedMeasure {
 export interface ScoreWalk {
   /** 再生順の小節 */
   measures: WalkedMeasure[]
+  /**
+   * パートごとの譜表の数（楽譜の上のパートから．合計は楽譜全体の譜表の数）．パートの役割（ピアノ・メロディ）を決めるのに使う．
+   * 省略したときは，パートの区別をせずに譜表の番号だけで手を決める（handOfStaff）
+   */
+  partStaffCounts?: number[]
 }
 
 /** タイを結ぶ前の音（位置と長さは拍数） */
@@ -125,6 +130,41 @@ export function handOfStaff(staffIndex: number): Hand {
     throw new Error(`譜表の番号が不正です: ${staffIndex}`)
   }
   return staffIndex === 0 ? 'right' : 'left'
+}
+
+/** ピアノのパートとみなす，パートの譜表の数（上の段 = 右手，下の段 = 左手） */
+const PIANO_STAFF_COUNT = 2
+
+/**
+ * 譜表ごとの音の受け持ちを決める（SPEC_02「パートの役割の決め方」）．
+ * パートが 2 つ以上あり，その中に譜表が 2 段のパートがあれば，最初のそのパートをピアノとし，上の段を右手，下の段を左手，
+ * それ以外のパートの譜表をすべてメロディにする．そうでなければ handOfStaff と同じ（1 段目が右手，それ以外が左手．メロディなし）
+ * @param partStaffCounts パートごとの譜表の数（楽譜の上のパートから）
+ * @returns 楽譜全体の譜表の番号（0 始まり）ごとの受け持ち
+ */
+export function handsOfStaves(partStaffCounts: readonly number[]): Hand[] {
+  for (const count of partStaffCounts) {
+    if (count < 0 || !Number.isInteger(count)) {
+      throw new Error(`パートの譜表の数が不正です: ${count}`)
+    }
+  }
+  const staffCount = partStaffCounts.reduce((sum, count) => sum + count, 0)
+  const pianoPartIndex =
+    partStaffCounts.length >= 2 ? partStaffCounts.indexOf(PIANO_STAFF_COUNT) : -1
+  if (pianoPartIndex < 0) {
+    return Array.from({ length: staffCount }, (_, staffIndex) => handOfStaff(staffIndex))
+  }
+  const hands: Hand[] = []
+  partStaffCounts.forEach((count, partIndex) => {
+    for (let staffInPart = 0; staffInPart < count; staffInPart += 1) {
+      if (partIndex !== pianoPartIndex) {
+        hands.push('melody')
+      } else {
+        hands.push(staffInPart === 0 ? 'right' : 'left')
+      }
+    }
+  })
+  return hands
 }
 
 /** 再生順の小節を，頭の位置（拍数）を積み上げて並べる */
@@ -289,6 +329,9 @@ function isSameSwing(a: Swing | null, b: Swing | null): boolean {
  */
 export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
   const measures = layOutMeasures(walk.measures)
+  const staffHands = handsOfStaves(walk.partStaffCounts ?? [])
+  // パートの区別が無いとき・譜表の数が合わないときは，譜表の番号だけで決める
+  const handOf = (staffIndex: number): Hand => staffHands[staffIndex] ?? handOfStaff(staffIndex)
   const sourceNotes: SourceNote[] = []
   const graceSites: GraceSite[] = []
   const straightSteps: CursorStep[] = []
@@ -308,7 +351,7 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
           time,
           duration: wholeNotesToBeats(note.lengthWholeNotes),
           midi: note.midi,
-          hand: handOfStaff(note.staffIndex),
+          hand: handOf(note.staffIndex),
           walked: note,
         })
       }
@@ -356,7 +399,7 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
 
   addGlissandos(sourceNotes, mergedIndexOfSource, merged, notes, added, tempos)
   for (const site of graceSites) {
-    addGraceNotes({ ...site, time: swung(site.time) }, notes, added)
+    addGraceNotes({ ...site, time: swung(site.time) }, notes, added, handOf)
   }
 
   const chords = collectChords(walk.measures, measures).map((chord) => ({
@@ -683,12 +726,18 @@ function addGlissandos(
  * 装飾音だけが前の小節に取り残されないため）．置けなければ本来の音を遅らせる（src/domain/grace-notes.ts）
  * @param notes 書き換える音（本来の音を遅らせる）
  * @param added 足す音を入れる先（足した音も「直前の音」に数える）
+ * @param handOf 譜表の番号から受け持ち（手・メロディ）を決める関数
  */
-function addGraceNotes(site: GraceSite, notes: NoteEvent[], added: NoteEvent[]): void {
+function addGraceNotes(
+  site: GraceSite,
+  notes: NoteEvent[],
+  added: NoteEvent[],
+  handOf: (staffIndex: number) => Hand,
+): void {
   const groupsByHand = new Map<Hand, number[][]>()
   for (const group of site.groups) {
     if (group.midis.length === 0) continue
-    const hand = handOfStaff(group.staffIndex)
+    const hand = handOf(group.staffIndex)
     groupsByHand.set(hand, [...(groupsByHand.get(hand) ?? []), group.midis])
   }
   for (const [hand, groups] of groupsByHand) {

@@ -49,8 +49,11 @@
 MusicXML を OSMD に読み込ませた後，曲の頭から終わりまでを 1 度たどって，次の形のデータを作る．練習モードの再生・カーソル・ループはすべてこのデータを基に動く．
 
 ```ts
-/** どちらの手か．MusicXML の譜表で決める（上の段 = 右手，下の段 = 左手） */
-type Hand = 'right' | 'left'
+/**
+ * 音の受け持ち．MusicXML のパートと譜表で決める（下記「パートの役割の決め方」）．
+ * right・left はピアノの右手・左手，melody はピアノ以外のパート（歌の段等）の音
+ */
+type Hand = 'right' | 'left' | 'melody'
 
 /** 鳴らす音 1 つ */
 interface NoteEvent {
@@ -67,7 +70,7 @@ interface NoteEvent {
   isSoft?: true
 }
 
-/** カーソルが止まる位置 1 つ（どちらかの手に音符か休符がある時点） */
+/** カーソルが止まる位置 1 つ（どれかの譜表（メロディの段を含む）に音符か休符がある時点） */
 interface CursorStep {
   time: number
   /** この位置が属する小節（measures の添字） */
@@ -121,8 +124,16 @@ interface PlaybackScore {
 ```
 
 - すべて再生順（繰り返し記号を展開した後の順）に並べる
-- 譜表が 1 段しか無い MusicXML は，すべて右手として扱う．3 段以上ある場合は，1 段目を右手，それ以外を左手として扱う（ピアノの 2 段譜を前提とするため，深追いしない）
+- 譜表が 1 段しか無い MusicXML は，すべて右手として扱う．パートの役割は次節のとおり
 - 弱起（最初の小節が短い曲）は，`MeasureInfo.duration` が拍子より短い小節として表す
+
+### パートの役割の決め方
+
+- 楽譜にパートが 2 つ以上あり，その中に譜表が 2 段のパートがあれば，最初のそのパートをピアノとし，上の段を右手，下の段を左手，それ以外のパートの譜表をすべてメロディ（`hand: 'melody'`）とする
+- それ以外（パートが 1 つ，または 2 段のパートが無い）は，楽譜全体の譜表を上から通しで数え，1 段目を右手，それ以外を左手とする（ピアノの 2 段譜を前提とするため，深追いしない．メロディは無い）
+- パートごとの譜表の数は，楽譜をたどる部分（`src/features/notation/score-walk.ts`）が OSMD の `MusicSheet.Instruments` の各 `Staves` の数から取り，`ScoreWalk.partStaffCounts` に入れる（合計が `MusicSheet.Staves` の数と合わないときは入れない）．譜表ごとの受け持ちを決める計算は `src/domain/playback-score-builder.ts` の `handsOfStaves`（`partStaffCounts` が無いときは `handOfStaff` で譜表の番号だけから決める）
+- 装飾音の手も，書かれた譜表で同じように決める．トレモロの手の間の交互は同じ位置に右手と左手の両方のトレモロがあるときに行い，そのときメロディのトレモロの音は右手と同じ組として扱う（メロディのトレモロが同じ位置のピアノのトレモロとまとめて打たれるのは，深追いしない）
+- メロディの音の有無は `src/domain/melody.ts` の `hasMelody` で調べる．カーソルの止まる位置（`steps`）は，メロディの段の音符・休符の位置も含めて作る（メロディのオン・オフでは変えない）
 
 ### コード名の取り出し
 
@@ -178,6 +189,7 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 | テンポ変更 | Transport のテンポを「楽譜のテンポ × 倍率」にする（倍率 = 割合 × 基準テンポの上書きの比．計算は `src/domain/tempo.ts`）．予約済みの音は拍の位置で持たれているため，再生中でもすぐ反映される．Transport は先読みして予約を呼ぶため，倍率を変えた時点でまだ効いていないテンポの切り替えは，新しい倍率で入れ直す |
 | 途中のテンポ変化 | `tempos` に従って Transport のテンポを切り替える予約を入れる |
 | 片手再生 | 両手の音をすべて予約しておき，鳴らす直前に「この手は鳴らす設定か」を見て，鳴らさない側は飛ばす．再生中の切り替えがすぐ効く |
+| メロディ | メロディの音も両手の音と同じ Sampler で予約しておき，鳴らす直前にメロディがオンかを見る（手の切り替えとは別の値．`TonePlayer.setMelodyEnabled`）．再生中にオフにしたら鳴っているメロディの音をすぐ止め，オンにしたらその位置で鳴っているメロディの音（`src/domain/melody.ts` の `melodyNoteIndicesSoundingAt`）をその時刻から鳴らす．鳴り終わりはその音のもとの予約で止まる |
 | 区間ループ | ループ用の再生用データを予約し，Transport のループ機能に，その頭と終わりの位置を渡す．範囲の終わりで鳴り終わる音の予約は Transport が頭へ戻るときに呼ばれないため，頭へ戻る知らせ（`loop`）を受けた時刻に鳴っている音を止める（鳴っている音が次の周回に残らない） |
 | カーソル | `CursorStep` ごとに画面更新の予約を入れる（`Tone.Draw` を使い，音が実際に鳴る時刻に合わせて画面を動かす） |
 | メトロノーム | 小節と拍子から拍の位置を求め（`src/domain/metronome.ts`），短いクリック音を予約する．音は合成音（サンプル不要）．オフでも予約しておき，鳴らす直前にオンかを見る（再生中の切り替えがすぐ効く） |
@@ -196,7 +208,7 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 
 再生エンジンは React の外に置く 1 つのオブジェクトとし，画面からは次の形で使う．
 
-- 操作: 読み込み（`PlaybackScore` を渡す），再生，一時停止，停止，位置の移動，テンポ・手・ループ・メトロノーム・コードの設定
+- 操作: 読み込み（`PlaybackScore` を渡す），再生，一時停止，停止，位置の移動，テンポ・手・ループ・メトロノーム・コード・メロディの設定
 - 通知: 再生状態と現在の位置が変わったら，登録された関数を呼ぶ．画面はこれを受けて表示を更新する
 
 再生状態は次の 5 つ．
@@ -212,6 +224,13 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 ※ Tone.js の Transport は，止まっている時計をもう一度止めると前の停止を取り消すため，前の再生の位置で少しの間だけ予約が呼ばれることがある．音を鳴らす部分は，今の再生で Transport が動き始める時刻より前の呼び出しを捨てる．
 
 ※ ブラウザは，利用者が画面を操作するまで音を鳴らせない．音源の読み込みと音の開始は，最初に再生ボタンが押されたときに行う．
+
+### e2e のテストのための口（再生）
+
+- 開発時だけ `window.__scorePracticePlayback`（`src/features/playback/tone-player.ts` の `PlaybackDebugLog`）に，鳴らした音・カーソルの移動・クリック音・コード・ループで頭に戻った時刻を記録する．本番のビルドには含めない
+  - 鳴らした音（`notes`）の `hand` は受け持ち（`right`・`left`・`melody`）．メロディの音は `melody` で見分ける．再生中にメロディをオンにして途中から鳴らした音は，オンにした時刻（`audioTime`）で記録する
+- `practice-mode` の `data-melody`（メロディを鳴らす設定か），`data-has-melody`（楽譜にメロディの音があるか），`data-melody-note-count`（メロディの音の数．`data-note-count` はメロディを含めた全部の音の数）．後の 2 つは楽譜を読み込む前は出さない
+- 再生パネルの「メロディ」のボタンは `data-testid="melody-button"`（`aria-pressed`）
 
 ### ピアノ音源 (Piano Samples)
 
@@ -262,6 +281,7 @@ SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示�
 
 - 表示する並びは，ループなしなら読み込んだ再生用データ，ループ中は再生エンジンと同じループ用の再生用データ（`buildLoopPlayback`．範囲の頭 = 0 拍）とする（鳴る順のとおりに見せるため）．小節番号は楽譜上の小節の通し番号に，弱起があれば 0，無ければ 1 を足す
 - 帯の位置は拍数から求める: 位置 t（拍数）の音の帯の下端は，鍵盤の上端から (t − 再生位置) × 縮尺 だけ上
+- 鳴らす受け持ちは `audiblePartsOf`（`src/domain/practice-settings.ts`．手の切り替えで選んだ手と，メロディがオンなら `melody`）で渡す．`pianoRollFrameOf` は，`melody` を含まないときメロディの音の帯を出さず，鍵も光らせない．鍵盤の範囲（`keyboardRangeOf`）はメロディの音も含めた曲全体の音域から決める
 - 止まっている間（カウント中を含む）の再生位置は，再生エンジンの再生位置（steps の添字）を次に再生を始める位置に直したもの（ループ中に範囲の外なら範囲の頭）
 - 再生中は，`requestAnimationFrame` で 1 フレームごとに再生エンジンの `getPositionBeats()` を読んで描く（React の state は更新しない）．`getPositionBeats()` は，音を鳴らす部分（`tone-player.ts` の `currentBeat()`）が，再生の時計（Transport）の今耳に届いている時刻（AudioContext の `currentTime`）での位置を拍数で返したもの．予約した音と同じ時刻の物差しで読むため，帯が鍵盤に届く時刻と音が鳴る時刻がそろう．ループ中は範囲の終わりを越えた値を頭からの位置に直す
 - 端末の画素密度（`devicePixelRatio`）に合わせた画素数で描く．領域の大きさの変化（`ResizeObserver`）で描き直す
@@ -273,7 +293,8 @@ SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示�
 ### e2e のテストのための口
 
 - `practice-mode` の `data-view`（`score`・`roll`・`split`）
-- 落ちる音符の領域 `data-testid="piano-roll"`: `data-lowest-midi`・`data-highest-midi`（鍵盤の範囲），`data-position-beats`（今の再生位置．表示する並びの拍数．再生中は 0.1 秒に 1 回だけ書き換える），`data-active-midis`（今色を付けている鍵．カンマ区切り）．canvas は `data-testid="piano-roll-canvas"`
+- 落ちる音符の領域 `data-testid="piano-roll"`: `data-lowest-midi`・`data-highest-midi`（鍵盤の範囲），`data-position-beats`（今の再生位置．表示する並びの拍数．再生中は 0.1 秒に 1 回だけ書き換える），`data-active-midis`（今色を付けている鍵．カンマ区切り），`data-active-melody-midis`（そのうちメロディの色で光らせている鍵．カンマ区切り）．canvas は `data-testid="piano-roll-canvas"`
+- `snapshot()` の帯（`bars`）と鍵（`keys`）の `hand`・`activeHand` は，メロディの音なら `'melody'`
 - 開発時だけ `window.__scorePracticePianoRoll.snapshot()` が，最後に描いた内容（`PianoRollFrame`: 帯・鍵・小節線・拍の線・ループの線の位置と大きさ（canvas の左上からの CSS の px），再生位置，縮尺）を返す．本番のビルドには含めない
 - 設定画面の項目 `data-testid="practice-view-setting"`（`data-view`）．ボタンの名前は「表示 楽譜」「表示 落ちる音符」「表示 半々」（`aria-pressed`）
 
@@ -330,12 +351,14 @@ interface ScoreSettings {
   metronome: boolean
   /** コードを鳴らすか．省略ならオフ（後から足した項目のため，それより前に保存されたデータには無い） */
   chords?: boolean
+  /** メロディ（ピアノ以外のパートの音）を鳴らすか．省略ならオン（後から足した項目のため，それより前に保存されたデータには無い） */
+  melody?: boolean
   /** ループの範囲（楽譜上の小節の通し番号）．null ならループなし */
   loop: { start: number; end: number } | null
 }
 ```
 
-- 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`chords`・`loop`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
+- 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`chords`・`melody`・`loop`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
 - `files` の値は `{ scoreId, kind, name, type, blob }`（`name` は取り込んだときのファイル名，`type` は MIME タイプ）．読み出すときは `File` に戻して表示の部品に渡す
 - `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`）
 - 保存されていた値は形を確かめてから使う（`parseScoreRecord`・`normalizeScoreSettings`・`normalizeAppSettings`）．欠かせない項目の壊れた曲は一覧に出さず，設定の壊れた項目は既定値に直す

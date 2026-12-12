@@ -9,6 +9,7 @@ import { extractPlaybackScore } from './helpers/notation.ts'
 
 /** 音の高さ（MIDI ノート番号） */
 const MIDI = {
+  C2: 36,
   F2: 41,
   G2: 43,
   C3: 48,
@@ -25,6 +26,9 @@ const MIDI = {
   C5: 72,
   D5: 74,
   E5: 76,
+  F5: 77,
+  G5: 79,
+  A5: 81,
 } as const
 
 /** 比べるときに丸める桁（拍数の小数の誤差を無視する．toBeCloseTo の既定の桁より細かい） */
@@ -637,4 +641,92 @@ test.describe('長い楽譜（long-score.musicxml）', () => {
   test('音とカーソルの位置が再生順に並び，小節が隙間なく並ぶ', async ({ page }) => {
     expectConsistent(await load(page, 'long-score.musicxml'))
   })
+})
+
+// 歌（1 段）＋ピアノ（2 段）の楽譜（SPEC_02「パートの役割の決め方」）．歌のパートの音はメロディ，ピアノの上の段が右手，下の段が左手．
+// 1 小節目の 1・2 拍目（と 4 拍目の頭）はメロディだけ，2 小節目はピアノだけが鳴る
+for (const [fileName, order] of [
+  ['melody-and-piano.musicxml', '歌 → ピアノ'],
+  ['piano-and-melody.musicxml', 'ピアノ → 歌'],
+] as const) {
+  test.describe(`歌とピアノ（${fileName}．パートの並びは${order}）`, () => {
+    test('歌のパートの音がメロディとして，時刻・長さ・高さどおりに入る', async ({ page }) => {
+      const score = await load(page, fileName)
+      expect(notesOf(score, 'melody')).toEqual([
+        [0, 1, MIDI.C5],
+        [1, 1, MIDI.D5],
+        [2, 1, MIDI.E5],
+        [3, 1, MIDI.F5],
+        [8, 2, MIDI.G5],
+        [10, 2, MIDI.A5],
+        [12, 4, MIDI.C5],
+      ])
+    })
+
+    test('ピアノの上の段の音が右手として入る（歌の段の音は入らない）', async ({ page }) => {
+      const score = await load(page, fileName)
+      expect(notesOf(score, 'right')).toEqual([
+        [2, 2, MIDI.E4],
+        [4, 1, MIDI.G4],
+        [5, 1, MIDI.A4],
+        [6, 1, MIDI.B4],
+        [7, 1, MIDI.G4],
+        [8, 2, MIDI.E4],
+        [10, 2, MIDI.G4],
+        [12, 4, MIDI.C4],
+      ])
+    })
+
+    test('ピアノの下の段の音が左手として入る', async ({ page }) => {
+      const score = await load(page, fileName)
+      expect(notesOf(score, 'left')).toEqual([
+        [2, 2, MIDI.C3],
+        [4, 4, MIDI.G2],
+        [8, 4, MIDI.C3],
+        [12, 4, MIDI.C2],
+      ])
+    })
+
+    test('カーソルは，メロディだけに音がある位置（1・3 拍）にも止まる', async ({ page }) => {
+      const score = await load(page, fileName)
+      expect(stepsOf(score)).toEqual([
+        [0, 0],
+        [1, 0],
+        [2, 0],
+        [3, 0],
+        [4, 1],
+        [5, 1],
+        [6, 1],
+        [7, 1],
+        [8, 2],
+        [10, 2],
+        [12, 3],
+      ])
+    })
+
+    test('4/4 拍子の 4 小節が，楽譜の順に 4 拍ずつ並ぶ（パートが 2 つでも小節は重複しない）', async ({
+      page,
+    }) => {
+      const score = await load(page, fileName)
+      expect(measuresOf(score)).toEqual(fourFourMeasures([0, 1, 2, 3]))
+    })
+
+    test('音とカーソルの位置が再生順に並び，小節が隙間なく並ぶ', async ({ page }) => {
+      expectConsistent(await load(page, fileName))
+    })
+  })
+}
+
+test.describe('ピアノだけの楽譜のメロディ', () => {
+  for (const fileName of [
+    'basic-two-hands.musicxml',
+    'single-staff.musicxml',
+    'rests-and-chords.musicxml',
+    'grace-notes.musicxml',
+  ]) {
+    test(`${fileName} にはメロディの音が無い（今までどおり右手・左手だけ）`, async ({ page }) => {
+      const score = await load(page, fileName)
+      expect(score.notes.filter((n) => n.hand === 'melody')).toHaveLength(0)
+    })
+  }
 })

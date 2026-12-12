@@ -2,11 +2,15 @@ import { describe, expect, test } from 'vitest'
 import {
   DEFAULT_IS_CHORDS_ENABLED,
   DEFAULT_IS_COUNT_IN_ENABLED,
+  DEFAULT_IS_MELODY_ENABLED,
   DEFAULT_PRACTICE_SETTINGS,
   HAND_SELECTIONS,
   audibleHandsOf,
+  audiblePartsOf,
   isChordsEnabledIn,
+  isMelodyEnabledIn,
 } from './practice-settings.ts'
+import type { HandSelection } from './practice-settings.ts'
 import { practiceViewOf } from './practice-view.ts'
 
 // 練習モードの再生の設定（SPEC_01「再生パネル」の手の切り替え・テンポ，SPEC_02「保存」の ScoreSettings）を確かめる．
@@ -83,4 +87,58 @@ describe('コードのオン・オフ', () => {
   test('オフにした設定ではオフ', () => {
     expect(isChordsEnabledIn({ chords: false })).toBe(false)
   })
+})
+
+describe('メロディのオン・オフ', () => {
+  test('既定値はオン', () => {
+    expect(DEFAULT_IS_MELODY_ENABLED).toBe(true)
+  })
+
+  test('設定を変えていないとき（項目を省略）はオン', () => {
+    expect(isMelodyEnabledIn(DEFAULT_PRACTICE_SETTINGS)).toBe(true)
+  })
+
+  test('項目の無い設定（メロディを足す前に保存された設定）ではオン', () => {
+    expect(isMelodyEnabledIn({})).toBe(true)
+  })
+
+  test('オンにした設定ではオン', () => {
+    expect(isMelodyEnabledIn({ melody: true })).toBe(true)
+  })
+
+  test('オフにした設定ではオフ', () => {
+    expect(isMelodyEnabledIn({ melody: false })).toBe(false)
+  })
+})
+
+describe('audibleHandsOf: メロディ', () => {
+  test.each<HandSelection>(['both', 'right', 'left', 'none'])(
+    '手の切り替え（%s）で鳴らす手にはメロディを含まない',
+    (selection) => {
+      expect(audibleHandsOf(selection)).not.toContain('melody')
+    },
+  )
+})
+
+describe('audiblePartsOf', () => {
+  test.each<[HandSelection, string[]]>([
+    ['both', ['left', 'melody', 'right']],
+    ['right', ['melody', 'right']],
+    ['left', ['left', 'melody']],
+    ['none', ['melody']],
+  ])('メロディがオンのとき，%s を選ぶと %j を鳴らす', (selection, expected) => {
+    expect([...audiblePartsOf(selection, true)].sort()).toEqual(expected)
+  })
+
+  test.each<[HandSelection, string[]]>([
+    ['both', ['left', 'right']],
+    ['right', ['right']],
+    ['left', ['left']],
+    ['none', []],
+  ])(
+    'メロディがオフのとき，%s を選ぶと %j を鳴らす（メロディは鳴らさない）',
+    (selection, expected) => {
+      expect([...audiblePartsOf(selection, false)].sort()).toEqual(expected)
+    },
+  )
 })

@@ -780,3 +780,132 @@ describe('pianoRollFrameOf: ループ', () => {
     expect(frame.activeMidis).toEqual([60])
   })
 })
+
+describe('pianoRollFrameOf: メロディ', () => {
+  /** 右手（64）・左手（60）・メロディ（67）が拍 0 から 1 拍鳴る楽譜（鍵盤は C4〜C5） */
+  function threePartsScore(): PlaybackScore {
+    return fourMeasures([note(0, 1, 64, 'right'), note(0, 1, 60, 'left'), note(0, 1, 67, 'melody')])
+  }
+
+  /** 鍵の受け持ち（光らせる色） */
+  function activeHandOf(frame: PianoRollFrame, midi: number): Hand | null | undefined {
+    return frame.keys.find((key) => key.midi === midi)?.activeHand
+  }
+
+  test('メロディがオンのときは，メロディの帯を出す', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: ['right', 'left', 'melody'] })
+    expect(barOf(frame, 67).hand).toBe('melody')
+  })
+
+  test('メロディがオフのときは，メロディの帯を出さない', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: ['right', 'left'] })
+    expect(frame.bars.map((bar) => bar.hand).sort()).toEqual(['left', 'right'])
+  })
+
+  test('メロディがオンのときは，メロディの鍵をメロディの色で光らせる', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: ['right', 'left', 'melody'] })
+    expect(activeHandOf(frame, 67)).toBe('melody')
+  })
+
+  test('メロディがオンのときは，鳴っている音にメロディの音も入る', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: ['right', 'left', 'melody'] })
+    expect(frame.activeMidis).toEqual([60, 64, 67])
+  })
+
+  test('メロディがオフのときは，メロディの鍵を光らせない', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: ['right', 'left'] })
+    expect(activeHandOf(frame, 67)).toBeNull()
+  })
+
+  test('メロディがオフのときは，鳴っている音にメロディの音を入れない', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: ['right', 'left'] })
+    expect(frame.activeMidis).toEqual([60, 64])
+  })
+
+  test('「なし」＋メロディでは，メロディの帯だけが鳴らす側で，ピアノの帯は弾く側', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: ['melody'] })
+    expect(frame.bars.map((bar) => [bar.hand, bar.isAudible]).sort()).toEqual([
+      ['left', false],
+      ['melody', true],
+      ['right', false],
+    ])
+  })
+
+  test('「なし」＋メロディなしでは，ピアノの帯だけが弾く側として出る', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: [] })
+    expect(frame.bars.map((bar) => [bar.hand, bar.isAudible]).sort()).toEqual([
+      ['left', false],
+      ['right', false],
+    ])
+  })
+
+  test('メロディがオフでも，ピアノの手の鍵は光らせる（鳴らさない側の手も含む）', () => {
+    const frame = frameOf(threePartsScore(), { audibleHands: ['right'] })
+    expect([activeHandOf(frame, 64), activeHandOf(frame, 60)]).toEqual(['right', 'left'])
+  })
+
+  test('同じ鍵を右手とメロディが鳴らしていれば，右手の色にする', () => {
+    const frame = frameOf(fourMeasures([note(0, 1, 64, 'melody'), note(0, 1, 64, 'right')]), {
+      audibleHands: ['right', 'left', 'melody'],
+    })
+    expect(activeHandOf(frame, 64)).toBe('right')
+  })
+
+  test('同じ鍵を左手とメロディが鳴らしていれば，左手の色にする（メロディが先に並んでいても）', () => {
+    const frame = frameOf(fourMeasures([note(0, 1, 64, 'melody'), note(0, 1, 64, 'left')]), {
+      audibleHands: ['right', 'left', 'melody'],
+    })
+    expect(activeHandOf(frame, 64)).toBe('left')
+  })
+
+  test('同じ鍵を 3 つの受け持ちが鳴らしていれば，右手の色にする', () => {
+    const frame = frameOf(
+      fourMeasures([note(0, 1, 64, 'melody'), note(0, 1, 64, 'left'), note(0, 1, 64, 'right')]),
+      { audibleHands: ['right', 'left', 'melody'] },
+    )
+    expect(activeHandOf(frame, 64)).toBe('right')
+  })
+
+  test('同じ鍵をピアノとメロディが鳴らしていて，ピアノの手が鳴らさない側でも，ピアノの手の色にする', () => {
+    const frame = frameOf(fourMeasures([note(0, 1, 64, 'melody'), note(0, 1, 64, 'left')]), {
+      audibleHands: ['melody'],
+    })
+    expect(activeHandOf(frame, 64)).toBe('left')
+  })
+
+  test('メロディの音が鳴り終わった位置では，メロディの鍵を光らせない', () => {
+    const frame = frameOf(fourMeasures([note(0, 1, 67, 'melody')]), {
+      audibleHands: ['melody'],
+      positionBeats: 1,
+    })
+    expect(activeHandOf(frame, 67)).toBeNull()
+  })
+
+  test('鍵盤の範囲は，メロディのオン・オフで変わらない', () => {
+    const on = frameOf(threePartsScore(), { audibleHands: ['right', 'left', 'melody'] })
+    const off = frameOf(threePartsScore(), { audibleHands: ['right', 'left'] })
+    expect([off.lowestMidi, off.highestMidi, off.keys.length]).toEqual([
+      on.lowestMidi,
+      on.highestMidi,
+      on.keys.length,
+    ])
+  })
+
+  test('メロディがオフでも，ループの次の周回にメロディの帯を出さない', () => {
+    const score = fourMeasures([note(0, 1, 64, 'right'), note(4, 1, 67, 'melody')])
+    const frame = frameOf(score, {
+      audibleHands: ['right', 'left'],
+      loop: { start: 1, end: 1 },
+    })
+    expect(frame.bars.some((bar) => bar.hand === 'melody')).toBe(false)
+  })
+
+  test('メロディがオンなら，ループの中のメロディの帯を出す', () => {
+    const score = fourMeasures([note(0, 1, 64, 'right'), note(4, 1, 67, 'melody')])
+    const frame = frameOf(score, {
+      audibleHands: ['right', 'left', 'melody'],
+      loop: { start: 1, end: 1 },
+    })
+    expect(barOf(frame, 67).hand).toBe('melody')
+  })
+})

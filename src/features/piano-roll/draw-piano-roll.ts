@@ -5,7 +5,8 @@ import type { PianoRollFrame } from '../../domain/piano-roll.ts'
 import type { Hand } from '../../domain/playback-score.ts'
 
 /**
- * 手ごとの色．暗い背景の上で，右手は水色，左手は橙にして，色みと明るさの両方を変える（色覚に頼りすぎないため）．
+ * 受け持ちごとの色．暗い背景の上で，右手は水色，左手は橙，メロディは緑にして，色みと明るさの両方を変える
+ * （色覚に頼りすぎないため）．
  * fill は帯の色，bright は鳴っている帯と光っている鍵の色，light は弾く側の帯の薄い塗り
  */
 const HAND_COLORS: Readonly<
@@ -22,6 +23,13 @@ const HAND_COLORS: Readonly<
     bright: '#fed7aa',
     light: 'rgb(251 146 60 / 18%)',
     glow: 'rgb(251 146 60 / 90%)',
+  },
+  // メロディ（ピアノ以外のパートの音）は緑．オンのときだけ描き，常に鳴らす側の描き方になる
+  melody: {
+    fill: '#4ade80',
+    bright: '#bbf7d0',
+    light: 'rgb(74 222 128 / 16%)',
+    glow: 'rgb(74 222 128 / 90%)',
   },
 }
 

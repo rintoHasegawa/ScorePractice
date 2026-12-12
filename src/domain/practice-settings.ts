@@ -25,6 +25,11 @@ export interface PracticeSettings {
    * 後から足した項目のため，保存済みのデータと既定値では省略されている
    */
   chords?: boolean
+  /**
+   * メロディ（ピアノ以外のパートの音．歌の段等）を鳴らすか．省略ならオン（DEFAULT_IS_MELODY_ENABLED）．
+   * 後から足した項目のため，保存済みのデータと既定値では省略されている
+   */
+  melody?: boolean
   /** ループの範囲（楽譜上の小節の通し番号）．null ならループなし */
   loop: LoopRange | null
   /** 練習モードの表示（楽譜／落ちる音符／半々）．省略なら楽譜（practice-view.ts の practiceViewOf で読む） */
@@ -48,10 +53,18 @@ export function isChordsEnabledIn(settings: Pick<PracticeSettings, 'chords'>): b
   return settings.chords ?? DEFAULT_IS_CHORDS_ENABLED
 }
 
+/** メロディを鳴らすかの既定値（PracticeSettings.melody を省略したときの値．SPEC_01「メロディ」．楽譜に書かれた音を鳴らす） */
+export const DEFAULT_IS_MELODY_ENABLED = true
+
+/** メロディを鳴らすか（省略されていれば既定値） */
+export function isMelodyEnabledIn(settings: Pick<PracticeSettings, 'melody'>): boolean {
+  return settings.melody ?? DEFAULT_IS_MELODY_ENABLED
+}
+
 /** カウント（再生を始める前の 1 小節分のクリック音）を鳴らすかの初期値（アプリ全体の設定．SPEC_01「メトロノームとカウント」） */
 export const DEFAULT_IS_COUNT_IN_ENABLED = true
 
-/** 手の切り替えで鳴らす手の一覧 */
+/** 手の切り替えで鳴らす手の一覧（ピアノの右手・左手だけ．メロディは含まない） */
 export function audibleHandsOf(selection: HandSelection): Hand[] {
   switch (selection) {
     case 'both':
@@ -63,4 +76,13 @@ export function audibleHandsOf(selection: HandSelection): Hand[] {
     case 'none':
       return []
   }
+}
+
+/**
+ * 再生で鳴らす受け持ちの一覧（手の切り替えで選んだ手と，メロディがオンならメロディ）．
+ * 手の切り替えはピアノの音（右手・左手）だけに効き，メロディには効かない（SPEC_01「メロディ」）
+ */
+export function audiblePartsOf(selection: HandSelection, isMelodyEnabled: boolean): Hand[] {
+  const hands = audibleHandsOf(selection)
+  return isMelodyEnabled ? [...hands, 'melody'] : hands
 }

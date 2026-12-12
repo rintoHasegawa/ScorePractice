@@ -5,6 +5,7 @@ import {
   collectChords,
   collectTempoMarks,
   handOfStaff,
+  handsOfStaves,
   layOutMeasures,
   mergeTiedNotes,
 } from './playback-score-builder.ts'
@@ -1333,5 +1334,213 @@ describe('buildPlaybackScore: 装飾音', () => {
       ],
     })
     expect(graceNotes(score.notes)[0]?.time).toBeCloseTo(2 / 3 - GRACE_NOTE_BEATS)
+  })
+})
+
+describe('handsOfStaves', () => {
+  test('パートが 1 つで譜表が 1 段なら，右手になる', () => {
+    expect(handsOfStaves([1])).toEqual<Hand[]>(['right'])
+  })
+
+  test('パートが 1 つで譜表が 2 段（ピアノだけ）なら，上の段が右手，下の段が左手になる（メロディなし）', () => {
+    expect(handsOfStaves([2])).toEqual<Hand[]>(['right', 'left'])
+  })
+
+  test('パートが 1 つで譜表が 3 段なら，1 段目が右手，それ以外が左手になる', () => {
+    expect(handsOfStaves([3])).toEqual<Hand[]>(['right', 'left', 'left'])
+  })
+
+  test('2 段のパートが無い複数のパート（1 段 × 2）は，楽譜全体で 1 段目が右手，それ以外が左手になる', () => {
+    expect(handsOfStaves([1, 1])).toEqual<Hand[]>(['right', 'left'])
+  })
+
+  test('2 段のパートが無い複数のパート（1 段 × 3）でも，メロディは無い', () => {
+    expect(handsOfStaves([1, 1, 1])).toEqual<Hand[]>(['right', 'left', 'left'])
+  })
+
+  test('3 段のパートは 2 段のパート（ピアノ）とみなさない', () => {
+    expect(handsOfStaves([1, 3])).toEqual<Hand[]>(['right', 'left', 'left', 'left'])
+  })
+
+  test('歌（1 段）＋ピアノ（2 段）では，歌がメロディ，ピアノの上の段が右手，下の段が左手になる', () => {
+    expect(handsOfStaves([1, 2])).toEqual<Hand[]>(['melody', 'right', 'left'])
+  })
+
+  test('ピアノ（2 段）＋歌（1 段）では，ピアノの上の段が右手，下の段が左手，歌がメロディになる', () => {
+    expect(handsOfStaves([2, 1])).toEqual<Hand[]>(['right', 'left', 'melody'])
+  })
+
+  test('歌が 2 つ（1 段 × 2）とピアノでは，歌の段がどちらもメロディになる', () => {
+    expect(handsOfStaves([1, 1, 2])).toEqual<Hand[]>(['melody', 'melody', 'right', 'left'])
+  })
+
+  test('2 段のパートが 2 つあれば，上にある方をピアノとし，もう一方の 2 段はどちらもメロディになる', () => {
+    expect(handsOfStaves([2, 2])).toEqual<Hand[]>(['right', 'left', 'melody', 'melody'])
+  })
+
+  test('歌の後に 2 段のパートが 2 つあれば，最初の 2 段のパートをピアノとする', () => {
+    expect(handsOfStaves([1, 2, 2])).toEqual<Hand[]>([
+      'melody',
+      'right',
+      'left',
+      'melody',
+      'melody',
+    ])
+  })
+
+  test('3 段のパートと 2 段のパートでは，2 段のパートをピアノとし，3 段のパートはメロディになる', () => {
+    expect(handsOfStaves([3, 2])).toEqual<Hand[]>(['melody', 'melody', 'melody', 'right', 'left'])
+  })
+
+  test('パートが無ければ，空', () => {
+    expect(handsOfStaves([])).toEqual([])
+  })
+
+  test('譜表の数が負のパートがあれば，エラーになる', () => {
+    expect(() => handsOfStaves([1, -1])).toThrow(Error)
+  })
+
+  test('譜表の数が整数でないパートがあれば，エラーになる', () => {
+    expect(() => handsOfStaves([1.5, 2])).toThrow(Error)
+  })
+
+  test('譜表の数が NaN のパートがあれば，エラーになる', () => {
+    expect(() => handsOfStaves([Number.NaN])).toThrow(Error)
+  })
+})
+
+describe('buildPlaybackScore: パートの役割（メロディ）', () => {
+  /** 譜表 0〜2 に 1 つずつ，全音符の音を置いた 1 小節（歌＋ピアノ・ピアノ＋歌の確かめに使う） */
+  function threeStaffMeasure(): WalkedMeasure {
+    return measure(0, [
+      position(0, [
+        walkedNote(72, 1, { staffIndex: 0 }),
+        walkedNote(64, 1, { staffIndex: 1 }),
+        walkedNote(48, 1, { staffIndex: 2 }),
+      ]),
+    ])
+  }
+
+  /** 音を [高さ, 受け持ち] にして高さの順に並べる */
+  function handsByMidi(notes: readonly NoteEvent[]): [number, Hand][] {
+    return notes.map((n): [number, Hand] => [n.midi, n.hand]).sort((a, b) => a[0] - b[0])
+  }
+
+  test('歌（1 段）＋ピアノ（2 段）を渡すと，歌の段の音がメロディ，ピアノの上の段が右手，下の段が左手になる', () => {
+    const score = buildPlaybackScore({ measures: [threeStaffMeasure()], partStaffCounts: [1, 2] })
+    expect(handsByMidi(score.notes)).toEqual([
+      [48, 'left'],
+      [64, 'right'],
+      [72, 'melody'],
+    ])
+  })
+
+  test('ピアノ（2 段）＋歌（1 段）を渡すと，ピアノの上の段が右手，下の段が左手，歌の段の音がメロディになる', () => {
+    const score = buildPlaybackScore({ measures: [threeStaffMeasure()], partStaffCounts: [2, 1] })
+    expect(handsByMidi(score.notes)).toEqual([
+      [48, 'melody'],
+      [64, 'left'],
+      [72, 'right'],
+    ])
+  })
+
+  test('パートごとの譜表の数を渡さなければ，今までどおり 1 段目が右手，それ以外が左手になる', () => {
+    const score = buildPlaybackScore({ measures: [threeStaffMeasure()] })
+    expect(handsByMidi(score.notes)).toEqual([
+      [48, 'left'],
+      [64, 'left'],
+      [72, 'right'],
+    ])
+  })
+
+  test('ピアノだけ（2 段のパート 1 つ）を渡すと，メロディは無い', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(64, 1, { staffIndex: 0 }), walkedNote(48, 1, { staffIndex: 1 })]),
+        ]),
+      ],
+      partStaffCounts: [2],
+    })
+    expect(handsByMidi(score.notes)).toEqual([
+      [48, 'left'],
+      [64, 'right'],
+    ])
+  })
+
+  test('メロディの段に書かれた装飾音は，メロディの音になる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(72, 1 / 4, { staffIndex: 0 }),
+            walkedNote(48, 1, { staffIndex: 2 }),
+          ]),
+          position(1 / 4, [walkedNote(74, 3 / 4, { staffIndex: 0 })], {
+            graces: [{ staffIndex: 0, midis: [76] }],
+          }),
+        ]),
+      ],
+      partStaffCounts: [1, 2],
+    })
+    const graces = score.notes.filter((n) => n.velocity === GRACE_VELOCITY)
+    expect(graces.map((n) => [n.midi, n.hand])).toEqual([[76, 'melody']])
+  })
+
+  test('ピアノの段に書かれた装飾音は，書かれた段の手になる（メロディがあっても）', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(72, 1 / 4, { staffIndex: 0 }),
+            walkedNote(48, 1 / 4, { staffIndex: 2 }),
+          ]),
+          position(1 / 4, [walkedNote(50, 3 / 4, { staffIndex: 2 })], {
+            graces: [{ staffIndex: 2, midis: [52] }],
+          }),
+        ]),
+      ],
+      partStaffCounts: [1, 2],
+    })
+    const graces = score.notes.filter((n) => n.velocity === GRACE_VELOCITY)
+    expect(graces.map((n) => [n.midi, n.hand])).toEqual([[52, 'left']])
+  })
+
+  test('メロディの段の装飾音は，同じ位置の直前にあるピアノの音に縛られずに置く', () => {
+    // 右手は 0.75 拍に音があるが，メロディの装飾音は 1 拍目の直前に目安の長さで置ける（受け持ちごとに決める）
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(72, 1 / 4, { staffIndex: 0 })]),
+          position(3 / 16, [walkedNote(64, 1 / 16, { staffIndex: 1 })]),
+          position(1 / 4, [walkedNote(74, 3 / 4, { staffIndex: 0 })], {
+            graces: [{ staffIndex: 0, midis: [76] }],
+          }),
+        ]),
+      ],
+      partStaffCounts: [1, 2],
+    })
+    const graces = score.notes.filter((n) => n.velocity === GRACE_VELOCITY)
+    expect(graces.map((n) => n.time)).toEqual([expect.closeTo(1 - GRACE_NOTE_BEATS)])
+  })
+
+  test('メロディの段にだけ音がある位置にも，カーソルが止まる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(72, 1 / 4, { staffIndex: 0 }),
+            walkedNote(64, 1 / 2, { staffIndex: 1 }),
+          ]),
+          position(1 / 4, [walkedNote(74, 1 / 4, { staffIndex: 0 })]),
+          position(1 / 2, [
+            walkedNote(76, 1 / 2, { staffIndex: 0 }),
+            walkedNote(65, 1 / 2, { staffIndex: 1 }),
+          ]),
+        ]),
+      ],
+      partStaffCounts: [1, 2],
+    })
+    expect(score.steps.map((step) => step.time)).toEqual([0, 1, 2])
   })
 })

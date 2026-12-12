@@ -1,6 +1,6 @@
 // 変換した楽譜（.mxl／.musicxml）を，アプリと同じ読み込み（OSMD → 再生用データ）にかけて確かめる．
 // 読み込めること，小節の長さが拍子と合うこと，右手・左手の両方に音があることを確かめ，
-// 再生順・テンポ・コードの数を表示する（表示された再生順は，楽譜の繰り返しと見比べて人または Claude が確かめる）．
+// 再生順・テンポ・コードの数・メロディ（ピアノ以外のパート）の音の数を表示する（表示された再生順は，楽譜の繰り返しと見比べて人または Claude が確かめる）．
 // 実行: OMR_FILE=<パス> npx playwright test -c scripts/omr/playwright.config.ts
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -71,6 +71,7 @@ test('変換した楽譜がアプリで読み込めて，小節の長さと手�
     )
   const rightCount = score.notes.filter((note) => note.hand === 'right').length
   const leftCount = score.notes.filter((note) => note.hand === 'left').length
+  const melodyCount = score.notes.filter((note) => note.hand === 'melody').length
   const lastMeasure = score.measures.at(-1)
 
   console.log(
@@ -78,7 +79,7 @@ test('変換した楽譜がアプリで読み込めて，小節の長さと手�
       `小節（再生順）: ${score.measures.length}`,
       `再生順（楽譜の小節の通し番号．1 始まり）: ${compressRanges(score.measures.map((m) => m.sourceIndex))}`,
       `長さ: ${lastMeasure === undefined ? 0 : lastMeasure.startTime + lastMeasure.duration} 拍`,
-      `音の数: 右手 ${rightCount}，左手 ${leftCount}`,
+      `音の数: 右手 ${rightCount}，左手 ${leftCount}，メロディ ${melodyCount}`,
       `テンポ: ${score.tempos.map((tempo) => `♩=${tempo.bpm}@${tempo.time}拍`).join(', ')}`,
       `コード: ${score.chords?.length ?? 0}`,
       `拍子と長さが合わない小節: ${badMeasures.length === 0 ? 'なし' : badMeasures.join(' / ')}`,
