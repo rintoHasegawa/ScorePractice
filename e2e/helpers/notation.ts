@@ -36,7 +36,7 @@ async function importCountOf(page: Page): Promise<number> {
 
 /**
  * ホーム画面の「楽譜を追加」から，テスト用の楽譜（パス）か，その場で作るファイルを選んでライブラリに加え，
- * 一覧に出たその曲をタップして開く．同じ名前の曲が既にあり差し替えの確認が出たときは，差し替える
+ * 一覧に出たその曲をタップして開く．同じ名前の曲が既にあり，中身が違うため取り込みの確認の一覧が出たときは，差し替える
  */
 export async function chooseMusicXml(page: Page, file: string | InlineFile): Promise<void> {
   const home = page.getByTestId('home-screen')
@@ -56,9 +56,9 @@ export async function chooseMusicXml(page: Page, file: string | InlineFile): Pro
     })
   }
   await expect.poll(() => importCountOf(page)).toBeGreaterThan(countBefore)
-  const replaceDialog = page.getByTestId('replace-confirm-dialog')
-  if (await replaceDialog.isVisible()) {
-    await replaceDialog.getByRole('button', { name: '差し替える', exact: true }).click()
+  const reviewDialog = page.getByTestId('import-review-dialog')
+  if (await reviewDialog.isVisible()) {
+    await reviewDialog.getByTestId('import-review-confirm').click()
     await expect.poll(() => importCountOf(page)).toBeGreaterThan(countBefore + 1)
   }
   await page

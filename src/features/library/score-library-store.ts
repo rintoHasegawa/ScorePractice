@@ -5,10 +5,15 @@ import { openDB } from 'idb'
 import type { DBSchema, IDBPDatabase, IDBPTransaction, StoreNames } from 'idb'
 import { AppError } from '../../domain/app-error.ts'
 import type { ScoreFileKind } from '../../domain/score-file.ts'
+import { parseDriveSyncSettings } from '../../domain/drive-sync.ts'
+import type { DriveSyncSettings } from '../../domain/drive-sync.ts'
+import { compareFileFingerprints } from '../../domain/score-import.ts'
+import type { FileFingerprint } from '../../domain/score-import.ts'
 import { newScoreRecord, parseScoreRecord, withScoreFile } from '../../domain/score-library.ts'
 import type { ScoreRecord } from '../../domain/score-library.ts'
 import { normalizeAppSettings } from '../../domain/score-settings.ts'
 import type { AppSettings, ScoreSettings } from '../../domain/score-settings.ts'
+import { sha256Of } from './file-hash.ts'
 
 /** データベースの名前 */
 const DB_NAME = 'score-practice'
@@ -28,6 +33,16 @@ interface StoredFile {
   /** ファイルの MIME タイプ（分からなければ空文字） */
   type: string
   blob: Blob
+  /**
+   * 中身の大きさ（バイト）．保存するときに記録する（後から足した項目のため，それより前に保存されたファイルには無い．
+   * 無ければ blob.size を使う）
+   */
+  sizeBytes?: number
+  /**
+   * 中身の SHA-256（16 進の小文字）．保存するときに記録する（後から足した項目のため，それより前に保存されたファイルには無い．
+   * 無ければ，比べるときに中身から計算して書き足す）
+   */
+  sha256?: string
 }
 
 /** データベースの構造．保存されていた値は形を確かめてから使うため，scores・appSettings の値は unknown で読む */
@@ -63,6 +78,9 @@ const APP_SETTING_KEYS: Readonly<Record<keyof AppSettings, string>> = {
   isCountInEnabled: 'countIn',
   notationSize: 'notationSize',
 }
+
+/** appSettings ストアの，Google ドライブとの同期の設定（DriveSyncSettings）のキー */
+const DRIVE_SYNC_SETTINGS_KEY = 'driveSync'
 
 /** 保存の失敗の理由ごとのメッセージ */
 const QUOTA_MESSAGE =
@@ -229,14 +247,16 @@ export interface ScoreFileInput {
   file: File
 }
 
-/** ファイルを保存する形にする */
-function storedFileOf(scoreId: string, input: ScoreFileInput): StoredFile {
+/** ファイルを保存する形にする（大きさと SHA-256 を添える．中身を読めなければ AppError） */
+async function storedFileOf(scoreId: string, input: ScoreFileInput): Promise<StoredFile> {
   return {
     scoreId,
     kind: input.kind,
     name: input.file.name,
     type: input.file.type,
     blob: input.file,
+    sizeBytes: input.file.size,
+    sha256: await sha256Of(input.file, input.file.name),
   }
 }
 
@@ -256,10 +276,12 @@ export function createScore(
       files.map((file) => file.kind),
       nowMs,
     )
+    // ハッシュの計算を待つと IndexedDB の書き込みが自動で確定してしまうため，書き込みを始める前に済ませる
+    const storedFiles = await Promise.all(files.map((file) => storedFileOf(record.id, file)))
     const transaction = db.transaction(['scores', 'files'], 'readwrite')
     await Promise.all([
       transaction.objectStore('scores').put(record),
-      ...files.map((file) => transaction.objectStore('files').put(storedFileOf(record.id, file))),
+      ...storedFiles.map((file) => transaction.objectStore('files').put(file)),
       transaction.done,
     ])
     return record
@@ -309,14 +331,90 @@ async function updateRecord(
  * @returns 書き換えた後の曲の情報
  */
 export function saveScoreFile(scoreId: string, input: ScoreFileInput): Promise<ScoreRecord> {
-  return run(true, (db) =>
-    updateRecord(
-      db,
-      scoreId,
-      (record) => withScoreFile(record, input.kind),
-      storedFileOf(scoreId, input),
-    ),
-  )
+  return run(true, async (db) => {
+    // ハッシュの計算を待つと IndexedDB の書き込みが自動で確定してしまうため，書き込みを始める前に済ませる
+    const file = await storedFileOf(scoreId, input)
+    return updateRecord(db, scoreId, (record) => withScoreFile(record, input.kind), file)
+  })
+}
+
+/** 保存済みのファイルの SHA-256 を中身から計算し，記録に書き足す（記録の無い，前に保存されたファイル用） */
+async function backfillStoredHash(db: LibraryDatabase, stored: StoredFile): Promise<string> {
+  const sha256 = await sha256Of(stored.blob, stored.name)
+  try {
+    // 受け付け順に 1 つずつ行うため，読んでからここまでの間に同じファイルが書き換わることはない
+    await db.put('files', { ...stored, sizeBytes: stored.blob.size, sha256 })
+  } catch (error: unknown) {
+    // 書き足せなくても比べた結果は使える（次に比べるときに計算し直す）
+    console.error(error)
+  }
+  return sha256
+}
+
+/**
+ * 選んだファイルが，既にある曲の同じ種類の保存済みのファイルと同じかを比べる（大きさ → ハッシュの順．
+ * 大きさが違えばハッシュは計算しない）．保存済みのファイルにハッシュの記録が無ければ，中身から計算して書き足す．
+ * 保存済みのファイルが無ければ changed．中身を読めない・読み出せないときは AppError
+ */
+export function compareWithStoredFile(
+  scoreId: string,
+  kind: ScoreFileKind,
+  file: File,
+): Promise<'same' | 'changed'> {
+  return run(false, async (db) => {
+    const stored = await db.get('files', [scoreId, kind])
+    if (stored === undefined || !(stored.blob instanceof Blob)) return 'changed'
+    const storedSizeBytes =
+      typeof stored.sizeBytes === 'number' ? stored.sizeBytes : stored.blob.size
+    const storedHash = typeof stored.sha256 === 'string' ? stored.sha256 : null
+    const bySize = compareFileFingerprints(
+      { sizeBytes: file.size, sha256: null },
+      { sizeBytes: storedSizeBytes, sha256: storedHash },
+    )
+    if (bySize !== 'needs-hash') return bySize
+    const selectedHash = await sha256Of(file, file.name)
+    const storedHashToCompare = storedHash ?? (await backfillStoredHash(db, stored))
+    const byHash = compareFileFingerprints(
+      { sizeBytes: file.size, sha256: selectedHash },
+      { sizeBytes: storedSizeBytes, sha256: storedHashToCompare },
+    )
+    // 両方のハッシュを揃えたため needs-hash にはならない
+    return byHash === 'same' ? 'same' : 'changed'
+  })
+}
+
+/**
+ * 中身を手元に持たないファイル（Google ドライブの一覧で，大きさとハッシュだけが分かっているもの）が，
+ * 既にある曲の同じ種類の保存済みのファイルと同じかを比べる（大きさ → ハッシュの順）．
+ * 大きさが同じで，fingerprint にハッシュが無ければ needs-content（中身を取り出して compareWithStoredFile で比べる）．
+ * 保存済みのファイルにハッシュの記録が無ければ，中身から計算して書き足す．保存済みのファイルが無ければ changed．
+ * 読み出せないときは AppError
+ */
+export function compareFingerprintWithStoredFile(
+  scoreId: string,
+  kind: ScoreFileKind,
+  fingerprint: FileFingerprint,
+): Promise<'same' | 'changed' | 'needs-content'> {
+  return run(false, async (db) => {
+    const stored = await db.get('files', [scoreId, kind])
+    if (stored === undefined || !(stored.blob instanceof Blob)) return 'changed'
+    const storedSizeBytes =
+      typeof stored.sizeBytes === 'number' ? stored.sizeBytes : stored.blob.size
+    const storedHash = typeof stored.sha256 === 'string' ? stored.sha256 : null
+    const bySize = compareFileFingerprints(
+      { sizeBytes: fingerprint.sizeBytes, sha256: null },
+      { sizeBytes: storedSizeBytes, sha256: storedHash },
+    )
+    if (bySize !== 'needs-hash') return bySize
+    if (fingerprint.sha256 === null) return 'needs-content'
+    const storedHashToCompare = storedHash ?? (await backfillStoredHash(db, stored))
+    const byHash = compareFileFingerprints(fingerprint, {
+      sizeBytes: storedSizeBytes,
+      sha256: storedHashToCompare,
+    })
+    // 両方のハッシュを揃えたため needs-hash にはならない
+    return byHash === 'same' ? 'same' : 'changed'
+  })
 }
 
 /** 曲名を変える（title は checkScoreTitle で確かめたもの） */
@@ -456,5 +554,23 @@ export function saveAppSettings(settings: AppSettings): Promise<void> {
       ...putAppSettings(transaction, latestAppSettings ?? settings),
       transaction.done,
     ])
+  })
+}
+
+/** Google ドライブとの同期の設定を読み出す（まだ設定していない・形が違えば null） */
+export function loadDriveSyncSettings(): Promise<DriveSyncSettings | null> {
+  return run(false, async (db) =>
+    parseDriveSyncSettings(await db.get('appSettings', DRIVE_SYNC_SETTINGS_KEY)),
+  )
+}
+
+/** Google ドライブとの同期の設定を保存する */
+export function saveDriveSyncSettings(settings: DriveSyncSettings): Promise<void> {
+  return run(true, async (db) => {
+    await db.put(
+      'appSettings',
+      { clientId: settings.clientId, folderId: settings.folderId },
+      DRIVE_SYNC_SETTINGS_KEY,
+    )
   })
 }

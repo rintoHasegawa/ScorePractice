@@ -26,7 +26,8 @@ ScorePractice/
 │   │   ├── playback/       再生（Tone.js）
 │   │   ├── piano-roll/     落ちる音符の表示（canvas．外部ライブラリなし）
 │   │   ├── library/        楽譜と設定の保存（IndexedDB）
-│   │   └── wake-lock/      画面の自動消灯を止める（Screen Wake Lock API）
+│   │   ├── wake-lock/      画面の自動消灯を止める（Screen Wake Lock API）
+│   │   └── drive-sync/     Google ドライブとの同期（GIS でのログインと Drive API．外部との通信はここだけ）
 │   ├── domain/             型と純粋な関数
 │   └── test-fixtures/      テスト用のデータ（自作の MusicXML 等）
 ├── scripts/                開発用のスクリプト

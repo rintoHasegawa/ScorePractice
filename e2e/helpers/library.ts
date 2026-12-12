@@ -1,5 +1,5 @@
 // e2e でホーム画面のライブラリ（SPEC_01「ホーム画面 > ライブラリ」）を操作するための補助関数．
-// 楽譜の追加（「楽譜を追加」），一覧から開く，一覧の行・ダイアログの取り出しをまとめる．
+// 楽譜の追加（「楽譜を追加」と，取り込みの確認の一覧への答え），一覧から開く，一覧の行・ダイアログの取り出しをまとめる．
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect } from '@playwright/test'
@@ -87,7 +87,8 @@ async function chooseFiles(
 
 /**
  * 「楽譜を追加」でファイル（フルパスか，その場で作るファイル）を選び，処理が終わる
- * （data-import-count が増える）まで待つ．差し替えの確認が出たときは，答えずにそのまま返す
+ * （data-import-count が増える）まで待つ．既にある曲の同じ種類のファイルと中身が違うもの（変更あり）があり，
+ * 取り込みの確認の一覧が出たときは，答えずにそのまま返す
  */
 export async function addFiles(
   page: Page,
@@ -101,14 +102,15 @@ export async function addFiles(
   await waitUntilIdle(page)
 }
 
-/** 差し替えの確認に答え，処理が終わるまで待つ */
+/**
+ * 取り込みの確認の一覧（「変更あり」のファイルがあるときに出る）に答え，処理が終わるまで待つ．
+ * 差し替えるときは，上書きのチェックを付けたまま（最初は全部に付いている）「取り込む」を，差し替えないときは「キャンセル」を押す
+ */
 export async function answerReplace(page: Page, shouldReplace: boolean): Promise<void> {
-  const dialog = page.getByTestId('replace-confirm-dialog')
+  const dialog = page.getByTestId('import-review-dialog')
   await expect(dialog).toBeVisible()
   const countBefore = await importCountOf(page)
-  await dialog
-    .getByRole('button', { name: shouldReplace ? '差し替える' : '差し替えない', exact: true })
-    .click()
+  await dialog.getByTestId(shouldReplace ? 'import-review-confirm' : 'import-review-cancel').click()
   await expect(dialog).toBeHidden()
   await expect.poll(() => importCountOf(page)).toBeGreaterThan(countBefore)
   await waitUntilIdle(page)

@@ -151,6 +151,7 @@ pdftoppm -r 600 -png -f <ページ> -l <ページ> -x <左> -y <上> -W <幅> -H
 ### 装飾音・トレモロ・グリッサンド (Grace Notes, Tremolo, Glissando)
 
 - 装飾音: `<note><grace slash="yes"/>...`（`<duration>` を書かない）
+  - 小節の最後の音に付く装飾音は，`<type>` を `16th` にする．`eighth` で書くと，アプリ（OSMD）が小節を 0.25 拍長く読み，アプリでの読み込みの検査に落ちることがある（`check` では出ない．鳴り方は `<type>` で変わらない）
 - トレモロ: 音符の `<notations><ornaments><tremolo type="single">3</tremolo></ornaments></notations>`．**和音は，全部の音に付ける**（最初の音にだけ付けると，残りの音が打ち直されない）
 - グリッサンド: 始まりの音に `<glissando type="start" number="1" line-type="wavy"/>`，終わりの音に `<glissando type="stop" number="1"/>`
 - 宙で終わるグリッサンド（行き先の音符が無いもの）は，始まりの音に，行き先の高さを次の形で書く（このプロジェクトで決めた書き方．`number` は対応する `<glissando>` と同じにする）

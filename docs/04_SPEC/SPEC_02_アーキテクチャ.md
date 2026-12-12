@@ -38,6 +38,7 @@
 | 保存 | 楽譜ファイルと設定の読み書き | `src/features/library/` |
 | 落ちる音符の表示 | 鍵盤と，鍵盤に向かって落ちる音符の帯を canvas に描く．指のドラッグで再生位置を動かす（外部ライブラリは使わない） | `src/features/piano-roll/` |
 | 画面の点灯 | 楽譜画面を開いている間，画面の自動消灯を止める（Screen Wake Lock API） | `src/features/wake-lock/` |
+| ドライブとの同期 | Google へのログイン（Google Identity Services）と，Drive API での一覧の取得・ダウンロード（外部との通信はここだけ） | `src/features/drive-sync/` |
 | 計算 | 再生用データの型と，それを扱う純粋な関数 | `src/domain/` |
 
 - `src/domain/` は React にも外部ライブラリにも依存しない
@@ -359,8 +360,9 @@ interface ScoreSettings {
 ```
 
 - 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`chords`・`melody`・`loop`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
-- `files` の値は `{ scoreId, kind, name, type, blob }`（`name` は取り込んだときのファイル名，`type` は MIME タイプ）．読み出すときは `File` に戻して表示の部品に渡す
-- `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`）
+- `files` の値は `{ scoreId, kind, name, type, blob, sizeBytes?, sha256? }`（`name` は取り込んだときのファイル名，`type` は MIME タイプ，`sizeBytes` は大きさ（バイト），`sha256` は中身の SHA-256（16 進の小文字））．読み出すときは `File` に戻して表示の部品に渡す
+  - `sizeBytes`・`sha256` は，取り込み時に同じファイルかを比べるために，保存するとき（`createScore`・`saveScoreFile`）に記録する（`crypto.subtle.digest`．`src/features/library/file-hash.ts`）．後から足した項目のため，それより前に保存されたファイルには無い．無いときは `sizeBytes` は `blob.size` を使い，`sha256` は比べるとき（`compareWithStoredFile`）に保存してある中身から計算して書き足す（移行の処理は別に走らせない．構造の版は上げない）
+- `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`，`driveSync`: Google ドライブとの同期の設定 `{ clientId, folderId }`（`DriveSyncSettings`．`src/domain/drive-sync.ts`．読み出すときに `parseDriveSyncSettings` で形を確かめ，壊れていれば設定していないものとして扱う））
 - 保存されていた値は形を確かめてから使う（`parseScoreRecord`・`normalizeScoreSettings`・`normalizeAppSettings`）．欠かせない項目の壊れた曲は一覧に出さず，設定の壊れた項目は既定値に直す
 - 保存先の読み書きは `src/features/library/score-library-store.ts` だけが行い（`idb` を使ってよいのはここだけ），受け付けた順に 1 つずつ行う（楽譜画面を離れるときの設定の書き込みと，ホーム画面の一覧の読み出しが入れ替わらないように）
 - 曲ごとの設定は，変わるたびに `ScoreSettingsSaver`（`src/features/library/score-settings-saver.ts`）に渡す．少し（0.4 秒）待って最後の値だけを書き，楽譜画面を離れるとき・`pagehide`・画面が隠れたときは待たずに書く
@@ -369,6 +371,50 @@ interface ScoreSettings {
 - 初回の保存時に，ブラウザへデータの永続化を要求する（`navigator.storage.persist()`）．ブラウザの判断で消されにくくなる
 - データベースの構造を変えるときは，バージョン番号を上げて移行の処理を書く（`score-library-store.ts` の `DB_VERSION` と `MIGRATIONS`．版 n から n + 1 への処理を配列の n 番目に足す．今の版は 1）
 - MusicXML を差し替えたときは，小節の番号がずれうるため，その曲のループの範囲を消す
+
+### 取り込みの計画 (Import Planning)
+
+「楽譜を追加」「フォルダから追加」（SPEC_01「ホーム画面 > ライブラリ」）で，何を追加し，何を上書きし，何を飛ばすかの計画は，`src/domain/` の純粋な関数で作る．ハッシュの計算と IndexedDB は `src/features/library/` の中だけで行い，画面（`HomeScreen`）がつなぐ．
+
+1. フォルダからのときは `selectFolderScoreFiles`（`src/domain/score-import.ts`）で，各ファイルの相対パス（`File.webkitRelativePath`）から，目印のファイル（直下の `ScorePractice.txt`）の有無を確かめ，隠しファイル・楽譜以外を除き，同じ曲名・同じ種類が複数あるものを重複として外す
+2. `planScoreImport`（`src/domain/score-library.ts`）で，ファイルを曲にまとめ，ライブラリの今の状態と照らして，新しい曲・既にある曲に足すもの・既にある種類のもの（比べる対象）に分ける
+3. 既にある種類のものは `compareWithStoredFile`（`score-library-store.ts`）で保存済みのファイルと比べる．比べ方は `compareFileFingerprints`（大きさが違えば変更あり．同じならハッシュで決める）
+4. `reviewScoreImport` で確認の一覧（新しく追加・変更あり・同じ・重複）にまとめ，`importNextStepOf` で次に行うこと（確認を出す・そのまま取り込む・「すべて最新です」と知らせる・何もしない）を決める
+
+### Google ドライブとの同期 (Google Drive Sync)
+
+「ドライブと同期」（SPEC_01「ホーム画面 > ライブラリ」）は，サーバーを置かず，ブラウザから Google の API を直接呼ぶ．npm の依存パッケージは増やさない．
+
+| 部分 | 置き場所 | 内容 |
+| --- | --- | --- |
+| ログイン | `src/features/drive-sync/google-identity.ts` | Google Identity Services（GIS）のトークン方式．`https://accounts.google.com/gsi/client` を使う時点で script 要素で読み込み，`google.accounts.oauth2.initTokenClient`（スコープは `https://www.googleapis.com/auth/drive.readonly` だけ）→ `requestAccessToken({ prompt: '' })` でアクセストークンを取る．トークンはモジュールの変数（メモリ）にだけ持ち，期限の 5 分前を過ぎたら取り直す．GIS に触れるのはこのファイルだけ |
+| Drive API | `src/features/drive-sync/drive-api.ts` | Drive API v3 を `fetch` で呼ぶ（`Authorization: Bearer`）．`files.get`（`fields=id, name, mimeType`）で楽譜のフォルダがあり，フォルダであることを確かめ，`files.list`（`q='<ID>' in parents and trashed = false`，`fields=nextPageToken, files(id, name, mimeType, size, sha256Checksum, modifiedTime)`，`pageSize=1000`，`nextPageToken` でページ送り）でサブフォルダを全階層たどる．ダウンロードは `files.get?alt=media` |
+| 計算 | `src/domain/drive-sync.ts` | フォルダの URL から ID を取り出す（`parseDriveFolderId`），設定の検査，MIME タイプでの振り分け（フォルダ・ファイル・無視），`size`・`sha256Checksum` の検査，一覧から取り込みの計画を作る（`planDriveSync`．`selectFolderScoreFiles` → `planScoreImport`） |
+| 流れ | `src/screens/home/drive-sync-flow.ts` | 一覧（drive-sync）と保存済みのもの（library）をつなぐ．比べる対象は `compareFingerprintWithStoredFile`（`score-library-store.ts`．ドライブの大きさ・ハッシュと保存済みの記録を比べる．保存済み側にハッシュの記録が無ければ計算して書き足す）で比べ，ドライブがハッシュを返さないものだけダウンロードして `compareWithStoredFile` で比べる．確認の後，`importFileIndicesOf` で要るものだけダウンロードし，失敗したものを `excludeImportFiles` で除いて `importPlanned`（`src/screens/home/import-flow.ts`．「楽譜を追加」「フォルダから追加」と共通）で保存する |
+
+- `requestAccessToken` は，ポップアップがブロックされないよう，ボタンを押した操作の中で（保存等を待たずに）呼び始める．GIS の読み込みが初回の押下の中で済まず，ポップアップを開けなかったときは，もう一度押すよう知らせる
+- Drive API が 401 を返したら，トークンを取り直して 1 度だけやり直す（それでも 401 なら，もう一度押すよう知らせる）
+- 失敗は `AppError` の `drive-sign-in-failed`（ログイン）と `drive-request-failed`（フォルダが無い・権限が無い（404・403）・Drive API が有効でない（403 の `accessNotConfigured`）・混み合っている（429・5xx）・通信できない（`fetch` が投げる））に包み直す．ファイル 1 件のダウンロードの失敗はそのファイルだけを飛ばす（ログインの失敗だけは，同期をやめる）
+- フォルダ・ファイルの名前に含まれる「/」「\」は，相対パスの区切りと紛れないよう，全角の「／」「＼」に置き換える（`driveRelativePathOf`）．名前が `.` で始まるフォルダの中はたどらない
+- `sha256Checksum` は 16 進の小文字 64 文字に揃えて比べる．形が違えば，返らなかったものとして扱う（ダウンロードして比べる）
+- Service Worker（`vite-plugin-pwa` が生成）は，保存したアプリのファイルと同じオリジンの画面の移動しか扱わず，`runtimeCaching` も無いため，`accounts.google.com`・`www.googleapis.com` への通信には手を出さない（`vite.config.ts` に注記）
+- クライアント ID・フォルダ ID はソースコード・ドキュメントに書かない（公開リポジトリのため．利用者が設定のダイアログで入れる）
+
+### e2e のテストのための口（ドライブとの同期）
+
+- ボタンは `data-testid="drive-sync-button"`（「ドライブと同期」）と `data-testid="drive-settings-button"`（「ドライブの設定」）
+- 設定のダイアログは `data-testid="drive-settings-dialog"`．入力は `drive-settings-client-id`・`drive-settings-folder`，検査のメッセージは `drive-settings-client-id-error`・`drive-settings-folder-error`，ボタンは `drive-settings-save`（「保存して同期」または「保存」）・`drive-settings-cancel`
+- 進み具合は `data-testid="drive-sync-progress"`（`data-phase`: `signing-in`・`listing`・`comparing`・`downloading`）
+- 確認の一覧・結果のメッセージ・`data-import-count` は「フォルダから追加」と同じ（下の「e2e のテストのための口（ライブラリ）」）
+- Google への通信は Playwright の `page.route` で差し替える．`https://accounts.google.com/gsi/client` に，`window.google.accounts.oauth2`（`initTokenClient(config)` が `requestAccessToken()` を持つものを返し，`config.callback({ access_token, expires_in, scope })` か `config.error_callback({ type })` を呼ぶ．`hasGrantedAllScopes(response, scope)`）を置く JavaScript を返す．`https://www.googleapis.com/drive/v3/files**` に Drive API の応答（JSON・ファイルの中身）を返す
+
+### e2e のテストのための口（ライブラリ）
+
+- 「フォルダから追加」のボタンは `data-testid="add-folder-button"`，フォルダを選ぶ入力欄（隠れている `<input type="file" webkitdirectory>`）は `data-testid="add-folder-input"`（Playwright の `setInputFiles` にフォルダのパスを渡す）
+- 取り込みの確認の一覧は `data-testid="import-review-dialog"`．区分ごとに `data-testid="import-review-section-<区分>"` と件数 `data-testid="import-review-count-<区分>"`（`data-count`）を置く（区分は `new`・`changed`・`unchanged`・`duplicate`）
+- 一覧の各行は `data-testid="import-review-item"`（`data-status`: 区分，`data-title`: 曲名，`data-kind`: `pdf`／`musicxml`）．「変更あり」の上書きのチェックは `data-testid="import-review-overwrite"`（名前は「「曲名」の MusicXML を上書きする」）
+- ボタンは `data-testid="import-review-confirm"`（「取り込む」）と `data-testid="import-review-cancel"`（「キャンセル」）
+- 結果のメッセージは，これまでどおりホーム画面の `data-testid="home-error"`（失敗・重複・目印が無い）と `data-testid="home-notice"`（結果・「すべて最新です」）に出す．取り込みの処理を終えるたびに（確認を出したときと，それに答えたとき）`data-import-count` が増える
 
 ## エラーの扱い (Error Handling)
 
@@ -379,6 +425,7 @@ interface ScoreSettings {
 | ファイルが読み込めない（形式が違う・中身が空） | ファイル名と理由をホーム画面に表示し，ホーム画面にとどまる |
 | ファイルの中身が壊れている | 楽譜画面の，そのモードの場所にファイル名と理由を表示する |
 | 音源が読み込めない | 再生パネルにメッセージを出し，再生ボタンをもう一度押せば読み込み直す．楽譜の表示は続ける |
+| Google ドライブとの同期に失敗する（ログインできない・フォルダが無い・通信できない等） | 理由とどうすればよいかをホーム画面の一覧の上に出し，何も取り込まない（`drive-sign-in-failed`・`drive-request-failed`）．ファイル 1 件のダウンロードの失敗は，そのファイルだけを飛ばして最後にまとめて出す |
 | 保存に失敗する（容量不足等） | メッセージを出す（`AppError` の `storage-failed`．ホーム画面では一覧の上，楽譜画面では上部の下）．開いている楽譜はそのまま使える |
 | 想定していない例外 | 画面全体が白くならないよう，「問題が起きました．ホーム画面に戻る」の表示に切り替える |
 
@@ -398,4 +445,5 @@ interface ScoreSettings {
 | Audiveris の出力を OSMD が問題なく読めるか | 手持ちの 1 曲を変換して読み込む（ENV_01 のリスクと同じ検証で確かめる） |
 | 長い曲で OSMD の描画とカーソルの移動が重くないか | タブレット実機で，手持ちの最も長い曲を開く |
 | 音とカーソルのずれ，発音の遅れ | タブレット実機で再生する．Tone.js の先読み時間を調整する |
+| Android の Chrome でフォルダを選べるか（`webkitdirectory`），Google ドライブのフォルダを選べるか | タブレット実機で「フォルダから追加」を押し，目印のファイルを置いたフォルダを選ぶ |
 | 音源のサイズと音質の釣り合い | ファイル形式と音質を変えて，実機で聴き比べる |

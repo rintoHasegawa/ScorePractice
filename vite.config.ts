@@ -82,6 +82,9 @@ export default defineConfig({
         // ピアノ音源（public/audio/piano/*.mp3）も，オフラインで再生できるよう保存する．
         // PDF.js の Web Worker（pdf.worker.min-*.mjs）も保存しないと，オフラインで PDF を開けない．
         globPatterns: ['**/*.{js,mjs,css,html,bcmap,pfb,ttf,wasm,icc,mp3}'],
+        // Google ドライブとの同期（accounts.google.com の GIS・www.googleapis.com の Drive API）は，Service Worker を通さず
+        // そのまま通信させる．生成される Service Worker は，保存したアプリのファイルと同じオリジンの画面の移動しか扱わない
+        // （runtimeCaching を足さない）ため，別のオリジンへの通信には手を出さない（ログインの結果やファイルを保存しない）．
       },
       manifest: {
         name: 'ScorePractice',

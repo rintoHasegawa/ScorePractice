@@ -71,10 +71,18 @@ general-purpose のサブエージェントを 1 つ起動し，以下をブリ�
    python3 -I scripts/omr/musicxml-tool.py check "samples/work/<曲名>/fixed.musicxml"
    ```
 
-2. `.mxl` にまとめる
+2. 連桁を補ってから，`.mxl` にまとめる（書き直した小節には連桁の情報が無く，そのままだと 8 分・16 分音符が 1 つずつ旗で表示される．`beam` は連桁が 1 つも無い声部にだけ付け，音は変えない）
 
    ```bash
-   python3 -I scripts/omr/musicxml-tool.py pack "samples/work/<曲名>/fixed.musicxml" "samples/work/<曲名>/<曲名>.mxl"
+   python3 -I scripts/omr/musicxml-tool.py beam "samples/work/<曲名>/fixed.musicxml" "samples/work/<曲名>/beamed.musicxml"
+   python3 -I scripts/omr/musicxml-tool.py pack "samples/work/<曲名>/beamed.musicxml" "samples/work/<曲名>/<曲名>.mxl"
+   ```
+
+   その前に，休符の書き落としが無いかを見る．`gaps` が「空き」（譜表ごとに，音符も休符も書かれていない時間）を出したら，その場所をページ画像で見る．休符なら `rests` で埋めてから `beam` にかける（`rests` の出力を `beam` の入力にする）．音符の読み落としなら，サブエージェントに直させる．両手にまたがる音型（片方の譜表が空くのが正しい）なら，そのままでよい
+
+   ```bash
+   python3 -I scripts/omr/musicxml-tool.py gaps "samples/work/<曲名>/fixed.musicxml"
+   python3 -I scripts/omr/musicxml-tool.py rests "samples/work/<曲名>/fixed.musicxml" "samples/work/<曲名>/rested.musicxml"
    ```
 
 3. アプリと同じ読み込みにかける（読み込めること，小節の長さ，両手に音があることを確かめ，再生順・テンポ・コードの数を表示する）
@@ -82,6 +90,8 @@ general-purpose のサブエージェントを 1 つ起動し，以下をブリ�
    ```bash
    OMR_FILE="samples/work/<曲名>/<曲名>.mxl" npx playwright test -c scripts/omr/playwright.config.ts
    ```
+
+   `OMR_SHOT="samples/work/<曲名>/tmp/shot.png"` を足すと，アプリが描いた楽譜の画像が保存される．連桁や記号の見え方を確かめたいときに使う
 
 4. 表示された再生順を，サブエージェントが報告した「楽譜の構成」と突き合わせる．食い違えば，どちらが正しいかをページ画像で確かめる
 5. 抜き取りで，ページ画像と `fixed.musicxml` を自分で見比べる．最低でも，最初のページの数小節，サブエージェントが「自信が低い」とした箇所，8va・拍子の変わり目・繰り返しの境目を見る
@@ -121,9 +131,10 @@ general-purpose のサブエージェントを 1 つ起動し，以下をブリ�
 
 ステップ 3 の検査を通った曲だけを保存する（検査で問題が残った曲は，保存せずに報告する）．
 
-1. 保存先のフォルダの直下で，`<曲名>` という名前のフォルダを探す（`search_files` で `parentId = '<drive_folder_id>'`）．無ければ `create_file`（`contentMimeType` は `application/vnd.google-apps.folder`）で作る
-2. そのフォルダの中身を一覧し，これから置くものと同じ名前のファイルがあれば，新しいものを置いた後で古い方を `trash_file` でゴミ箱に移す（中身の差し替えはできないため）．この接続で作ったファイルでなければ移せないので，その場合は残して報告する
-3. 次の 3 つを `create_file` で置く（`base64Content` に `sha256:<ハッシュ>:<絶対パス>` の形のファイル参照を渡し，`disableConversionToGoogleType` を `true` にする）
+1. 保存先のフォルダの直下に，目印のファイル `ScorePractice.txt` が無ければ作る（`create_file` の `textContent`．中身は「ScorePractice の楽譜フォルダの目印です」の 1 行でよい）．アプリの「フォルダから追加」は，このファイルが直下にあるフォルダだけを取り込む
+2. 保存先のフォルダの直下で，`<曲名>` という名前のフォルダを探す（`search_files` で `parentId = '<drive_folder_id>'`）．無ければ `create_file`（`contentMimeType` は `application/vnd.google-apps.folder`）で作る
+3. そのフォルダの中身を一覧し，これから置くものと同じ名前のファイルがあれば，新しいものを置いた後で古い方を `trash_file` でゴミ箱に移す（中身の差し替えはできないため）．この接続で作ったファイルでなければ移せないので，その場合は残して報告する
+4. 次の 3 つを `create_file` で置く（`base64Content` に `sha256:<ハッシュ>:<絶対パス>` の形のファイル参照を渡し，`disableConversionToGoogleType` を `true` にする）
 
    | ファイル | `contentMimeType` |
    | --- | --- |
@@ -131,6 +142,7 @@ general-purpose のサブエージェントを 1 つ起動し，以下をブリ�
    | `samples/<曲名>.pdf` | `application/pdf` |
    | `samples/claude/<曲名> 修正の記録.txt` | `text/plain` |
 
-4. 応答の `fileSize` が手元のファイルの大きさと一致することを確かめる
-5. 共有の設定は変えない（`share_file` は使わない）．保存先のフォルダの外は，検索も変更もしない
+5. 応答の `fileSize` が手元のファイルの大きさと一致することを確かめる
+6. 元の PDF を保存先のフォルダの直下から取り込んだ場合（ステップ 1）は，曲のフォルダに置いた PDF の大きさが一致することを確かめた後で，直下の元の PDF を `trash_file` でゴミ箱に移す．先に `get_file_metadata` で `canTrash` を確かめ，`false` なら移さずに，ファイル名とリンクを添えて「ドライブで消してください」と報告する（ユーザーがドライブに直接置いたファイルは，この接続からは消せないことが多い．名前の変更・複製などで回避しない）
+7. 共有の設定は変えない（`share_file` は使わない）．保存先のフォルダの外は，検索も変更もしない
 

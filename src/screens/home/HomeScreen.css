@@ -33,8 +33,25 @@
   color: #ffffff;
 }
 
+/* 「楽譜を追加」と「フォルダから追加」を並べる */
+.home-screen__add-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 「フォルダから追加」（「楽譜を追加」より控えめに見せる） */
+.home-screen__add-button--secondary {
+  background: #ffffff;
+  color: #1f2937;
+}
+
 .home-screen__add-button:active {
   background: #374151;
+}
+
+.home-screen__add-button--secondary:active {
+  background: #e5e7eb;
 }
 
 .home-screen__add-button:disabled {
@@ -165,4 +182,14 @@
 
 .home-screen__menu-button:active {
   background: #f3f4f6;
+}
+
+/* ドライブとの同期の進み具合 */
+.home-screen__progress {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid #1d4ed8;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a8a;
 }
