@@ -155,29 +155,37 @@ def beam(source: Path, destination: Path) -> None:
             for voice, notes in voices.items():
                 if voice in has_beam:
                     continue
-                groups: list[list[tuple[ElementTree.Element, Fraction, int]]] = []
-                current: list[tuple[ElementTree.Element, Fraction, int]] = []
+                # 1) 拍ごとに，途切れずに続く短い音符をまとめる（1 つだけのものも，次の段階のために残す）
+                runs: list[list[tuple[ElementTree.Element, Fraction, Fraction, int]]] = []
                 expected: Fraction | None = None
                 for note, onset, duration, levels in notes:
-                    # 8 分音符だけの並びは，4/4 拍子では 2 拍ごと（小節の半分）にまとめる．16 分より短い音が入れば 1 拍ごと
-                    only_eighths = levels == 1 and all(item[2] == 1 for item in current)
-                    window = wide_length if only_eighths else group_length
-                    joins = (
-                        levels > 0
-                        and current
-                        and onset == expected
-                        and onset // window == current[0][1] // window
-                        and onset // group_length - current[-1][1] // group_length <= 1
-                    )
-                    if not joins:
-                        if len(current) >= 2:
-                            groups.append(current)
-                        current = []
                     if levels > 0:
-                        current.append((note, onset, levels))
-                    expected = onset + duration
-                if len(current) >= 2:
-                    groups.append(current)
+                        joins = (
+                            bool(runs)
+                            and onset == expected
+                            and onset // group_length == runs[-1][0][1] // group_length
+                        )
+                        if joins:
+                            runs[-1].append((note, onset, duration, levels))
+                        else:
+                            runs.append([(note, onset, duration, levels)])
+                    expected = onset + duration if levels > 0 else None
+                # 2) 付点の無い 8 分音符だけのまとまりが隣り合っていれば，4/4 拍子では 2 拍ごと（小節の半分）につなぐ
+                merged: list[list[tuple[ElementTree.Element, Fraction, Fraction, int]]] = []
+                for run in runs:
+                    previous = merged[-1] if merged else None
+                    plain = all(item[2] == Fraction(1, 2) and item[3] == 1 for item in run)
+                    if (
+                        previous is not None
+                        and plain
+                        and all(item[2] == Fraction(1, 2) and item[3] == 1 for item in previous)
+                        and previous[-1][1] + previous[-1][2] == run[0][1]
+                        and previous[0][1] // wide_length == run[0][1] // wide_length
+                    ):
+                        previous.extend(run)
+                    else:
+                        merged.append(list(run))
+                groups = [[(note, onset, levels) for note, onset, _, levels in run] for run in merged if len(run) >= 2]
                 for group in groups:
                     add_beams_to_group(group)
                 if groups:
