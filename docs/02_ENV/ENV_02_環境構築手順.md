@@ -142,3 +142,15 @@ Claude Code から Google ドライブのコネクタ（`/mcp` の「claude.ai G
 - 制限が効くのは，このリポジトリで動かす Claude Code だけである．コネクタ自体はドライブ全体を読めるので，claude.ai のチャットや他のリポジトリには効かない
 - フックのテスト: `python3 -B -m unittest discover -s .claude/hooks/tests`
 
+### 変換した楽譜の自動保存
+
+`/convert-score` は，設定がオンのとき，変換と検査が済んだ楽譜（`.mxl`・元の PDF・修正の記録）を，ドライブの曲ごとのフォルダに置く．設定ファイルは `.claude/convert-score.local.json`（git の対象外）．
+
+```json
+{ "drive_upload": true, "drive_folder_id": "<保存先のフォルダの ID>" }
+```
+
+- オフにするには，`drive_upload` を `false` にするか，ファイルを消す
+- `drive_folder_id` は，上のフォルダ制限の `allowed_folders` にも入れておく
+- コネクタが未認証のときは，保存だけを飛ばして変換は行う（`/mcp` で認証する）
+
