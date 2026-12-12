@@ -9,7 +9,7 @@ import {
   rollPositionOfStep,
   rollSeekTargetOf,
 } from '../../domain/piano-roll.ts'
-import { audibleHandsOf } from '../../domain/practice-settings.ts'
+import { audiblePartsOf } from '../../domain/practice-settings.ts'
 import type { HandSelection } from '../../domain/practice-settings.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
 import PianoRoll from '../../features/piano-roll/PianoRoll.tsx'
@@ -23,6 +23,8 @@ interface PracticeRollPaneProps {
   loop: LoopRange | null
   /** 手の切り替え（鳴らさない側の帯は，自分が弾く側として描く） */
   hands: HandSelection
+  /** メロディを鳴らす設定か（オフならメロディの帯を出さない） */
+  isMelodyEnabled: boolean
   /** この楽譜の再生の様子 */
   playback: PlaybackSnapshot
   /** ドラッグで再生位置を移したときに呼ばれる（半々の表示で，楽譜をカーソルの位置までスクロールするため） */
@@ -33,13 +35,20 @@ interface PracticeRollPaneProps {
 const LOADING_MESSAGE = '楽譜を読み込んでいます…'
 
 /** 落ちる音符の領域 */
-function PracticeRollPane({ playbackScore, loop, hands, playback, onSeek }: PracticeRollPaneProps) {
+function PracticeRollPane({
+  playbackScore,
+  loop,
+  hands,
+  isMelodyEnabled,
+  playback,
+  onSeek,
+}: PracticeRollPaneProps) {
   // 描くたびに作り直さないよう，元の値が変わったときだけ作る（再生中は 1 フレームごとに読むため）
   const timeline = useMemo(
     () => (playbackScore === null ? null : pianoRollTimelineOf(playbackScore, loop)),
     [playbackScore, loop],
   )
-  // 鍵盤の範囲は，ループの有無で変わらないよう曲全体の音域から決める
+  // 鍵盤の範囲は，ループの有無・メロディのオン・オフで変わらないよう曲全体の音域（メロディを含む）から決める
   const keyboardRange = useMemo(
     () => keyboardRangeOf(playbackScore?.notes.map((note) => note.midi) ?? []),
     [playbackScore],
@@ -67,7 +76,7 @@ function PracticeRollPane({ playbackScore, loop, hands, playback, onSeek }: Prac
         positionBeats={positionBeats}
         isPlaying={playback.state === 'playing'}
         getLivePositionBeats={playbackEngine.getPositionBeats}
-        audibleHands={audibleHandsOf(hands)}
+        audibleHands={audiblePartsOf(hands, isMelodyEnabled)}
         canDrag={isLoaded && isStopped}
         onSeekRequest={handleSeekRequest}
         message={playbackScore === null ? LOADING_MESSAGE : null}

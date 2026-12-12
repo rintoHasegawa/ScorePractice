@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { MeasureInfo, PlaybackScore } from './playback-score.ts'
+import { isMelodyEnabledIn } from './practice-settings.ts'
 import { practiceViewOf } from './practice-view.ts'
 import {
   DEFAULT_APP_SETTINGS,
@@ -217,6 +218,33 @@ describe('normalizeScoreSettings', () => {
 
     test('設定が保存されていないときは，項目を省略する（コードなし）', () => {
       expect('chords' in normalizeScoreSettings(undefined)).toBe(false)
+    })
+  })
+
+  describe('メロディのオン・オフ', () => {
+    test.each([true, false])('%s はそのまま使われる', (melody) => {
+      expect(normalizeScoreSettings({ melody }).melody).toBe(melody)
+    })
+
+    test('オフにした設定は，読み直してもオフ', () => {
+      expect(isMelodyEnabledIn(normalizeScoreSettings({ melody: false }))).toBe(false)
+    })
+
+    test('メロディのオン・オフを保存する前のデータ（項目が無い）は，メロディありになる', () => {
+      expect(isMelodyEnabledIn(normalizeScoreSettings({ hands: 'right', chords: true }))).toBe(true)
+    })
+
+    test.each(['false', 0, 1, null, {}])('形の違う値（%s）はメロディありになる', (value) => {
+      expect(isMelodyEnabledIn(normalizeScoreSettings({ melody: value }))).toBe(true)
+    })
+
+    test('設定が保存されていないときは，メロディありになる', () => {
+      expect(isMelodyEnabledIn(normalizeScoreSettings(undefined))).toBe(true)
+    })
+
+    test('メロディの値が壊れていても，ほかの項目はそのまま使われる', () => {
+      const settings = normalizeScoreSettings({ melody: 'off', hands: 'left', chords: true })
+      expect([settings.hands, settings.chords]).toEqual(['left', true])
     })
   })
 
@@ -457,5 +485,19 @@ describe('fitPdfPage', () => {
 
   test.each([0, -1, 1.5])('ページ数が 1 以上の整数でない（%s）ときは例外になる', (pageCount) => {
     expect(() => fitPdfPage(1, pageCount)).toThrow()
+  })
+})
+
+describe('practiceSettingsOf: メロディのオン・オフ', () => {
+  test('オフにした設定を引き継ぐ', () => {
+    expect(isMelodyEnabledIn(practiceSettingsOf(savedSettings({ melody: false })))).toBe(false)
+  })
+
+  test('オンにした設定を引き継ぐ', () => {
+    expect(isMelodyEnabledIn(practiceSettingsOf(savedSettings({ melody: true })))).toBe(true)
+  })
+
+  test('項目の無い設定では，メロディありになる', () => {
+    expect(isMelodyEnabledIn(practiceSettingsOf(savedSettings()))).toBe(true)
   })
 })

@@ -132,7 +132,11 @@ export function walkScore(
     isFirstPosition = false
     iterator.moveToNext()
   }
-  return { measures }
+  // パートごとの譜表の数（sheet.Staves はパートの順に各パートの譜表を並べたもの．staffIndex と同じ数え方）．
+  // 数が合わないとき（数え方の前提が崩れたとき）は渡さず，譜表の番号だけで手を決める
+  const partStaffCounts = sheet.Instruments.map((instrument) => instrument.Staves.length)
+  const isSameStaffCount = partStaffCounts.reduce((sum, count) => sum + count, 0) === staves.length
+  return isSameStaffCount ? { measures, partStaffCounts } : { measures }
 }
 
 /**

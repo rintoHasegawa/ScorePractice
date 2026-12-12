@@ -23,6 +23,9 @@
 - tremolo.musicxml: トレモロ（片手のオクターブ・片手の 3 音・両手・タイで続くもの・2 音の間のトレモロ）
 - glissando.musicxml: グリッサンド（終わりの音あり・宙で終わる下行・終わりと始まりを兼ねる音・組にならない start）
 - triplets.musicxml: 3 連符（8 分・4 分・16 分）を含む小節（再生順の小節が重複しないことの確認用）
+- melody-and-piano.musicxml: 歌（1 段）＋ピアノ（2 段）の 2 パート．メロディ（C5〜A5）・右手（C4〜B4）・左手（C3 以下）で
+  音の高さと数を分け，メロディだけが鳴る位置（1 小節目）とピアノだけが鳴る位置（2 小節目）を含む
+- piano-and-melody.musicxml: 上と同じ中身で，パートの並びをピアノ（2 段）→ 歌（1 段）にしたもの
 
 外部のライブラリを使わず，MusicXML の文字列を直接書き出す．
 実行: python3 scripts/generate-test-musicxml.py
@@ -666,6 +669,70 @@ def chords_no_chord_only() -> str:
     ])
 
 
+def multi_part_score_xml(title: str, parts: list[tuple[str, int, list[dict]]]) -> str:
+    """複数のパートの MusicXML．parts は (パート名, 譜表の数, 小節の並び) の並び（上のパートから）.
+
+    小節の書き方は measure_xml と同じ（1 段のパートは right だけ）．拍子は 4/4 で変えない.
+    """
+    measure_divisions = DIVISIONS * 4
+    part_list = []
+    part_bodies = []
+    for part_index, (name, staves, measures) in enumerate(parts):
+        part_id = f"P{part_index + 1}"
+        part_list.append(f'<score-part id="{part_id}"><part-name>{name}</part-name></score-part>')
+        body = [
+            measure_xml(measure, str(index + 1), staves, index == 0, measure_divisions)
+            for index, measure in enumerate(measures)
+        ]
+        part_bodies.append(f'<part id="{part_id}">\n' + "\n".join(body) + "\n</part>")
+    return pretty(
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
+        '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
+        '"http://www.musicxml.org/dtds/partwise.dtd">\n'
+        '<score-partwise version="4.0">\n'
+        f"<work><work-title>{title}</work-title></work>\n"
+        f"<part-list>{''.join(part_list)}</part-list>\n"
+        + "\n".join(part_bodies)
+        + "\n</score-partwise>\n"
+    )
+
+
+# 歌のパート（1 段）．1 小節目は 4 分音符 4 つ（ピアノは 1・2 拍目が休み），2 小節目は全休符（ピアノだけが鳴る）
+MELODY_VOICE_MEASURES = [
+    {"time": (4, 4), "before": [tempo_direction(100)], "right": ["C5/4", "D5/4", "E5/4", "F5/4"]},
+    {"right": ["R/16!"]},
+    {"right": ["G5/8", "A5/8"]},
+    {"right": ["C5/16"], "right_barline": FINAL_BARLINE},
+]
+
+# ピアノのパート（2 段）
+MELODY_PIANO_MEASURES = [
+    {"time": (4, 4), "right": ["R/8", "E4/8"], "left": ["R/8", "C3/8"]},
+    {"right": ["G4/4", "A4/4", "B4/4", "G4/4"], "left": ["G2/16"]},
+    {"right": ["E4/8", "G4/8"], "left": ["C3/16"]},
+    {"right": ["C4/16"], "left": ["C2/16"], "right_barline": FINAL_BARLINE},
+]
+
+
+def melody_and_piano() -> str:
+    return multi_part_score_xml("Melody And Piano", [
+        ("Voice", 1, MELODY_VOICE_MEASURES),
+        ("Piano", 2, MELODY_PIANO_MEASURES),
+    ])
+
+
+def piano_and_melody() -> str:
+    # テンポ記号は上のパートに置く
+    voice = [dict(m) for m in MELODY_VOICE_MEASURES]
+    piano = [dict(m) for m in MELODY_PIANO_MEASURES]
+    del voice[0]["before"]
+    piano[0]["before"] = [tempo_direction(100)]
+    return multi_part_score_xml("Piano And Melody", [
+        ("Piano", 2, piano),
+        ("Voice", 1, voice),
+    ])
+
+
 MXL_CONTAINER = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
     "<container><rootfiles>"
@@ -705,6 +772,8 @@ def main() -> None:
         "tremolo.musicxml": tremolo_score(),
         "glissando.musicxml": glissando_score(),
         "triplets.musicxml": triplets(),
+        "melody-and-piano.musicxml": melody_and_piano(),
+        "piano-and-melody.musicxml": piano_and_melody(),
     }
     for name, content in fixtures.items():
         (FIXTURE_DIR / name).write_text(content, encoding="utf-8")

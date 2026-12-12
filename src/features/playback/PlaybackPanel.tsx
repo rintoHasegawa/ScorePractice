@@ -1,5 +1,5 @@
 // 再生パネル（練習モードの画面の下に固定で置く）．再生／一時停止と停止，手の切り替え，テンポの変更，
-// ループ・メトロノーム・コード・その他の設定を開くボタンを並べ，音源の読み込みの失敗を表示する（並べ方は PlaybackPanel.css）．
+// ループ・メトロノーム・コード・メロディ・その他の設定を開くボタンを並べ，音源の読み込みの失敗を表示する（並べ方は PlaybackPanel.css）．
 import { HAND_SELECTIONS } from '../../domain/practice-settings.ts'
 import type { HandSelection } from '../../domain/practice-settings.ts'
 import type { TempoRateDirection } from '../../domain/tempo.ts'
@@ -57,6 +57,12 @@ interface PlaybackPanelProps {
   canUseChords: boolean
   /** コードのボタンが押されたときに呼ばれる */
   onChordsToggle: () => void
+  /** メロディ（ピアノ以外のパートの音）を鳴らしているか */
+  isMelodyEnabled: boolean
+  /** メロディのボタンを押せるか（楽譜にメロディの音が無ければ false） */
+  canUseMelody: boolean
+  /** メロディのボタンが押されたときに呼ばれる */
+  onMelodyToggle: () => void
   /** 「その他の設定」が押されたときに呼ばれる */
   onOpenSettings: () => void
 }
@@ -112,6 +118,9 @@ function PlaybackPanel({
   isChordsEnabled,
   canUseChords,
   onChordsToggle,
+  isMelodyEnabled,
+  canUseMelody,
+  onMelodyToggle,
   onOpenSettings,
 }: PlaybackPanelProps) {
   const playButton = playButtonLabelOf(playback.state)
@@ -237,6 +246,20 @@ function PlaybackPanel({
             ♬
           </span>
           <span className="playback-panel__label">コード</span>
+        </button>
+        <button
+          type="button"
+          className="playback-panel__button playback-panel__toggle"
+          aria-label="メロディ"
+          aria-pressed={isMelodyEnabled}
+          data-testid="melody-button"
+          disabled={!canUseMelody}
+          onClick={onMelodyToggle}
+        >
+          <span className="playback-panel__icon" aria-hidden="true">
+            ♪
+          </span>
+          <span className="playback-panel__label">メロディ</span>
         </button>
         <button
           type="button"

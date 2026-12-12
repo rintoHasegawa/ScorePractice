@@ -213,9 +213,15 @@ export interface NoteBar {
 
 /** 鍵 1 つの表示 */
 export interface PianoRollKey extends PianoKeyRect {
-  /** 今鳴っている音の手（光らせる色）．鳴っていなければ null．両手が同じ鍵を鳴らしていれば右手 */
+  /**
+   * 今鳴っている音の受け持ち（光らせる色）．鳴っていなければ null．
+   * 同じ鍵を 2 つ以上の受け持ちが鳴らしていれば，右手 → 左手 → メロディの順に先のもの
+   */
   activeHand: Hand | null
 }
+
+/** 同じ鍵を 2 つ以上の受け持ちが鳴らしているときに，鍵の色にする順（小さいほど先） */
+const ACTIVE_HAND_PRIORITY: Readonly<Record<Hand, number>> = { right: 0, left: 1, melody: 2 }
 
 /** 横線 1 本（小節線・拍の線・ループの範囲の頭と終わりの線） */
 export interface RollLine {
@@ -267,7 +273,10 @@ export interface PianoRollFrameInput {
   positionBeats: number
   widthPx: number
   heightPx: number
-  /** 再生で鳴らす手（ほかの手の帯は，自分が弾く側として表示する） */
+  /**
+   * 再生で鳴らす受け持ち（ほかの手の帯は，自分が弾く側として表示する）．
+   * melody を含まないときは，メロディの音の帯を出さず，鍵も光らせない（SPEC_01「落ちる音符の表示」）
+   */
   audibleHands: readonly Hand[]
 }
 
@@ -300,9 +309,14 @@ export function pianoRollFrameOf(input: PianoRollFrameInput): PianoRollFrame {
   const audible = new Set(input.audibleHands)
   const cycleCount = cycleCountOf(timeline, visibleUntil)
 
+  // メロディはオフなら表示しない（ピアノの手は，鳴らさない側も自分が弾く側として表示する）
+  const isShown = (hand: Hand) => hand !== 'melody' || audible.has('melody')
+
   const activeHands = new Map<number, Hand>()
   for (const note of timeline.score.notes) {
-    if (isNoteSoundingAt(note, positionBeats) && activeHands.get(note.midi) !== 'right') {
+    if (!isShown(note.hand) || !isNoteSoundingAt(note, positionBeats)) continue
+    const current = activeHands.get(note.midi)
+    if (current === undefined || ACTIVE_HAND_PRIORITY[note.hand] < ACTIVE_HAND_PRIORITY[current]) {
       activeHands.set(note.midi, note.hand)
     }
   }
@@ -315,6 +329,7 @@ export function pianoRollFrameOf(input: PianoRollFrameInput): PianoRollFrame {
   for (let cycle = 0; cycle < cycleCount; cycle += 1) {
     const offset = cycle * timeline.endBeats
     for (const [noteIndex, note] of timeline.score.notes.entries()) {
+      if (!isShown(note.hand)) continue
       const time = note.time + offset
       if (time + note.duration <= positionBeats + BEAT_EPSILON || time > visibleUntil) continue
       const span = noteSpanOf(keyRects, note.midi)

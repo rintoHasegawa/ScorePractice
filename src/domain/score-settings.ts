@@ -121,6 +121,11 @@ function normalizedChordsOf(value: unknown): Pick<PracticeSettings, 'chords'> {
   return typeof value === 'boolean' ? { chords: value } : {}
 }
 
+/** メロディを鳴らすか．真偽値でなければ省略する（省略はオン．後から足した項目のため，保存済みのデータには無いことがある） */
+function normalizedMelodyOf(value: unknown): Pick<PracticeSettings, 'melody'> {
+  return typeof value === 'boolean' ? { melody: value } : {}
+}
+
 /** ループの範囲．形が違う・開始が終了より後のものはループなし（null）にする */
 function normalizeLoop(value: unknown): LoopRange | null {
   if (!isObject(value)) return null
@@ -144,6 +149,7 @@ export function normalizeScoreSettings(value: unknown): ScoreSettings {
     hands: normalizeHands(source.hands),
     metronome: normalizeMetronome(source.metronome),
     ...normalizedChordsOf(source.chords),
+    ...normalizedMelodyOf(source.melody),
     loop: normalizeLoop(source.loop),
     // 表示は，保存されていない・知らない値なら省略する（省略 = 既定値の楽譜）
     ...viewEntryOf(source.view),
@@ -181,6 +187,7 @@ export function practiceSettingsOf(settings: ScoreSettings): PracticeSettings {
     baseBpmOverride: settings.baseBpmOverride,
     metronome: settings.metronome,
     ...(settings.chords === undefined ? {} : { chords: settings.chords }),
+    ...(settings.melody === undefined ? {} : { melody: settings.melody }),
     loop: settings.loop,
     ...(settings.view === undefined ? {} : { view: settings.view }),
   }

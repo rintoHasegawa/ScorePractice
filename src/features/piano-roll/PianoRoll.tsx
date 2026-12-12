@@ -20,7 +20,10 @@ interface PianoRollProps {
   isPlaying: boolean
   /** 再生中の今の位置（表示する並びの拍数．ループ中は範囲の終わりを越えることがある）．読めなければ null */
   getLivePositionBeats: () => number | null
-  /** 再生で鳴らす手（ほかの手の帯は，自分が弾く側として描く） */
+  /**
+   * 再生で鳴らす受け持ち（ほかの手の帯は，自分が弾く側として描く）．
+   * melody を含まなければメロディの帯は出さない（メロディは自分が弾く側ではないため）
+   */
   audibleHands: readonly Hand[]
   /** 指のドラッグで再生位置を動かせるか（止まっている間だけ true にする） */
   canDrag: boolean
@@ -154,6 +157,10 @@ function PianoRoll({
     // 再生中は頻繁に変わるため，React を通さずに直接書き換える
     container.dataset.positionBeats = frame.positionBeats.toFixed(POSITION_ATTRIBUTE_DIGITS)
     container.dataset.activeMidis = frame.activeMidis.join(',')
+    container.dataset.activeMelodyMidis = frame.keys
+      .filter((key) => key.activeHand === 'melody')
+      .map((key) => key.midi)
+      .join(',')
   })
 
   // 止まっている間は，描き直すたびに（位置・設定・大きさが変わったら）1 度だけ描く

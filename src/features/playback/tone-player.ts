@@ -19,6 +19,7 @@ import type { ToneAudioNode } from 'tone'
 import { AppError } from '../../domain/app-error.ts'
 import { chordStrikeIndexToResume, chordStrikes } from '../../domain/chords.ts'
 import type { ChordStrike } from '../../domain/chords.ts'
+import { melodyNoteIndicesSoundingAt } from '../../domain/melody.ts'
 import { metronomeClicks } from '../../domain/metronome.ts'
 import type { CountInPattern } from '../../domain/metronome.ts'
 import { pianoSamples } from '../../domain/piano-samples.ts'
@@ -112,7 +113,10 @@ export interface PlaybackDebugLog {
   score: PlaybackScore | null
   /** 再生を始めた記録．audioTime は始めた位置（startBeat）が鳴る AudioContext の時刻（秒） */
   starts: { audioTime: number; startBeat: number; stepIndex: number }[]
-  /** 鳴らした音．noteIndex は PlaybackScore.notes の添字，audioTime は鳴る AudioContext の時刻（秒） */
+  /**
+   * 鳴らした音．noteIndex は PlaybackScore.notes の添字，hand は受け持ち（right・left・melody．メロディの音は melody），
+   * audioTime は鳴る AudioContext の時刻（秒．再生中にメロディをオンにして途中から鳴らした音は，オンにした時刻）
+   */
   notes: { noteIndex: number; midi: number; hand: Hand; audioTime: number }[]
   /** カーソルを動かした記録．audioTime は予約した時刻，drawnAt は実際に動かしたときの AudioContext の時刻（秒） */
   steps: { stepIndex: number; audioTime: number; drawnAt: number }[]
@@ -302,8 +306,10 @@ export class TonePlayer {
   #soundingChord: { strikeIndex: number; midis: readonly number[]; time: number } | null = null
   /** 途中から始めたときに，始める位置でコードを鳴らす 1 回だけの予約（再生の時計の予約の ID）．無ければ null */
   #resumeChordEventId: number | null = null
-  /** 鳴らす手（鳴らす直前に見る．再生中の切り替えがすぐ効く） */
+  /** 鳴らす手（ピアノの右手・左手．鳴らす直前に見る．再生中の切り替えがすぐ効く） */
   #audibleHands: ReadonlySet<Hand> = new Set<Hand>(['right', 'left'])
+  /** メロディ（hand が melody の音）を鳴らすか（鳴らす直前に見る．手の切り替えとは別に効く） */
+  #isMelodyEnabled = true
   /** 楽譜に書かれたテンポに掛ける倍率（テンポの割合と基準テンポの上書きを合わせたもの．1 = 楽譜のとおり） */
   #tempoFactor = 1
   /**
@@ -501,17 +507,61 @@ export class TonePlayer {
   }
 
   /**
-   * 鳴らす手を変える．再生中なら，鳴らさなくなった手の鳴っている音をすぐ止める．
+   * 鳴らす手（ピアノの右手・左手）を変える．再生中なら，鳴らさなくなった手の鳴っている音をすぐ止める．
+   * メロディには効かない（メロディは setMelodyEnabled で切り替える．hands に melody を入れても無視する）．
    * ※ Sampler は同じ高さの音をまとめて止めるため，もう片方の手が同じ高さの音を鳴らしていれば，それも止まる
    */
   setAudibleHands(hands: readonly Hand[]): void {
-    this.#audibleHands = new Set(hands)
+    this.#audibleHands = new Set(hands.filter((hand) => hand !== 'melody'))
+    this.#releaseInaudibleNotes()
+  }
+
+  /**
+   * メロディを鳴らすかを変える．予約済みの音は鳴らす直前にこの値を見るため，再生中でもすぐ効く．
+   * 再生中にオフにしたら鳴っているメロディの音をすぐ止め，オンにしたらその位置で鳴っているメロディの音をすぐ鳴らす
+   * （コードの切り替えと同じ動き）
+   */
+  setMelodyEnabled(isEnabled: boolean): void {
+    if (this.#isMelodyEnabled === isEnabled) return
+    this.#isMelodyEnabled = isEnabled
+    if (!isEnabled) {
+      this.#releaseInaudibleNotes()
+      return
+    }
+    const score = this.#score
+    const transport = getTransport()
+    const changeTime = now()
+    if (score === null || transport.state !== 'started' || this.#isStale(changeTime)) return
+    const beat = ticksToBeats(transport.getTicksAtTime(changeTime))
+    for (const noteIndex of melodyNoteIndicesSoundingAt(score.notes, beat)) {
+      const note = score.notes[noteIndex]
+      // 予約から鳴らし始めた音は鳴らし直さない
+      if (note === undefined || this.#soundingNotes.has(noteIndex)) continue
+      // 鳴り終わりは，その音のもとの鳴り終わりの予約で止まる
+      this.#attackNote(
+        noteIndex,
+        note.midi,
+        note.hand,
+        note.velocity ?? 1,
+        note.isSoft === true,
+        changeTime,
+      )
+    }
+  }
+
+  /** その受け持ち（手・メロディ）の音を今鳴らす設定か */
+  #isAudible(hand: Hand): boolean {
+    return hand === 'melody' ? this.#isMelodyEnabled : this.#audibleHands.has(hand)
+  }
+
+  /** 鳴らさない設定になった受け持ちの，鳴っている音をすぐ止める */
+  #releaseInaudibleNotes(): void {
     const score = this.#score
     if (score === null) return
     const stopTime = now()
     for (const [noteIndex, sounding] of this.#soundingNotes) {
       const note = score.notes[noteIndex]
-      if (note === undefined || this.#audibleHands.has(note.hand)) continue
+      if (note === undefined || this.#isAudible(note.hand)) continue
       // 先読みで鳴り始めを予約済みの音は，鳴り始める時刻で止める（それより前に止めると止まらないため）
       sounding.sampler.triggerRelease(frequencyOf(note.midi), Math.max(stopTime, sounding.time))
       this.#soundingNotes.delete(noteIndex)
@@ -684,8 +734,8 @@ export class TonePlayer {
     isSoft: boolean,
     time: number,
   ): void {
-    // 片手再生のため，両手の音をすべて予約しておき，鳴らす直前に鳴らす手かを見る（SPEC_02「再生の仕組み」）
-    if (!this.#audibleHands.has(hand) || this.#isStale(time)) return
+    // 片手再生のため，両手（とメロディ）の音をすべて予約しておき，鳴らす直前に鳴らす設定かを見る（SPEC_02「再生の仕組み」）
+    if (!this.#isAudible(hand) || this.#isStale(time)) return
     const sampler = isSoft ? this.#nextSoftSampler(midi) : this.#sampler
     sampler.triggerAttack(frequencyOf(midi), time, NOTE_VELOCITY * velocity)
     this.#soundingNotes.set(noteIndex, { time, sampler })

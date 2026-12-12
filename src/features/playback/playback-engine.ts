@@ -6,7 +6,11 @@ import type { LoopPlayback } from '../../domain/loop-playback.ts'
 import { isSameLoopRange } from '../../domain/loop-range.ts'
 import type { LoopRange } from '../../domain/loop-range.ts'
 import { countInPattern } from '../../domain/metronome.ts'
-import { DEFAULT_IS_COUNT_IN_ENABLED, audibleHandsOf } from '../../domain/practice-settings.ts'
+import {
+  DEFAULT_IS_COUNT_IN_ENABLED,
+  DEFAULT_IS_MELODY_ENABLED,
+  audibleHandsOf,
+} from '../../domain/practice-settings.ts'
 import type { HandSelection } from '../../domain/practice-settings.ts'
 import { startTimeOfStep } from '../../domain/playback-timeline.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
@@ -66,6 +70,8 @@ class PlaybackEngine {
   #isMetronomeEnabled = false
   /** コード名のコードを鳴らすか */
   #isChordsEnabled = false
+  /** メロディ（ピアノ以外のパートの音）を鳴らすか */
+  #isMelodyEnabled = DEFAULT_IS_MELODY_ENABLED
   /** 再生を始める前にカウントを鳴らすか */
   #isCountInEnabled = DEFAULT_IS_COUNT_IN_ENABLED
 
@@ -189,6 +195,15 @@ class PlaybackEngine {
   setChordsEnabled(isEnabled: boolean): void {
     this.#isChordsEnabled = isEnabled
     this.#player?.setChordsEnabled(isEnabled)
+  }
+
+  /**
+   * メロディ（ピアノ以外のパートの音．歌の段等）を鳴らすかを変える（SPEC_01「メロディ」）．再生中でもすぐ効く．
+   * 鳴らす手の切り替えとは別に効く（「なし」とあわせればメロディだけを鳴らせる）
+   */
+  setMelodyEnabled(isEnabled: boolean): void {
+    this.#isMelodyEnabled = isEnabled
+    this.#player?.setMelodyEnabled(isEnabled)
   }
 
   /** 再生を始める前にカウントを鳴らすかを変える（次に再生を始めるときから効く） */
@@ -318,6 +333,7 @@ class PlaybackEngine {
       player.setAudibleHands(audibleHandsOf(this.#hands))
       player.setMetronomeEnabled(this.#isMetronomeEnabled)
       player.setChordsEnabled(this.#isChordsEnabled)
+      player.setMelodyEnabled(this.#isMelodyEnabled)
       this.#player = player
       this.#syncPlayerScore()
       this.#applyTempo()
