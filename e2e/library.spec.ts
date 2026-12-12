@@ -16,13 +16,21 @@ import {
   textFile,
   waitUntilIdle,
 } from './helpers/library.ts'
+import {
+  answerReview,
+  overwriteCheckbox,
+  reviewCounts,
+  reviewDialog,
+  reviewItems,
+} from './helpers/import.ts'
 import { fixturePath } from './helpers/notation.ts'
 import { outputLevelOf, practiceParts, readRecord } from './helpers/playback.ts'
 import { play, waitForStep } from './helpers/practice.ts'
 
 // ライブラリ（SPEC_01「画面の構成」「ホーム画面 > ライブラリ」「読み込めるファイル」，SPEC_02「保存」）を確かめる．
 // - 「楽譜を追加」で選んだファイルは端末（IndexedDB）に保存され，一覧に加わる（楽譜画面には移らない）
-// - 同じ名前の PDF と MusicXML は 1 曲にまとまる．同じ曲名の曲が既にあれば，その曲に入れる（同じ種類なら確認する）
+// - 同じ名前の PDF と MusicXML は 1 曲にまとまる．同じ曲名の曲が既にあれば，その曲に入れる
+//   （同じ種類は保存済みのものと比べ，中身が違えば取り込みの確認の一覧を出す．同じなら「すべて最新です」）
 // - 一覧は最後に開いた順．曲名の変更・ファイルの追加と差し替え・削除は行の右端のメニューから
 // 同じ名前の PDF と MusicXML の組は，src/test-fixtures/ のファイルの中身に別の名前を付けて作る．
 
@@ -229,22 +237,26 @@ test.describe('既にある曲と同じ曲名のファイルを追加する', ()
   }) => {
     await addFiles(page, [await fixtureAs(FOUR_PAGES_PDF, '月光.pdf')])
     await addFiles(page, [await fixtureAs(BASIC_XML, '月光.musicxml')])
-    await expect(page.getByTestId('replace-confirm-dialog')).toHaveCount(0)
+    await expect(reviewDialog(page)).toHaveCount(0)
     await expect(scoreItems(page)).toHaveCount(1)
     await expect(scoreItem(page, '月光')).toHaveAttribute('data-has-pdf', 'true')
     await expect(scoreItem(page, '月光')).toHaveAttribute('data-has-musicxml', 'true')
   })
 
-  test('その曲に既にある種類のファイルは，差し替えるかの確認が出る', async ({ page }) => {
+  test('その曲に既にある種類で中身が違うファイルは，取り込みの確認の一覧に「変更あり」として出る', async ({
+    page,
+  }) => {
     await addFiles(page, [await fixtureAs(BASIC_XML, '月光.musicxml')])
     await addFiles(page, [await fixtureAs(REPEAT_XML, '月光.musicxml')])
-    const dialog = page.getByTestId('replace-confirm-dialog')
+    const dialog = reviewDialog(page)
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByRole('button', { name: '差し替える', exact: true })).toBeVisible()
-    await expect(dialog.getByRole('button', { name: '差し替えない', exact: true })).toBeVisible()
+    expect(await reviewItems(page)).toEqual(['changed:月光:musicxml'])
+    await expect(overwriteCheckbox(page, '月光', 'musicxml')).toBeChecked()
+    await expect(dialog.getByTestId('import-review-confirm')).toHaveText('取り込む')
+    await expect(dialog.getByTestId('import-review-cancel')).toHaveText('キャンセル')
   })
 
-  test('「差し替えない」を選ぶと，曲は増えず，元のファイルのまま', async ({ page }) => {
+  test('確認の一覧で「キャンセル」を押すと，曲は増えず，元のファイルのまま', async ({ page }) => {
     await addFiles(page, [await fixtureAs(BASIC_XML, '月光.musicxml')])
     await openFromList(page, '月光')
     const before = await loadedMeasureOrder(page)
@@ -257,7 +269,9 @@ test.describe('既にある曲と同じ曲名のファイルを追加する', ()
     expect(await loadedMeasureOrder(page)).toBe(before)
   })
 
-  test('「差し替える」を選ぶと，曲は増えず，選んだファイルに入れ替わる', async ({ page }) => {
+  test('確認の一覧で「取り込む」を押すと，曲は増えず，選んだファイルに入れ替わる', async ({
+    page,
+  }) => {
     await addFiles(page, [await fixtureAs(BASIC_XML, '月光.musicxml')])
     await openFromList(page, '月光')
     const before = await loadedMeasureOrder(page)
@@ -270,7 +284,9 @@ test.describe('既にある曲と同じ曲名のファイルを追加する', ()
     expect(await loadedMeasureOrder(page)).not.toBe(before)
   })
 
-  test('PDF を「差し替える」と，見るだけモードで新しい PDF が表示される', async ({ page }) => {
+  test('PDF を確認の一覧から上書きすると，見るだけモードで新しい PDF が表示される', async ({
+    page,
+  }) => {
     await addFiles(page, [await fixtureAs(FOUR_PAGES_PDF, '月光.pdf')])
     await addFiles(page, [await fixtureAs('broken.pdf', '月光.pdf')])
     await answerReplace(page, true)
@@ -279,6 +295,62 @@ test.describe('既にある曲と同じ曲名のファイルを追加する', ()
     await expect(
       page.getByRole('region', { name: '見るだけモード' }).getByRole('alert'),
     ).toContainText('月光.pdf')
+  })
+
+  test('保存済みのものと同じファイルを選ぶと，確認は出ずに「すべて最新です」と知らされる', async ({
+    page,
+  }) => {
+    await addFiles(page, await pairOf('月光'))
+    await addFiles(page, await pairOf('月光'))
+    await expect(reviewDialog(page)).toHaveCount(0)
+    await expect(notice(page)).toContainText('すべて最新です')
+    await expect(scoreItems(page)).toHaveCount(1)
+  })
+
+  test('新しく追加するファイルだけなら，確認は出ずに追加される', async ({ page }) => {
+    await addFiles(page, [await fixtureAs(BASIC_XML, '月光.musicxml')])
+    await addFiles(page, [
+      await fixtureAs(FOUR_PAGES_PDF, '月光.pdf'),
+      await fixtureAs(FOUR_PAGES_PDF, '悲愴.pdf'),
+    ])
+    await expect(reviewDialog(page)).toHaveCount(0)
+    expect((await listedTitles(page)).sort()).toEqual(['悲愴', '月光'].sort())
+    await expect(scoreItem(page, '月光')).toHaveAttribute('data-has-pdf', 'true')
+  })
+
+  test('変更あり・同じ・新しいものを一緒に選ぶと，確認の一覧に区分ごとの件数が出る', async ({
+    page,
+  }) => {
+    await addFiles(page, [
+      await fixtureAs(BASIC_XML, '月光.musicxml'),
+      await fixtureAs(BASIC_XML, '悲愴.musicxml'),
+    ])
+    await addFiles(page, [
+      await fixtureAs(REPEAT_XML, '月光.musicxml'),
+      await fixtureAs(BASIC_XML, '悲愴.musicxml'),
+      await fixtureAs(FOUR_PAGES_PDF, '別れの曲.pdf'),
+    ])
+    expect(await reviewCounts(page)).toEqual({ new: 1, changed: 1, unchanged: 1, duplicate: 0 })
+    expect(await reviewItems(page)).toEqual(
+      ['changed:月光:musicxml', 'new:別れの曲:pdf', 'unchanged:悲愴:musicxml'].sort(),
+    )
+  })
+
+  test('確認の一覧でチェックを外したファイルは上書きされず，新しいものは追加される', async ({
+    page,
+  }) => {
+    await addFiles(page, [await fixtureAs(BASIC_XML, '月光.musicxml')])
+    await addFiles(page, [
+      await fixtureAs(REPEAT_XML, '月光.musicxml'),
+      await fixtureAs(FOUR_PAGES_PDF, '別れの曲.pdf'),
+    ])
+    await overwriteCheckbox(page, '月光', 'musicxml').uncheck()
+    await answerReview(page, 'confirm')
+    await expect(notice(page)).toHaveText('1 曲を追加しました．')
+    expect((await listedTitles(page)).sort()).toEqual(['別れの曲', '月光'].sort())
+    // 上書きしなかったため，同じファイルを選び直すと，また「変更あり」になる
+    await addFiles(page, [await fixtureAs(REPEAT_XML, '月光.musicxml')])
+    expect(await reviewItems(page)).toEqual(['changed:月光:musicxml'])
   })
 })
 
@@ -397,7 +469,7 @@ test.describe('メニューからのファイルの追加・差し替え', () =>
     await backToHome(page)
 
     await chooseScoreFile(page, '月光', 'musicxml', fixturePath(REPEAT_XML))
-    await expect(page.getByTestId('replace-confirm-dialog')).toHaveCount(0)
+    await expect(reviewDialog(page)).toHaveCount(0)
     await openFromList(page, '月光')
     expect(await loadedMeasureOrder(page)).not.toBe(before)
   })
@@ -455,7 +527,7 @@ test.describe('曲の削除', () => {
     await expect(page.getByTestId('library-empty')).toBeVisible()
   })
 
-  test('削除した曲と同じ名前のファイルを追加し直すと，差し替えの確認は出ず，新しい曲になる', async ({
+  test('削除した曲と同じ名前のファイルを追加し直すと，取り込みの確認は出ず，新しい曲になる', async ({
     page,
   }) => {
     await addFiles(page, [await fixtureAs(FOUR_PAGES_PDF, '月光.pdf')])
@@ -463,7 +535,7 @@ test.describe('曲の削除', () => {
     await dialog.getByRole('button', { name: '削除する', exact: true }).click()
     await waitUntilIdle(page)
     await addFiles(page, [await fixtureAs(FOUR_PAGES_PDF, '月光.pdf')])
-    await expect(page.getByTestId('replace-confirm-dialog')).toHaveCount(0)
+    await expect(reviewDialog(page)).toHaveCount(0)
     expect(await listedTitles(page)).toEqual(['月光'])
   })
 })

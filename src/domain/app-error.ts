@@ -11,6 +11,10 @@ export type AppErrorKind =
   | 'audio-load-failed'
   /** 楽譜・設定を端末に保存できない・保存したものを読み出せない（容量不足等） */
   | 'storage-failed'
+  /** Google へのログインができない（やめた・ポップアップが開けない・クライアント ID が正しくない等） */
+  | 'drive-sign-in-failed'
+  /** Google ドライブから一覧・ファイルを取り出せない（フォルダが無い・権限が無い・通信できない等） */
+  | 'drive-request-failed'
 
 /**
  * 利用者に伝える失敗．message は画面にそのまま出す日本語の文面

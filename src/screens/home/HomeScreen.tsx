@@ -1,22 +1,49 @@
 // ホーム画面（ライブラリ）．取り込んだ楽譜を最後に開いた順に一覧で表示し，タップで開く（SPEC_01「ホーム画面 > ライブラリ」）．
-// 「楽譜を追加」で PDF と MusicXML をまとめて選んで取り込む．曲ごとの操作（曲名の変更・ファイルの追加と差し替え・削除）は，
+// 「楽譜を追加」で PDF と MusicXML をまとめて選んで，「フォルダから追加」でフォルダの下の楽譜をまとめて取り込む
+// （保存済みのものと比べ，変更があれば確認の一覧を出す）．「ドライブと同期」で Google ドライブの楽譜のフォルダから同じように取り込む．
+// 曲ごとの操作（曲名の変更・ファイルの追加と差し替え・削除）は，
 // 各行の右端のメニューボタンから開く．
 import { useEffect, useState } from 'react'
 import { AppError } from '../../domain/app-error.ts'
+import type { DriveSyncSettings } from '../../domain/drive-sync.ts'
 import { SCORE_FILE_KIND_LABELS, scoreFileProblemOf } from '../../domain/score-file.ts'
 import type { ScoreFileKind } from '../../domain/score-file.ts'
-import { planScoreImport, sortScoresByLastOpened } from '../../domain/score-library.ts'
-import type { ImportFileRef, ScoreRecord } from '../../domain/score-library.ts'
 import {
-  createScore,
+  FOLDER_MARKER_FILE_NAME,
+  importNextStepOf,
+  reviewScoreImport,
+  selectFolderScoreFiles,
+} from '../../domain/score-import.ts'
+import type { ImportDuplicate, ImportSource, ScoreImportReview } from '../../domain/score-import.ts'
+import { planScoreImport, sortScoresByLastOpened } from '../../domain/score-library.ts'
+import type { ExistingScoreFilePlan, ScoreRecord } from '../../domain/score-library.ts'
+import {
+  driveAccessTokenSource,
+  forgetDriveAccessToken,
+} from '../../features/drive-sync/google-identity.ts'
+import {
+  compareWithStoredFile,
   deleteScore,
   listScores,
+  loadDriveSyncSettings,
   renameScore,
+  saveDriveSyncSettings,
   saveScoreFile,
 } from '../../features/library/score-library-store.ts'
 import ConfirmDialog from './ConfirmDialog.tsx'
+import DriveSettingsDialog from './DriveSettingsDialog.tsx'
+import { importDriveSync, prepareDriveSync } from './drive-sync-flow.ts'
+import type { DriveSyncProgress, DriveSyncSession } from './drive-sync-flow.ts'
 import { ACCEPT_ANY_SCORE_FILE } from './file-accept.ts'
 import FileInputButton from './FileInputButton.tsx'
+import {
+  duplicateMessageOf,
+  importPlanned,
+  importedNoticeOf,
+  storageFailureMessage,
+} from './import-flow.ts'
+import type { ImportFileSource, ImportSummary } from './import-flow.ts'
+import ImportReviewDialog from './ImportReviewDialog.tsx'
 import RenameDialog from './RenameDialog.tsx'
 import ScoreActionsDialog from './ScoreActionsDialog.tsx'
 import './HomeScreen.css'
@@ -27,20 +54,17 @@ type ListState =
   | { status: 'loaded'; records: ScoreRecord[] }
   | { status: 'failed'; message: string }
 
-/** 差し替えるかを確かめているファイル 1 つ */
-interface PendingReplacement {
-  scoreId: string
-  title: string
-  kind: ScoreFileKind
-  file: File
-}
-
 /** 開いているダイアログ */
 type DialogState =
   | { kind: 'actions'; record: ScoreRecord }
   | { kind: 'rename'; record: ScoreRecord }
   | { kind: 'delete'; record: ScoreRecord }
-  | { kind: 'replace'; items: PendingReplacement[] }
+  /** 取り込みの確認の一覧（files は計画の fileIndex が指すファイル） */
+  | { kind: 'import-review'; files: File[]; review: ScoreImportReview }
+  /** ドライブとの同期の設定（startsSync: 保存したら同期を始めるか．「ドライブと同期」から開いたとき） */
+  | { kind: 'drive-settings'; startsSync: boolean }
+  /** ドライブとの同期の確認の一覧 */
+  | { kind: 'drive-review'; session: DriveSyncSession; review: ScoreImportReview }
 
 interface HomeScreenProps {
   /**
@@ -50,20 +74,119 @@ interface HomeScreenProps {
   onOpenScore: (record: ScoreRecord) => Promise<void>
 }
 
+/** 選んだフォルダが楽譜のフォルダでない（直下に目印のファイルが無い）ときのメッセージ */
+const NOT_SCORE_FOLDER_MESSAGE =
+  `選んだフォルダは楽譜のフォルダではないため，何も取り込みませんでした．` +
+  `取り込みたいフォルダの直下に ${FOLDER_MARKER_FILE_NAME} という名前のファイル（中身は空でよい）を置いてから，選び直してください．`
+
+/** 追加も変更も無く，選んだファイルがすべて保存済みのものと同じだったときの知らせ */
+const UP_TO_DATE_NOTICE = 'すべて最新です（選んだ楽譜のファイルは，保存済みのものと同じでした）．'
+
+/** 楽譜のフォルダの中に，取り込める楽譜のファイルが無かったときの知らせ */
+const NO_SCORE_FILES_NOTICE = '選んだフォルダには，取り込める楽譜のファイルがありませんでした．'
+
+/** ドライブの楽譜のフォルダの直下に目印のファイルが無いときのメッセージ */
+const DRIVE_NOT_SCORE_FOLDER_MESSAGE =
+  `ドライブの楽譜のフォルダの直下に ${FOLDER_MARKER_FILE_NAME} が無いため，何も取り込みませんでした．` +
+  `「ドライブの設定」のフォルダが正しいかを確かめ，そのフォルダの直下に ${FOLDER_MARKER_FILE_NAME} という名前のファイル（中身は空でよい）を置いてから，やり直してください．`
+
+/** ドライブの楽譜がすべて保存済みのものと同じだったときの知らせ */
+const DRIVE_UP_TO_DATE_NOTICE =
+  'すべて最新です（ドライブの楽譜のファイルは，保存済みのものと同じでした）．'
+
+/** ドライブの楽譜のフォルダの中に，取り込める楽譜のファイルが無かったときの知らせ */
+const DRIVE_NO_SCORE_FILES_NOTICE =
+  'ドライブの楽譜のフォルダには，取り込める楽譜のファイルがありませんでした．'
+
+/** 選んだファイルの配列を，取り込みの流れ（importPlanned）に渡す形にする */
+function selectedFileSourceOf(files: readonly File[]): ImportFileSource {
+  return {
+    fileOf: (fileIndex) => fileAt(files, fileIndex),
+    nameOf: (fileIndex) => displayNameOf(fileAt(files, fileIndex)),
+  }
+}
+
+/** 同期の進み具合の表示 */
+function driveProgressTextOf(progress: DriveSyncProgress): string {
+  switch (progress.phase) {
+    case 'signing-in':
+      return 'Google にログインしています…'
+    case 'listing':
+      return `ドライブの一覧を取得しています…（フォルダ ${progress.folderCount} 個・ファイル ${progress.fileCount} 件）`
+    case 'comparing':
+      return '保存済みの楽譜と比べています…'
+    case 'downloading':
+      return `ドライブからダウンロードしています…（${progress.doneCount} / ${progress.totalCount} 件）`
+  }
+}
+
 /** 選んだファイルの配列から，取り込みの計画が指すファイルを取り出す */
-function fileAt(files: readonly File[], ref: ImportFileRef): File {
-  const file = files[ref.fileIndex]
-  if (file === undefined) throw new Error(`選んだファイルの添字が不正です: ${ref.fileIndex}`)
+function fileAt(files: readonly File[], fileIndex: number): File {
+  const file = files[fileIndex]
+  if (file === undefined) throw new Error(`選んだファイルの添字が不正です: ${fileIndex}`)
   return file
 }
 
-/** 保存の失敗を，対象のファイル名を添えたメッセージにする（AppError 以外は投げ直す） */
-function storageFailureMessage(fileNames: readonly string[], error: unknown): string {
-  if (!(error instanceof AppError)) throw error
-  console.error(error)
-  if (fileNames.length === 0) return error.message
-  const names = fileNames.map((name) => `「${name}」`).join('，')
-  return `${names}を保存できませんでした．${error.message}`
+/** 画面に出すファイルの名前（フォルダから選んだものは，選んだフォルダからの相対パス） */
+function displayNameOf(file: File): string {
+  return file.webkitRelativePath !== '' ? file.webkitRelativePath : file.name
+}
+
+/** 取り込みの計画を作った結果 */
+type PreparedImport =
+  | { kind: 'not-score-folder' }
+  | {
+      kind: 'planned'
+      /** 計画の fileIndex が指すファイル */
+      files: File[]
+      review: ScoreImportReview
+      /** 取り込まないファイル・比べられなかったファイルのメッセージ */
+      messages: string[]
+    }
+
+/**
+ * 選ばれたファイルから，取り込みの計画を作る（フォルダからは目印・隠しファイル・重複で絞り込む）．
+ * 既にある曲と同じ種類のファイルは，保存済みのものと比べる（1 件が比べられなくても，ほかは続ける）．
+ * 一覧を読み出せないときは AppError
+ */
+async function prepareImport(selected: File[], source: ImportSource): Promise<PreparedImport> {
+  let files = selected
+  let duplicates: ImportDuplicate[] = []
+  if (source === 'folder') {
+    const selection = selectFolderScoreFiles(
+      selected.map((file) => ({ relativePath: displayNameOf(file), sizeBytes: file.size })),
+    )
+    if (!selection.hasMarker) return { kind: 'not-score-folder' }
+    files = selection.fileIndices.map((index) => fileAt(selected, index))
+    duplicates = selection.duplicates
+  }
+  const plan = planScoreImport(
+    files.map((file) => ({ name: file.name, sizeBytes: file.size })),
+    await listScores(),
+  )
+  const messages = plan.rejections.map((rejection) => rejection.message)
+  const comparisons = new Map<number, 'same' | 'changed'>()
+  for (const replacement of plan.replacements) {
+    const file = fileAt(files, replacement.file.fileIndex)
+    try {
+      comparisons.set(
+        replacement.file.fileIndex,
+        await compareWithStoredFile(replacement.scoreId, replacement.file.kind, file),
+      )
+    } catch (error: unknown) {
+      if (!(error instanceof AppError)) throw error
+      console.error(error)
+      messages.push(
+        `「${displayNameOf(file)}」は，保存済みのものと比べられなかったため取り込みませんでした．${error.message}`,
+      )
+    }
+  }
+  return {
+    kind: 'planned',
+    files,
+    review: reviewScoreImport(plan, comparisons, duplicates),
+    messages,
+  }
 }
 
 /** ホーム画面 */
@@ -78,6 +201,12 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
   /** 「楽譜を追加」の処理を終えた回数（e2e のテストが取り込みの終わりを待つために出す） */
   const [importCount, setImportCount] = useState(0)
   const [dialog, setDialog] = useState<DialogState | null>(null)
+  /** ドライブとの同期の設定（undefined はまだ読み出していない．null は設定していない） */
+  const [driveSettings, setDriveSettings] = useState<DriveSyncSettings | null | undefined>(
+    undefined,
+  )
+  /** ドライブとの同期の進み具合（同期していなければ null） */
+  const [driveProgress, setDriveProgress] = useState<DriveSyncProgress | null>(null)
   // 想定していない例外（プログラムの誤り）は，描画中に投げ直して画面全体のエラー表示に回す
   const [unexpectedError, setUnexpectedError] = useState<unknown>(null)
   if (unexpectedError !== null) throw unexpectedError
@@ -117,6 +246,23 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
     }
   }, [])
 
+  useEffect(() => {
+    let isActive = true
+    loadDriveSyncSettings().then(
+      (settings) => {
+        if (isActive) setDriveSettings(settings)
+      },
+      (error: unknown) => {
+        // 読み出せなくても，設定し直せば同期は使える（設定していないものとして扱う）
+        console.error(error)
+        if (isActive) setDriveSettings(null)
+      },
+    )
+    return () => {
+      isActive = false
+    }
+  }, [])
+
   /** 保存・読み出しを伴う操作を行う（途中は操作を受け付けず，想定外の例外はそのまま投げる） */
   const runTask = (task: () => Promise<void>) => {
     setIsBusy(true)
@@ -130,91 +276,160 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
     setNotice(null)
   }
 
-  /** 「楽譜を追加」で選ばれたファイルを取り込む */
-  const handleAddFiles = (files: File[]) => {
+  /**
+   * 「楽譜を追加」「フォルダから追加」で選ばれたファイルの取り込みの計画を作り，確認の一覧を出すか，そのまま取り込む
+   * （SPEC_01「ホーム画面 > 取り込みの確認」）
+   */
+  const startImport = (selected: File[], source: ImportSource) => {
     startMessages()
     runTask(async () => {
       const messages: string[] = []
-      let createdCount = 0
-      let filledCount = 0
+      let summary: ImportSummary | null = null
       try {
-        const existing = await listScores()
-        const plan = planScoreImport(
-          files.map((file) => ({ name: file.name, sizeBytes: file.size })),
-          existing,
-        )
-        messages.push(...plan.rejections.map((rejection) => rejection.message))
-        for (const newScore of plan.newScores) {
-          const inputs = newScore.files.map((ref) => ({
-            kind: ref.kind,
-            file: fileAt(files, ref),
-          }))
-          try {
-            await createScore(newScore.title, inputs, Date.now())
-            createdCount += 1
-          } catch (error: unknown) {
-            messages.push(
-              storageFailureMessage(
-                inputs.map((input) => input.file.name),
-                error,
-              ),
-            )
+        const prepared = await prepareImport(selected, source)
+        if (prepared.kind === 'not-score-folder') {
+          messages.push(NOT_SCORE_FOLDER_MESSAGE)
+        } else {
+          const { files, review } = prepared
+          messages.push(...prepared.messages)
+          const step = importNextStepOf(review, source)
+          if (step === 'confirm') {
+            setDialog({ kind: 'import-review', files, review })
+          } else {
+            messages.push(...review.duplicates.map(duplicateMessageOf))
+            if (step === 'import') {
+              summary = await importPlanned(selectedFileSourceOf(files), review, [])
+              messages.push(...summary.messages)
+            } else if (step === 'up-to-date') {
+              setNotice(UP_TO_DATE_NOTICE)
+            } else if (source === 'folder' && review.duplicates.length === 0) {
+              setNotice(NO_SCORE_FILES_NOTICE)
+            }
           }
-        }
-        for (const addition of plan.additions) {
-          const file = fileAt(files, addition.file)
-          try {
-            await saveScoreFile(addition.scoreId, { kind: addition.file.kind, file })
-            filledCount += 1
-          } catch (error: unknown) {
-            messages.push(storageFailureMessage([file.name], error))
-          }
-        }
-        if (plan.replacements.length > 0) {
-          setDialog({
-            kind: 'replace',
-            items: plan.replacements.map((replacement) => ({
-              scoreId: replacement.scoreId,
-              title: replacement.title,
-              kind: replacement.file.kind,
-              file: fileAt(files, replacement.file),
-            })),
-          })
         }
       } catch (error: unknown) {
         messages.push(storageFailureMessage([], error))
       }
       await reload()
       setErrors(messages)
-      setNotice(addedNoticeOf(createdCount, filledCount))
+      if (summary !== null) setNotice(importedNoticeOf(summary))
       setImportCount((count) => count + 1)
     })
   }
 
-  /** 同じ名前の曲に既にある種類のファイルを，確かめた上で差し替える */
-  const handleReplaceConfirmed = (items: readonly PendingReplacement[]) => {
+  /** 確認の一覧で「取り込む」が押されたら，新しいものを追加し，チェックしたものを上書きする */
+  const handleImportConfirmed = (
+    files: readonly File[],
+    review: ScoreImportReview,
+    overwrites: readonly ExistingScoreFilePlan[],
+  ) => {
     setDialog(null)
     runTask(async () => {
-      const messages: string[] = []
-      const replacedTitles: string[] = []
-      for (const item of items) {
-        try {
-          await saveScoreFile(item.scoreId, { kind: item.kind, file: item.file })
-          replacedTitles.push(`「${item.title}」の ${SCORE_FILE_KIND_LABELS[item.kind]}`)
-        } catch (error: unknown) {
-          messages.push(storageFailureMessage([item.file.name], error))
-        }
-      }
+      const summary = await importPlanned(selectedFileSourceOf(files), review, overwrites)
       await reload()
-      setErrors((prev) => [...prev, ...messages])
-      if (replacedTitles.length > 0) setNotice(`${replacedTitles.join('，')}を差し替えました．`)
+      setErrors((prev) => [...prev, ...summary.messages])
+      setNotice(importedNoticeOf(summary))
       setImportCount((count) => count + 1)
     })
   }
 
-  const handleReplaceCancelled = () => {
+  const handleImportCancelled = () => {
     setDialog(null)
     setImportCount((count) => count + 1)
+  }
+
+  /**
+   * ドライブとの同期を始める（SPEC_01「ホーム画面 > ドライブと同期」）．ログインの画面（ポップアップ）がブロックされないよう，
+   * ボタンを押した操作の中で呼ぶ
+   */
+  const startDriveSync = (settings: DriveSyncSettings) => {
+    startMessages()
+    const tokens = driveAccessTokenSource(settings.clientId)
+    runTask(async () => {
+      const messages: string[] = []
+      try {
+        const prepared = await prepareDriveSync(settings, tokens, setDriveProgress)
+        if (prepared.kind === 'not-score-folder') {
+          messages.push(DRIVE_NOT_SCORE_FOLDER_MESSAGE)
+        } else {
+          const { session, review } = prepared
+          messages.push(...prepared.messages)
+          const step = importNextStepOf(review, 'folder')
+          if (step === 'confirm') {
+            setDialog({ kind: 'drive-review', session, review })
+          } else {
+            messages.push(...review.duplicates.map(duplicateMessageOf))
+            if (step === 'up-to-date') setNotice(DRIVE_UP_TO_DATE_NOTICE)
+            else if (review.duplicates.length === 0) setNotice(DRIVE_NO_SCORE_FILES_NOTICE)
+          }
+        }
+      } catch (error: unknown) {
+        messages.push(storageFailureMessage([], error))
+      }
+      setDriveProgress(null)
+      await reload()
+      setErrors(messages)
+      setImportCount((count) => count + 1)
+    })
+  }
+
+  /** 「ドライブと同期」が押されたら，設定が済んでいれば同期を始め，済んでいなければ設定のダイアログを出す */
+  const handleDriveSyncClick = () => {
+    if (driveSettings === undefined) return
+    if (driveSettings === null) {
+      setDialog({ kind: 'drive-settings', startsSync: true })
+      return
+    }
+    startDriveSync(driveSettings)
+  }
+
+  /** 設定のダイアログで保存が押されたら，保存し，「ドライブと同期」から開いたときは同期を始める */
+  const handleDriveSettingsSaved = (settings: DriveSyncSettings, startsSync: boolean) => {
+    setDialog(null)
+    if (settings.clientId !== driveSettings?.clientId) forgetDriveAccessToken()
+    setDriveSettings(settings)
+    if (!startsSync) startMessages()
+    // 保存を待たずに同期を始める（待つとボタンを押した操作から離れ，ログインの画面がブロックされうるため）．
+    // 「保存しました」の知らせは，書き込みが終わってから出す
+    saveDriveSyncSettings(settings)
+      .then(() => {
+        if (!startsSync) setNotice('ドライブの設定を保存しました．')
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof AppError)) {
+          setUnexpectedError(error)
+          return
+        }
+        console.error(error)
+        setErrors((prev) => [...prev, error.message])
+      })
+    if (startsSync) startDriveSync(settings)
+  }
+
+  /** ドライブとの同期の確認の一覧で「取り込む」が押されたら，要るものだけをダウンロードして取り込む */
+  const handleDriveReviewConfirmed = (
+    session: DriveSyncSession,
+    review: ScoreImportReview,
+    overwrites: readonly ExistingScoreFilePlan[],
+  ) => {
+    setDialog(null)
+    runTask(async () => {
+      let summary: ImportSummary | null = null
+      try {
+        summary = await importDriveSync(session, review, overwrites, setDriveProgress)
+      } catch (error: unknown) {
+        const message = storageFailureMessage([], error)
+        setErrors((prev) => [...prev, message])
+      }
+      setDriveProgress(null)
+      await reload()
+      if (summary !== null) {
+        const { messages } = summary
+        setErrors((prev) => [...prev, ...messages])
+        setNotice(importedNoticeOf(summary))
+      }
+      setImportCount((count) => count + 1)
+    })
   }
 
   /** 曲ごとの操作から，PDF または MusicXML を追加・差し替えする */
@@ -300,18 +515,61 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
     >
       <header className="home-screen__header">
         <h1 className="home-screen__title">ScorePractice</h1>
-        <FileInputButton
-          className="home-screen__add-button"
-          accept={ACCEPT_ANY_SCORE_FILE}
-          inputLabel="追加する楽譜のファイル"
-          isMultiple
-          isDisabled={isBusy}
-          testId="add-score-button"
-          onFilesSelected={handleAddFiles}
-        >
-          楽譜を追加
-        </FileInputButton>
+        <div className="home-screen__add-buttons">
+          <FileInputButton
+            className="home-screen__add-button"
+            accept={ACCEPT_ANY_SCORE_FILE}
+            inputLabel="追加する楽譜のファイル"
+            isMultiple
+            isDisabled={isBusy}
+            testId="add-score-button"
+            onFilesSelected={(files) => startImport(files, 'files')}
+          >
+            楽譜を追加
+          </FileInputButton>
+          <FileInputButton
+            className="home-screen__add-button home-screen__add-button--secondary"
+            accept=""
+            inputLabel="追加する楽譜のフォルダ"
+            isDirectory
+            isDisabled={isBusy}
+            testId="add-folder-button"
+            inputTestId="add-folder-input"
+            onFilesSelected={(files) => startImport(files, 'folder')}
+          >
+            フォルダから追加
+          </FileInputButton>
+          <button
+            type="button"
+            className="home-screen__add-button home-screen__add-button--secondary"
+            disabled={isBusy || driveSettings === undefined}
+            data-testid="drive-sync-button"
+            onClick={handleDriveSyncClick}
+          >
+            ドライブと同期
+          </button>
+          <button
+            type="button"
+            className="home-screen__add-button home-screen__add-button--secondary"
+            aria-haspopup="dialog"
+            disabled={isBusy || driveSettings === undefined}
+            data-testid="drive-settings-button"
+            onClick={() => setDialog({ kind: 'drive-settings', startsSync: false })}
+          >
+            ドライブの設定
+          </button>
+        </div>
       </header>
+      {driveProgress !== null && (
+        <p
+          className="home-screen__progress"
+          role="status"
+          data-testid="drive-sync-progress"
+          data-phase={driveProgress.phase}
+        >
+          {driveProgressTextOf(driveProgress)}
+        </p>
+      )}
       {errors.length > 0 && (
         <div className="home-screen__error" role="alert" data-testid="home-errors">
           <ul className="home-screen__error-list">
@@ -367,39 +625,34 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
           </p>
         </ConfirmDialog>
       )}
-      {dialog?.kind === 'replace' && (
-        <ConfirmDialog
-          title="ファイルの差し替え"
-          testId="replace-confirm-dialog"
-          confirmLabel="差し替える"
-          cancelLabel="差し替えない"
-          onConfirm={() => handleReplaceConfirmed(dialog.items)}
-          onCancel={handleReplaceCancelled}
-        >
-          <p className="home-dialog__message">
-            次の曲には，同じ種類のファイルが既にあります．選んだファイルに差し替えますか？
-            （MusicXML を差し替えると，その曲のループの範囲は消えます）
-          </p>
-          <ul className="home-dialog__list">
-            {dialog.items.map((item) => (
-              <li key={`${item.scoreId}:${item.kind}`}>
-                「{item.title}」の {SCORE_FILE_KIND_LABELS[item.kind]} → {item.file.name}
-              </li>
-            ))}
-          </ul>
-        </ConfirmDialog>
+      {dialog?.kind === 'import-review' && (
+        <ImportReviewDialog
+          review={dialog.review}
+          fileNames={dialog.files.map(displayNameOf)}
+          onConfirm={(overwrites) => handleImportConfirmed(dialog.files, dialog.review, overwrites)}
+          onCancel={handleImportCancelled}
+        />
+      )}
+      {dialog?.kind === 'drive-settings' && (
+        <DriveSettingsDialog
+          current={driveSettings ?? null}
+          submitLabel={dialog.startsSync ? '保存して同期' : '保存'}
+          onSave={(settings) => handleDriveSettingsSaved(settings, dialog.startsSync)}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'drive-review' && (
+        <ImportReviewDialog
+          review={dialog.review}
+          fileNames={dialog.session.entries.map((entry) => entry.relativePath)}
+          onConfirm={(overwrites) =>
+            handleDriveReviewConfirmed(dialog.session, dialog.review, overwrites)
+          }
+          onCancel={handleImportCancelled}
+        />
       )}
     </main>
   )
-}
-
-/** 取り込みの結果の知らせ．何も取り込まなかったときは null */
-function addedNoticeOf(createdCount: number, filledCount: number): string | null {
-  const parts = [
-    ...(createdCount > 0 ? [`${createdCount} 曲を追加しました．`] : []),
-    ...(filledCount > 0 ? [`${filledCount} つのファイルを，同じ名前の曲に加えました．`] : []),
-  ]
-  return parts.length > 0 ? parts.join('') : null
 }
 
 interface LibraryListProps {

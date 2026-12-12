@@ -1,0 +1,52 @@
+/* 取り込みの確認の一覧．件数が多くても，ボタンを隠さずに一覧だけをスクロールさせる */
+.import-review__sections {
+  max-height: 55vh;
+  overflow-y: auto;
+  border-top: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.import-review__section {
+  padding: 8px 0;
+}
+
+.import-review__heading {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.import-review__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-review__label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 8px;
+}
+
+.import-review__checkbox {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.import-review__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.import-review__title {
+  overflow-wrap: anywhere;
+}
+
+.import-review__detail {
+  font-size: 0.8125rem;
+  color: #4b5563;
+  overflow-wrap: anywhere;
+}
