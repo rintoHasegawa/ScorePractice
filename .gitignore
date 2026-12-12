@@ -59,3 +59,6 @@ playwright-report/
 
 # Google ドライブのフックの設定（フォルダの ID を含むため公開しない）
 .claude/drive-access.local.json
+
+# /convert-score の Google ドライブへの保存の設定（フォルダの ID を含むため公開しない）
+.claude/convert-score.local.json
