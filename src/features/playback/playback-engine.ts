@@ -233,6 +233,7 @@ class PlaybackEngine {
 
   /**
    * 再生位置を steps の添字の位置に移す．再生中なら，その位置から再生し直す．
+   * カウント中なら，その位置の小節のカウントから始め直す．
    * 止まっている（stopped）ときに先頭以外へ移したら，途中で止まっている（paused）にする（stopped は先頭にいる状態のため）．
    * 範囲外の添字はプログラムの誤りとして投げる．
    */
@@ -241,8 +242,9 @@ class PlaybackEngine {
     if (score === null) return
     // 範囲外ならここで投げる
     startTimeOfStep(score.steps, stepIndex)
-    if (this.#snapshot.state === 'playing' && this.#player !== null) {
-      this.#startFrom(this.#player, stepIndex, false)
+    const current = this.#snapshot.state
+    if ((current === 'playing' || current === 'counting') && this.#player !== null) {
+      this.#startFrom(this.#player, stepIndex, current === 'counting')
       return
     }
     const state =

@@ -1,20 +1,35 @@
 import { expect, test } from '@playwright/test'
+import type { CDPSession, Page } from '@playwright/test'
+import {
+  clickPatternOf,
+  configure,
+  countInClicksOf,
+  loopParts,
+  playbackHistory,
+  recordPlaybackStates,
+  requireLoopRecord,
+} from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPractice, requireRecord, stepIndexOf } from './helpers/playback.ts'
+import type { PracticeParts } from './helpers/playback.ts'
 import {
   measureCenterOf,
   play,
+  PLAYING_TIMEOUT_MS,
   scoreOf,
   tapMeasure,
   visibleMeasuresOf,
   waitForScrollToSettle,
   waitForStep,
+  waitUntilPlaying,
 } from './helpers/practice.ts'
 import { openTouchSession, swipe } from './helpers/touch.ts'
 
 // 再生を始める位置（SPEC_01「練習モード > 再生を始める位置」，SPEC_02「再生エンジンと画面の関係」「楽譜表示（練習モード）」）を確かめる．
-// - 止まっている間（停止中・一時停止中）に小節をタップすると，再生位置がその小節の頭に移る
-// - 再生中のタップ・スクロールの操作では移らない
+// - 小節をタップすると，再生位置がその小節の頭に移る（止まっている間も，再生中も）
+// - 再生中のタップでは再生を止めずにその小節の頭から続けて鳴らし，止めていた自動スクロールを再開する．
+//   カウント中のタップでは，その小節のカウントから始め直す．ループ中は範囲の外の小節のタップを無視する
+// - スクロールの操作では移らない（止まっている間も，再生中も）
 // - 繰り返しで 2 度通る小節は，最初に通る位置に移る
 // - 小節をタップする座標は，開発サーバーでだけ置かれる window.__scorePracticeNotation の小節の表示位置から求める
 // - 再生が始まるまでにカウント（1 小節分）が入ることがあるため，時刻は記録された starts[] を起点に見る
@@ -22,8 +37,39 @@ import { openTouchSession, swipe } from './helpers/touch.ts'
 /** 拍数の比較で無視する誤差 */
 const BEAT_EPSILON = 1e-6
 
-/** 再生中のタップが「位置を変えない」ことを見るために待つ時間（ミリ秒） */
+/** タップが「位置を変えない」ことを見るために待つ時間（ミリ秒） */
 const NO_SEEK_WAIT_MS = 500
+
+/** 再生中のタップで位置が移るまで待つ時間（ミリ秒．自然に次の小節へ進むより十分短い） */
+const SEEK_TIMEOUT_MS = 1_500
+
+/** basic-two-hands.musicxml のテンポ（♩） */
+const BASIC_BPM = 100
+
+/** 4/4 拍子の 1 小節分のカウントのクリック音の数 */
+const COUNT_IN_CLICKS = 4
+
+/** クリック音の時刻の許容の幅（秒．metronome.spec.ts と同じく tick への丸めに余裕を見る） */
+const TIME_TOLERANCE_SEC = 0.005
+
+/** スクロールの惰性が残っている間のタップは無視されるため，スクロールが止まってから待つ時間（ミリ秒） */
+const SCROLL_INERTIA_WAIT_MS = 2_500
+
+/** 開始・終了の小節をタップしてループを設定する（「ループ」を押すところから） */
+async function setLoop(
+  page: Page,
+  session: CDPSession,
+  parts: PracticeParts,
+  first: number,
+  second: number,
+): Promise<void> {
+  await loopParts(page).loopButton.click()
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
+  await tapMeasure(page, session, parts.viewer, first)
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
+  await tapMeasure(page, session, parts.viewer, second)
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
+}
 
 test.describe('止まっている間に小節をタップする', () => {
   test('停止中に小節をタップすると，再生位置とカーソルがその小節の頭に移り，一時停止の状態になる', async ({
@@ -102,17 +148,199 @@ test.describe('止まっている間に小節をタップする', () => {
 })
 
 test.describe('再生中のタップ', () => {
-  test('再生中に小節をタップしても，再生位置は変わらず再生が続く', async ({ page }) => {
+  test('再生中に小節をタップすると，再生を止めずにその小節の頭から続けて鳴らす', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const session = await openTouchSession(page)
+    const score = await extractPlaybackScore(page, 'basic-two-hands.musicxml')
+    await play(parts)
+    await recordPlaybackStates(page)
+    // 小節 3 は曲の 12 拍目から（♩= 100 で 7.2 秒後）．すぐに 3 に移れば，自然に進んだのではなくタップで移った
+    await tapMeasure(page, session, parts.viewer, 3)
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '3', {
+      timeout: SEEK_TIMEOUT_MS,
+    })
+    const stepIndex = await stepIndexOf(parts)
+    expect(score.steps[stepIndex]?.measureIndex).toBe(3)
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
+    await expect.poll(async () => (await requireRecord(page)).starts.length).toBe(2)
+    await parts.stopButton.click()
+
+    // 2 回目の開始は小節 3 の頭から
+    const record = await requireLoopRecord(page)
+    const restart = record.starts[1]
+    const measureStart = score.measures[3]?.startTime ?? Number.NaN
+    expect(restart?.startBeat).toBeCloseTo(measureStart)
+    // 止まった・一時停止の状態を経ず，カウントも入れ直さない
+    const history = await playbackHistory(page)
+    expect(history.states.slice(0, -1)).toEqual(['playing'])
+    expect(countInClicksOf(record)).toHaveLength(COUNT_IN_CLICKS)
+    // 移った後に鳴らした音は，その小節の頭以降の音
+    const after = record.notes.filter((n) => n.audioTime >= (restart?.audioTime ?? 0) - 1e-4)
+    expect(after.length).toBeGreaterThan(0)
+    for (const n of after) {
+      expect(score.notes[n.noteIndex]?.time ?? -1).toBeGreaterThanOrEqual(
+        measureStart - BEAT_EPSILON,
+      )
+    }
+  })
+
+  test('再生中に，今の位置より前の小節をタップすると，その小節の頭に戻って続けて鳴らす', async ({
+    page,
+  }) => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     await play(parts)
-    // 小節 3 は曲の 12 拍目から（♩= 100 で 7.2 秒後）．タップの直後にそこへ飛んでいなければ，位置は変わっていない
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '1', {
+      timeout: PLAYING_TIMEOUT_MS,
+    })
+    await tapMeasure(page, session, parts.viewer, 0)
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '0')
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
+    const record = await requireRecord(page)
+    expect(record.starts).toHaveLength(2)
+    expect(record.starts[1]?.startBeat).toBeCloseTo(0)
+    await parts.stopButton.click()
+  })
+
+  test('カウント中に小節をタップすると，その小節のカウントから始め直し，その小節の頭から鳴らす', async ({
+    page,
+  }) => {
+    // 楽譜のテンポ（♩= 100．カウント 2.4 秒）のまま
+    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const session = await openTouchSession(page)
+    const score = await extractPlaybackScore(page, 'basic-two-hands.musicxml')
+    await parts.playButton.click()
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'counting', {
+      timeout: PLAYING_TIMEOUT_MS,
+    })
+    await recordPlaybackStates(page)
+    await tapMeasure(page, session, parts.viewer, 2)
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+    const stepIndex = await stepIndexOf(parts)
+    expect(score.steps[stepIndex]?.measureIndex).toBe(2)
+    await expect(parts.viewer).toHaveAttribute('data-cursor-step', String(stepIndex))
+    await waitUntilPlaying(parts)
+    await expect.poll(async () => (await requireRecord(page)).notes.length).toBeGreaterThan(0)
+    await parts.stopButton.click()
+
+    const record = await requireLoopRecord(page)
+    // 始め直した（開始が 2 回予約され，後のほうが小節 2 の頭から）
+    expect(record.starts).toHaveLength(2)
+    const first = record.starts[0]
+    const restart = record.starts[1]
+    if (first === undefined || restart === undefined) throw new Error('開始の記録がありません')
+    const measureStart = score.measures[2]?.startTime ?? Number.NaN
+    expect(restart.startBeat).toBeCloseTo(measureStart)
+    expect(restart.audioTime).toBeGreaterThan(first.audioTime)
+    // 始め直した開始の 4・3・2・1 拍前に，1 小節分のカウント（1 拍目が強い）が新しく鳴る
+    // （最初のカウントのクリック音も記録に残るため，始め直した開始から逆算した時刻で探す）
+    const secPerBeat = 60 / BASIC_BPM
+    const clicks = countInClicksOf(record)
+    const recount = Array.from({ length: COUNT_IN_CLICKS }, (_, i) => {
+      const time = restart.audioTime - (COUNT_IN_CLICKS - i) * secPerBeat
+      const click = clicks.find((c) => Math.abs(c.audioTime - time) <= TIME_TOLERANCE_SEC)
+      if (click === undefined) throw new Error(`${COUNT_IN_CLICKS - i} 拍前のカウントがありません`)
+      return click
+    })
+    expect(clickPatternOf(recount)).toBe('Xxxx')
+    // 鳴らした音は，すべてその小節の頭以降の音（最初のカウントの後の位置からは鳴らさない）
+    for (const n of record.notes) {
+      expect(n.audioTime).toBeGreaterThanOrEqual(restart.audioTime - TIME_TOLERANCE_SEC)
+      expect(score.notes[n.noteIndex]?.time ?? -1).toBeGreaterThanOrEqual(
+        measureStart - BEAT_EPSILON,
+      )
+    }
+    // 画面は，カウント中のまま小節 2 に移り，そのあと再生中になる（止まった状態を経ない）
+    const history = await playbackHistory(page)
+    expect(history.states.slice(0, 2)).toEqual(['counting', 'playing'])
+  })
+
+  test('再生中に楽譜を指でスクロールしても，再生位置は変わらず再生が続く', async ({ page }) => {
+    const parts = await openPractice(page, 'long-score.musicxml')
+    const session = await openTouchSession(page)
+    await play(parts)
+    const from = await measureCenterOf(page, 9)
+    const to = { x: from.x, y: from.y - 400 }
+
+    await swipe(session, from, to)
+    await expect
+      .poll(() => parts.viewer.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(0)
+    await waitForScrollToSettle(page, parts.viewer)
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
+    // スワイプを始めた小節（9）へは移っていない（♩= 120 で小節 9 は 18 秒後）
+    expect(Number(await parts.mode.getAttribute('data-source-measure'))).toBeLessThan(9)
+    expect((await requireRecord(page)).starts).toHaveLength(1)
+    await parts.stopButton.click()
+  })
+
+  test('手でスクロールして自動スクロールが止まった後に再生中の小節をタップすると，その小節に移って自動スクロールが再開する', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, 'long-score.musicxml')
+    const session = await openTouchSession(page)
+    await play(parts)
+    await expect(parts.mode).toHaveAttribute('data-following', 'true')
+    const viewerBox = await parts.viewer.boundingBox()
+    if (viewerBox === null) throw new Error('楽譜が表示されていません')
+    await page.mouse.move(viewerBox.x + viewerBox.width / 2, viewerBox.y + viewerBox.height / 2)
+    await page.mouse.wheel(0, 3000)
+    await expect(parts.mode).toHaveAttribute('data-following', 'false')
+    await expect(parts.followButton).toBeVisible()
+    await waitForScrollToSettle(page, parts.viewer)
+    // スクロールの惰性が残っている間のタップは無視されるため，止まってから少し待つ
+    await page.waitForTimeout(SCROLL_INERTIA_WAIT_MS)
+
+    const visible = await visibleMeasuresOf(page, parts.viewer)
+    const target = visible[Math.floor(visible.length / 2)]
+    if (target === undefined) throw new Error('表示範囲に小節がありません')
+    expect(target).toBeGreaterThan(10)
+    await tapMeasure(page, session, parts.viewer, target)
+    await expect(parts.mode).toHaveAttribute('data-source-measure', String(target))
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
+    await expect(parts.mode).toHaveAttribute('data-following', 'true')
+    await expect(parts.followButton).toBeHidden()
+    await parts.stopButton.click()
+  })
+})
+
+test.describe('ループ中の再生中のタップ', () => {
+  test('ループ中の再生中は，範囲の外の小節のタップを無視する', async ({ page }) => {
+    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const session = await openTouchSession(page)
+    await configure(page, { isCountInEnabled: false })
+    await setLoop(page, session, parts, 1, 2)
+    await play(parts)
+
     await tapMeasure(page, session, parts.viewer, 3)
+    await tapMeasure(page, session, parts.viewer, 0)
     await page.waitForTimeout(NO_SEEK_WAIT_MS)
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
-    expect(Number(await parts.mode.getAttribute('data-source-measure'))).toBeLessThan(2)
-    // 位置を移して始め直していない
+    expect(['1', '2']).toContain(await parts.mode.getAttribute('data-source-measure'))
     expect((await requireRecord(page)).starts).toHaveLength(1)
+    await parts.stopButton.click()
+  })
+
+  test('ループ中の再生中に範囲内の小節をタップすると，その小節の頭から続けて鳴らす', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const session = await openTouchSession(page)
+    await configure(page, { isCountInEnabled: false })
+    await setLoop(page, session, parts, 1, 2)
+    await play(parts)
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '1')
+
+    // 小節 1 の途中で小節 2 をタップする（自然に進んでも 2 になるため，開始の記録で確かめる）
+    await tapMeasure(page, session, parts.viewer, 2)
+    await expect.poll(async () => (await requireRecord(page)).starts.length).toBe(2)
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
+    const record = await requireLoopRecord(page)
+    const loopScore = scoreOf(record)
+    // ループ用の再生用データでは，楽譜上の 2 は範囲の頭（1）の 1 小節後
+    expect(record.starts[1]?.startBeat).toBeCloseTo(loopScore.measures[1]?.startTime ?? NaN)
     await parts.stopButton.click()
   })
 })
