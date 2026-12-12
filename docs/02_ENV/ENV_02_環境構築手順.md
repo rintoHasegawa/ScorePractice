@@ -108,14 +108,19 @@ PWA としてのインストールとオフライン動作には，HTTPS での�
 
 ## アプリの外で使うツール (External Tools)
 
-再生機能に必要な MusicXML を作るためのツール．Windows 側に導入する（アプリのビルドには不要）．
+再生機能に必要な MusicXML を作るためのツール（アプリのビルドには不要）．
 
 | ツール | 入手先 | 用途 |
 | --- | --- | --- |
-| Audiveris | [Audiveris のリリースページ](https://github.com/Audiveris/audiveris/releases) | PDF から MusicXML への変換 |
-| MuseScore | [MuseScore の公式サイト](https://musescore.org/) | 変換結果の確認・修正，MusicXML の書き出し |
+| Audiveris | `bash scripts/omr/setup.sh` が開発コンテナの中に入れる | PDF の楽譜の読み取り |
+| MuseScore（任意） | [MuseScore の公式サイト](https://musescore.org/)（Windows 側に入れる） | 変換結果を手で直したいとき |
 
-※ 未検証（導入と変換の手順は，実装の最初に手持ちの 1 曲で検証した後に本書へ追記する）
+`bash scripts/omr/setup.sh` は次のことを行う（何度実行してもよい）．変換の手順は [ENV_04_開発コマンド](ENV_04_開発コマンド.md) の「楽譜の変換」を参照．
+
+- Audiveris 5.11.0 の配布パッケージ（Ubuntu 24.04 用の `.deb`）を取得し，リポジトリ直下の `.tools/audiveris/`（git の対象外）に展開する．システムには入れない．コンテナを作り直しても残る
+- Audiveris が必要とするライブラリ（GTK 3，X の数個）と，PDF を画像にする `pdftoppm`（`poppler-utils`）を apt で入れる．コンテナを作り直すと消えるので，その後の最初の実行で入り直す
+
+※ 文字認識（OCR）の言語データは入れていない．Audiveris は曲名・歌詞・コード名・テンポの数字を読まない（必要なものは，修正の段階で画像から読んで書き足す）
 
 ## 既知の注意点 (Known Issues)
 

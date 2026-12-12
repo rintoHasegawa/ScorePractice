@@ -55,3 +55,4 @@ samples/
 e2e-results/
 test-results/
 playwright-report/
+.tools/
