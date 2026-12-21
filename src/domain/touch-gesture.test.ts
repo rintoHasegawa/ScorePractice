@@ -13,40 +13,18 @@ describe('tapZoneAt', () => {
     expect(EDGE_TAP_RATIO).toBeCloseTo(0.2)
   })
 
-  test('左端をタップすると，前のページ', () => {
-    expect(tapZoneAt(10, width)).toBe('previous')
-  })
-
-  test('右端をタップすると，次のページ', () => {
-    expect(tapZoneAt(790, width)).toBe('next')
-  })
-
-  test('中央をタップすると，ページ送りではない', () => {
-    expect(tapZoneAt(400, width)).toBe('center')
-  })
-
-  test('左端ちょうど（x = 0）は前のページ', () => {
-    expect(tapZoneAt(0, width)).toBe('previous')
-  })
-
-  test('右端ちょうど（x = 幅）は次のページ', () => {
-    expect(tapZoneAt(width, width)).toBe('next')
-  })
-
-  test('左から 2 割の少し手前は前のページ', () => {
-    expect(tapZoneAt(159, width)).toBe('previous')
-  })
-
-  test('左から 2 割ちょうどの位置は中央として扱う', () => {
-    expect(tapZoneAt(160, width)).toBe('center')
-  })
-
-  test('右から 2 割ちょうどの位置は中央として扱う', () => {
-    expect(tapZoneAt(640, width)).toBe('center')
-  })
-
-  test('右から 2 割より少し端寄りは次のページ', () => {
-    expect(tapZoneAt(641, width)).toBe('next')
+  test.each([
+    { name: '左端をタップすると，前のページ', x: 10, zone: 'previous' },
+    { name: '右端をタップすると，次のページ', x: 790, zone: 'next' },
+    { name: '中央をタップすると，ページ送りではない', x: 400, zone: 'center' },
+    { name: '左端ちょうど（x = 0）は前のページ', x: 0, zone: 'previous' },
+    { name: '右端ちょうど（x = 幅）は次のページ', x: width, zone: 'next' },
+    { name: '左から 2 割の少し手前は前のページ', x: 159, zone: 'previous' },
+    { name: '左から 2 割ちょうどの位置は中央として扱う', x: 160, zone: 'center' },
+    { name: '右から 2 割ちょうどの位置は中央として扱う', x: 640, zone: 'center' },
+    { name: '右から 2 割より少し端寄りは次のページ', x: 641, zone: 'next' },
+  ])('$name', ({ x, zone }) => {
+    expect(tapZoneAt(x, width)).toBe(zone)
   })
 
   test('横向きの幅（1280）でも 2 割を端として扱う', () => {
