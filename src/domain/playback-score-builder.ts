@@ -339,12 +339,75 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
   const staffHands = handsOfStaves(walk.partStaffCounts ?? [])
   // パートの区別が無いとき・譜表の数が合わないときは，譜表の番号だけで決める
   const handOf = (staffIndex: number): Hand => staffHands[staffIndex] ?? handOfStaff(staffIndex)
+  const { sourceNotes, graceSites, straightSteps, tempoPoints, swingSegments } = gatherWalk(
+    walk.measures,
+    measures,
+    handOf,
+  )
+  // 遅らせると同じ組の中の別の音を追い越す・長さが無くなる組は，音・カーソル・テンポ等のどれも動かさない
+  const exemptTimes = swingExemptTimes(
+    sourceNotes,
+    straightSteps.map((step) => step.time),
+    measures,
+    swingSegments,
+  )
+  const swung = (time: number) => swingTime(time, measures, swingSegments, exemptTimes)
+  const steps = straightSteps.map((step) => ({ ...step, time: swung(step.time) }))
+  const tempos = collectTempoMarks(
+    tempoPoints.map((point) => ({ time: swung(point.time), bpm: point.bpm })),
+  )
+
+  const { merged, mergedIndexOfSource } = expandTremolosAndTies(sourceNotes, swung, tempos)
+  const notes = [...merged]
+  const added: NoteEvent[] = []
+
+  addGlissandos(sourceNotes, mergedIndexOfSource, merged, notes, added, tempos)
+  for (const site of graceSites) {
+    addGraceNotes({ ...site, time: swung(site.time) }, notes, added, handOf)
+  }
+
+  const chords = collectChords(walk.measures, measures).map((chord) => ({
+    ...chord,
+    time: swung(chord.time),
+  }))
+  // 足した音を位置の順に混ぜる（同じ位置では元の順を保つ）
+  const allNotes = [...notes, ...added].sort((a, b) =>
+    isSameBeat(a.time, b.time) ? 0 : a.time - b.time,
+  )
+  return {
+    notes: allNotes,
+    steps,
+    measures,
+    tempos,
+    // コード名の無い楽譜では項目ごと省く（コード名の無い楽譜の再生用データの形を変えない）
+    ...(chords.length > 0 ? { chords } : {}),
+  }
+}
+
+/** 楽譜をたどった結果を集計したもの（どれもスウィングを掛ける前） */
+interface GatheredWalk {
+  sourceNotes: SourceNote[]
+  graceSites: GraceSite[]
+  /** カーソルの止まる位置 */
+  straightSteps: CursorStep[]
+  /** 位置ごとのテンポの指定（指定の無い位置は null） */
+  tempoPoints: { time: number; bpm: number | null }[]
+  /** スウィングの指定が変わる位置ごとの区間 */
+  swingSegments: SwingSegment[]
+}
+
+/** 小節を順にたどり，音・装飾音・カーソル・テンポ・スウィングの区間を集める */
+function gatherWalk(
+  walkedMeasures: readonly WalkedMeasure[],
+  measures: readonly MeasureInfo[],
+  handOf: (staffIndex: number) => Hand,
+): GatheredWalk {
   const sourceNotes: SourceNote[] = []
   const graceSites: GraceSite[] = []
   const straightSteps: CursorStep[] = []
   const tempoPoints: { time: number; bpm: number | null }[] = []
   const swingSegments: SwingSegment[] = []
-  walk.measures.forEach((measure, measureIndex) => {
+  walkedMeasures.forEach((measure, measureIndex) => {
     const startTime = measures[measureIndex]?.startTime ?? 0
     for (const position of measure.positions) {
       const time = startTime + wholeNotesToBeats(position.offsetWholeNotes)
@@ -367,20 +430,21 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
       }
     }
   })
-  // 遅らせると同じ組の中の別の音を追い越す・長さが無くなる組は，音・カーソル・テンポ等のどれも動かさない
-  const exemptTimes = swingExemptTimes(
-    sourceNotes,
-    straightSteps.map((step) => step.time),
-    measures,
-    swingSegments,
-  )
-  const swung = (time: number) => swingTime(time, measures, swingSegments, exemptTimes)
-  const steps = straightSteps.map((step) => ({ ...step, time: swung(step.time) }))
-  const tempos = collectTempoMarks(
-    tempoPoints.map((point) => ({ time: swung(point.time), bpm: point.bpm })),
-  )
+  return { sourceNotes, graceSites, straightSteps, tempoPoints, swingSegments }
+}
 
-  // トレモロを打ち直しに展開してから，タイを結ぶ
+/**
+ * スウィングを掛けた位置で，トレモロを打ち直しに展開してから，タイを結ぶ．
+ * mergedIndexOfSource は sourceNotes の添字から，その音（の最初の打ち直し）が入った merged の添字を返す
+ */
+function expandTremolosAndTies(
+  sourceNotes: readonly SourceNote[],
+  swung: (time: number) => number,
+  tempos: readonly TempoMark[],
+): {
+  merged: NoteEvent[]
+  mergedIndexOfSource: (sourceIndex: number) => number | undefined
+} {
   const spans = sourceNotes.map((source) => {
     const time = swung(source.time)
     return { time, duration: swung(source.time + source.duration) - time }
@@ -404,34 +468,11 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
     )
   })
   const { merged, mergedIndexOf } = mergeTiedNotesWithIndex(tiedNotes)
-  const notes = [...merged]
-  const added: NoteEvent[] = []
   const mergedIndexOfSource = (sourceIndex: number): number | undefined => {
     const tiedIndex = firstTiedIndexOf[sourceIndex]
     return tiedIndex === undefined ? undefined : mergedIndexOf[tiedIndex]
   }
-
-  addGlissandos(sourceNotes, mergedIndexOfSource, merged, notes, added, tempos)
-  for (const site of graceSites) {
-    addGraceNotes({ ...site, time: swung(site.time) }, notes, added, handOf)
-  }
-
-  const chords = collectChords(walk.measures, measures).map((chord) => ({
-    ...chord,
-    time: swung(chord.time),
-  }))
-  // 足した音を位置の順に混ぜる（同じ位置では元の順を保つ）
-  const allNotes = [...notes, ...added].sort((a, b) =>
-    isSameBeat(a.time, b.time) ? 0 : a.time - b.time,
-  )
-  return {
-    notes: allNotes,
-    steps,
-    measures,
-    tempos,
-    // コード名の無い楽譜では項目ごと省く（コード名の無い楽譜の再生用データの形を変えない）
-    ...(chords.length > 0 ? { chords } : {}),
-  }
+  return { merged, mergedIndexOfSource }
 }
 
 /** トレモロの音 1 つの打ち方 */
