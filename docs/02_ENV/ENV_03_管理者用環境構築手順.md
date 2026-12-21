@@ -35,7 +35,7 @@
 
 3. 最初の push は `/commit push` で行う（`main` ブランチはまだ無いため，初回の扱いは `/commit push` の案内に従う）
 
-※ 未検証（リポジトリが未作成のため）
+※ 未検証（リポジトリが未作成のため）．
 
 ## GitHub リポジトリのセキュリティ設定 (GitHub Repository Security Settings)
 
@@ -103,4 +103,4 @@ PWA のインストールとオフライン動作には HTTPS での配信が必
 3. Actions タブで `deploy` を選び，「Run workflow」で 1 度実行する（以後は `main` への取り込みで自動実行される）
 4. 表示された URL をタブレットの Chrome で開き，メニューの「ホーム画面に追加」でインストールする
 
-※ 未検証（リポジトリが未作成のため．手元では `BASE_PATH=/ScorePractice/ npm run build` で，配信パスを付けたビルドが通ることだけ確認した）
+※ 未検証（リポジトリが未作成のため．手元では `BASE_PATH=/ScorePractice/ npm run build` で，配信パスを付けたビルドが通ることだけ確認した）．
