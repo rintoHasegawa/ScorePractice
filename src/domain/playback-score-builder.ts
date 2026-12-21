@@ -4,10 +4,10 @@ import { BEAT_EPSILON, isSameBeat, wholeNotesToBeats } from './beats.ts'
 import { chordKindOf } from './chords.ts'
 import { planGlissando } from './glissando.ts'
 import { GRACE_VELOCITY, placeGraceNotes } from './grace-notes.ts'
-import { DEFAULT_BPM } from './playback-score.ts'
 import { tempoAt } from './playback-timeline.ts'
-import { swingTime } from './swing.ts'
+import { swingExemptTimes, swingTime } from './swing.ts'
 import type { Swing, SwingSegment } from './swing.ts'
+import { writtenBpmOrDefault } from './tempo.ts'
 import { TREMOLO_OVERLAP_SEC, planTremolo, tremoloNoteSpans, tremoloPartScale } from './tremolo.ts'
 import type { TremoloNoteSpan, TremoloPart, TremoloStrike } from './tremolo.ts'
 import type {
@@ -244,15 +244,15 @@ function mergeTiedNotesWithIndex(notes: readonly TiedNoteEvent[]): {
 /**
  * 各位置で効いているテンポから，テンポの指定の並びを作る．
  * 続けて同じテンポのところは 1 つにまとめる．先頭は必ず time = 0 で，
- * テンポが書かれていない（null の）ところは DEFAULT_BPM とする．
+ * テンポが書かれていない（null の）ところと，0 以下・有限でないところは DEFAULT_BPM とする（writtenBpmOrDefault）．
  * @param points 位置（拍数）の順に並べた，各位置で効いているテンポ
  */
 export function collectTempoMarks(
   points: readonly { time: number; bpm: number | null }[],
 ): TempoMark[] {
-  const marks: TempoMark[] = [{ time: 0, bpm: points[0]?.bpm ?? DEFAULT_BPM }]
+  const marks: TempoMark[] = [{ time: 0, bpm: writtenBpmOrDefault(points[0]?.bpm ?? null) }]
   for (const point of points) {
-    const bpm = point.bpm ?? DEFAULT_BPM
+    const bpm = writtenBpmOrDefault(point.bpm)
     const last = marks[marks.length - 1]
     if (last === undefined || last.bpm === bpm) continue
     if (isSameBeat(last.time, point.time)) {
@@ -321,6 +321,7 @@ function isSameSwing(a: Swing | null, b: Swing | null): boolean {
  * 楽譜をたどった結果から，再生用データを組み立てる．
  * 奏法（SPEC_01「奏法の再生」）は，鳴らす音として展開して notes に入れる．カーソルの止まる位置（steps）は増やさない．
  * 1. スウィング: 効いている区間の裏拍の位置（音の頭と終わり・カーソル・テンポ・コード名）を遅らせる
+ *    （遅らせると組の中の別の音を追い越す・音の長さが無くなる組は動かさない）
  * 2. トレモロ: 音の長さの間，打ち直す（両手にあれば左手と右手，片手の和音なら低い音と残りの音を交互に．
  *    タイの先にもトレモロがあれば交互の順を続ける）
  * 3. タイを結ぶ
@@ -360,7 +361,14 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
       }
     }
   })
-  const swung = (time: number) => swingTime(time, measures, swingSegments)
+  // 遅らせると同じ組の中の別の音を追い越す・長さが無くなる組は，音・カーソル・テンポ等のどれも動かさない
+  const exemptTimes = swingExemptTimes(
+    sourceNotes,
+    straightSteps.map((step) => step.time),
+    measures,
+    swingSegments,
+  )
+  const swung = (time: number) => swingTime(time, measures, swingSegments, exemptTimes)
   const steps = straightSteps.map((step) => ({ ...step, time: swung(step.time) }))
   const tempos = collectTempoMarks(
     tempoPoints.map((point) => ({ time: swung(point.time), bpm: point.bpm })),

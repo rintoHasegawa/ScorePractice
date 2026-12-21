@@ -5,7 +5,7 @@ import { BEAT_EPSILON } from './beats.ts'
 import { buildLoopPlayback, loopStepIndexOf } from './loop-playback.ts'
 import type { LoopPlayback } from './loop-playback.ts'
 import type { LoopRange } from './loop-range.ts'
-import { beatLengthOf, isPickupMeasure } from './metronome.ts'
+import { isPickupMeasure, measureClicks } from './metronome.ts'
 import { keyboardHeightOf, noteSpanOf, pianoKeysOf, whiteKeyCountOf } from './piano-keyboard.ts'
 import type { KeyboardRange, PianoKeyRect } from './piano-keyboard.ts'
 import type { Hand, MeasureInfo, NoteEvent, PlaybackScore } from './playback-score.ts'
@@ -364,9 +364,12 @@ export function pianoRollFrameOf(input: PianoRollFrameInput): PianoRollFrame {
           yPx: yOf(start),
         })
       }
-      const beatLength = beatLengthOf(measure.beatUnit)
-      for (let time = start + beatLength; time < end - BEAT_EPSILON; time += beatLength) {
-        if (isVisibleTime(time)) beatLines.push({ time, yPx: yOf(time) })
+      // 拍の位置はメトロノームのクリックと同じにする（弱起の小節は小節の終わりから数える）．小節の頭は小節線があるので除く
+      for (const click of measureClicks(measure)) {
+        const time = click.time + offset
+        if (time > start + BEAT_EPSILON && isVisibleTime(time)) {
+          beatLines.push({ time, yPx: yOf(time) })
+        }
       }
     }
     // ループ中は範囲の頭（= 前の周回の終わり）に線を引く．ループなしなら曲の終わりに小節線を引く

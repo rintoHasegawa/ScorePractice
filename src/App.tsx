@@ -85,8 +85,13 @@ function App() {
   // 画面の戻るボタンも履歴を戻す．popstate を経由させ，Android の「戻る」と同じ流れにする
   const goBack = () => window.history.back()
 
+  // エラー表示は押した直後に子を描き直すため，popstate を待たずに先にホーム画面へ切り替える
+  // （待つと，楽譜画面が作り直されて一瞬見え，また例外を出すとエラー表示に戻ってしまう）．
+  // 履歴は従来どおり戻し，後から届く popstate でもホーム画面のままになる
   const returnHome = () => {
-    if (screen.isScoreShown) goBack()
+    if (!screen.isScoreShown) return
+    setScreen({ opened: null, isScoreShown: false })
+    goBack()
   }
 
   const opened = screen.opened

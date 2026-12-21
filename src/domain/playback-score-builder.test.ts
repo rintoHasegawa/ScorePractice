@@ -390,6 +390,25 @@ describe('collectTempoMarks', () => {
       { time: 4, bpm: 80 },
     ])
   })
+  test('曲頭のテンポが 0 なら，書かれていないものとして曲頭に 120 を入れる', () => {
+    expect(collectTempoMarks([{ time: 0, bpm: 0 }])).toEqual([{ time: 0, bpm: 120 }])
+  })
+
+  test('途中のテンポが 0 以下・有限でない所は ♩= 120 として扱い，前の 120 とまとめる', () => {
+    const result = collectTempoMarks([
+      { time: 0, bpm: 120 },
+      { time: 2, bpm: 0 },
+      { time: 4, bpm: -30 },
+      { time: 6, bpm: Number.NaN },
+      { time: 8, bpm: 90 },
+      { time: 10, bpm: Number.POSITIVE_INFINITY },
+    ])
+    expect(result).toEqual([
+      { time: 0, bpm: 120 },
+      { time: 8, bpm: 90 },
+      { time: 10, bpm: 120 },
+    ])
+  })
 })
 
 describe('buildPlaybackScore', () => {
@@ -793,6 +812,253 @@ describe('buildPlaybackScore: スウィング', () => {
     const score = buildPlaybackScore({ measures: [measure(0, eighths(SWING))] })
     expect(score.measures.map((m) => [m.startTime, m.duration])).toEqual([[0, 4]])
   })
+})
+
+describe('buildPlaybackScore: スウィングの弱起と動かさない組', () => {
+  /** 8 分のスウィング 2:1 */
+  const SWING: Swing = { first: 2, second: 1, unitBeats: 0.5 }
+
+  /** スウィングの指定つきの位置を作る（位置と長さは拍数で受け取る） */
+  function swungPosition(
+    beats: number,
+    notes: { midi: number; beats: number; staffIndex?: number }[],
+    swing: Swing,
+    overrides: Partial<WalkedPosition> = {},
+  ): WalkedPosition {
+    return position(
+      beats / 4,
+      notes.map((n) => walkedNote(n.midi, n.beats / 4, { staffIndex: n.staffIndex ?? 0 })),
+      { swing, ...overrides },
+    )
+  }
+
+  /** 音を高さの順に並べた [時刻, 長さ]（高さは書いた順に振る） */
+  function byMidi(notes: readonly NoteEvent[]): [number, number][] {
+    return [...notes].sort((a, b) => a.midi - b.midi).map((n) => [n.time, n.duration])
+  }
+
+  /** 2:1 の 8 分スウィングで，x.5 と x.625 に 32 分音符が続く 1 小節（Prema 72 小節と同じ形の自作データ） */
+  function thirtySecondsMeasure(overrides: Partial<WalkedPosition> = {}): WalkedMeasure {
+    return measure(0, [
+      swungPosition(0, [{ midi: 60, beats: 0.5 }], SWING),
+      swungPosition(0.5, [{ midi: 61, beats: 0.125 }], SWING, overrides),
+      swungPosition(0.625, [{ midi: 62, beats: 0.125 }], SWING),
+      swungPosition(0.75, [{ midi: 63, beats: 0.25 }], SWING),
+      swungPosition(1, [{ midi: 64, beats: 0.5 }], SWING),
+      swungPosition(1.5, [{ midi: 65, beats: 0.5 }], SWING),
+      swungPosition(2, [{ midi: 66, beats: 2 }], SWING),
+    ])
+  }
+
+  /** 4/4 拍子・1.5 拍の弱起（8 分音符 3 つ）と，次の 4/4 の小節（8 分音符 2 つと 3 拍の音） */
+  function pickupMeasures(): WalkedMeasure[] {
+    return [
+      measure(
+        0,
+        [0, 0.5, 1].map((b, i) => swungPosition(b, [{ midi: 60 + i, beats: 0.5 }], SWING)),
+        { lengthWholeNotes: 1.5 / 4 },
+      ),
+      measure(1, [
+        swungPosition(0, [{ midi: 70, beats: 0.5 }], SWING),
+        swungPosition(0.5, [{ midi: 71, beats: 0.5 }], SWING),
+        swungPosition(1, [{ midi: 72, beats: 3 }], SWING),
+      ]),
+    ]
+  }
+
+  test('4/4・1.5 拍の弱起では，小節の終わりから数えて，小節の頭の音を約 0.1667 拍へ遅らせ，0.5 拍の音は動かさない', () => {
+    const score = buildPlaybackScore({ measures: pickupMeasures() })
+    expect(score.notes.filter((n) => n.midi < 70).map((n) => n.time)).toEqual(
+      [1 / 6, 0.5, 1 + 1 / 6].map((v) => expect.closeTo(v)),
+    )
+  })
+
+  test('4/4・0.5 拍の弱起では，小節の頭の音を約 0.1667 拍へ遅らせる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [swungPosition(0, [{ midi: 60, beats: 0.5 }], SWING)], {
+          lengthWholeNotes: 0.5 / 4,
+        }),
+        measure(1, [swungPosition(0, [{ midi: 70, beats: 4 }], SWING)]),
+      ],
+    })
+    expect(score.notes.find((n) => n.midi === 60)?.time).toBeCloseTo(1 / 6)
+  })
+
+  test('弱起の次の小節は小節の頭から数える（頭から 0.5 拍の音を遅らせる）', () => {
+    const score = buildPlaybackScore({ measures: pickupMeasures() })
+    expect(score.notes.filter((n) => n.midi >= 70).map((n) => n.time)).toEqual(
+      [1.5, 1.5 + 2 / 3, 2.5].map((v) => expect.closeTo(v)),
+    )
+  })
+
+  test('x.5 と x.625 に 32 分音符が続く組は動かさず，書かれたとおりの位置と長さで鳴らす', () => {
+    const score = buildPlaybackScore({ measures: [thirtySecondsMeasure()] })
+    expect(byMidi(score.notes).slice(0, 4)).toEqual([
+      [0, 0.5],
+      [0.5, 0.125],
+      [0.625, 0.125],
+      [0.75, 0.25],
+    ])
+  })
+
+  test('組を止めても，同じ曲の他の拍の組は遅らせる', () => {
+    const score = buildPlaybackScore({ measures: [thirtySecondsMeasure()] })
+    expect(byMidi(score.notes).slice(4, 6)).toEqual([
+      [1, expect.closeTo(2 / 3)],
+      [expect.closeTo(1 + 2 / 3), expect.closeTo(1 / 3)],
+    ])
+  })
+
+  test('止めた組では，カーソルの止まる位置も動かさない', () => {
+    const score = buildPlaybackScore({ measures: [thirtySecondsMeasure()] })
+    expect(score.steps.map((s) => s.time).slice(0, 4)).toEqual(
+      [0, 0.5, 0.625, 0.75].map((v) => expect.closeTo(v)),
+    )
+  })
+
+  test('止めた組では，テンポの印の位置も動かさない', () => {
+    // 位置ごとの bpm はその位置で効いているテンポのため，x.5 だけ 90 にすると x.5 に 90・x.625 に 120 の印が付く
+    const score = buildPlaybackScore({ measures: [thirtySecondsMeasure({ bpm: 90 })] })
+    expect(score.tempos.find((t) => t.bpm === 90)?.time).toBeCloseTo(0.5)
+  })
+
+  test('3:1 で裏からの 16 分音符 2 つの組は動かさない（長さが無くならない）', () => {
+    const swing: Swing = { first: 3, second: 1, unitBeats: 0.5 }
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          swungPosition(0, [{ midi: 60, beats: 0.5 }], swing),
+          swungPosition(0.5, [{ midi: 61, beats: 0.25 }], swing),
+          swungPosition(0.75, [{ midi: 62, beats: 0.25 }], swing),
+          swungPosition(1, [{ midi: 63, beats: 3 }], swing),
+        ]),
+      ],
+    })
+    expect(byMidi(score.notes).slice(0, 3)).toEqual([
+      [0, 0.5],
+      [0.5, 0.25],
+      [0.75, 0.25],
+    ])
+  })
+
+  test('1:3（前へ動かす）で表の 16 分音符 2 つの後の組は動かさない', () => {
+    const swing: Swing = { first: 1, second: 3, unitBeats: 0.5 }
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          swungPosition(0, [{ midi: 60, beats: 0.25 }], swing),
+          swungPosition(0.25, [{ midi: 61, beats: 0.25 }], swing),
+          swungPosition(0.5, [{ midi: 62, beats: 0.5 }], swing),
+          swungPosition(1, [{ midi: 63, beats: 3 }], swing),
+        ]),
+      ],
+    })
+    expect(byMidi(score.notes).slice(0, 3)).toEqual([
+      [0, 0.25],
+      [0.25, 0.25],
+      [0.5, 0.5],
+    ])
+  })
+
+  test('2:1 で 8 分の裏と別の手の 3 連符の 3 つ目が重なるときは，組を遅らせる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          swungPosition(
+            0,
+            [
+              { midi: 60, beats: 0.5 },
+              { midi: 40, beats: 1 / 3, staffIndex: 1 },
+            ],
+            SWING,
+          ),
+          swungPosition(1 / 3, [{ midi: 41, beats: 1 / 3, staffIndex: 1 }], SWING),
+          swungPosition(0.5, [{ midi: 61, beats: 0.5 }], SWING),
+          swungPosition(2 / 3, [{ midi: 42, beats: 1 / 3, staffIndex: 1 }], SWING),
+          swungPosition(1, [{ midi: 62, beats: 3 }], SWING),
+        ]),
+      ],
+    })
+    expect(score.notes.find((n) => n.midi === 61)?.time).toBeCloseTo(2 / 3)
+  })
+
+  test('組を止めるかは両手の音で決める（右手の 8 分の裏は，左手の 32 分音符が続けば動かさない）', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          swungPosition(
+            0,
+            [
+              { midi: 60, beats: 0.5 },
+              { midi: 40, beats: 0.5, staffIndex: 1 },
+            ],
+            SWING,
+          ),
+          swungPosition(
+            0.5,
+            [
+              { midi: 61, beats: 0.5 },
+              { midi: 41, beats: 0.125, staffIndex: 1 },
+            ],
+            SWING,
+          ),
+          swungPosition(0.625, [{ midi: 42, beats: 0.375, staffIndex: 1 }], SWING),
+          swungPosition(1, [{ midi: 62, beats: 3 }], SWING),
+        ]),
+      ],
+    })
+    expect(score.notes.find((n) => n.midi === 61)?.time).toBeCloseTo(0.5)
+  })
+
+  test.each([
+    ['2:1 の 8 分で x.5 と x.625 の 32 分音符', { first: 2, second: 1, unitBeats: 0.5 }],
+    ['3:1 の 8 分', { first: 3, second: 1, unitBeats: 0.5 }],
+    ['1:3 の 8 分', { first: 1, second: 3, unitBeats: 0.5 }],
+    ['2:1 の 16 分', { first: 2, second: 1, unitBeats: 0.25 }],
+  ] satisfies [string, Swing][])(
+    '%s でも，すべての音の長さが正で，音の頭の順序が書かれた順のまま',
+    (_, swing) => {
+      // 8 分・16 分・32 分・3 連符を混ぜた両手の 1 小節（高さを書かれた位置の順に振る）
+      const starts = [
+        [0, 0.5],
+        [0.5, 0.125],
+        [0.625, 0.125],
+        [0.75, 0.25],
+        [1, 0.25],
+        [1.25, 0.25],
+        [1.5, 0.5],
+        [2, 1 / 3],
+        [2 + 1 / 3, 1 / 3],
+        [2 + 2 / 3, 1 / 3],
+        [3, 0.75],
+        [3.75, 0.25],
+      ]
+      const score = buildPlaybackScore({
+        measures: [
+          measure(
+            0,
+            starts.map(([b = 0, len = 0], i) =>
+              swungPosition(
+                b,
+                [
+                  { midi: 60 + i, beats: len },
+                  { midi: 30 + i, beats: len, staffIndex: 1 },
+                ],
+                swing,
+              ),
+            ),
+          ),
+        ],
+      })
+      const right = score.notes.filter((n) => n.hand === 'right').sort((a, b) => a.midi - b.midi)
+      const times = right.map((n) => n.time)
+      expect({
+        allPositive: score.notes.every((n) => n.duration > 0),
+        isOrdered: times.every((t, i) => i === 0 || t > (times[i - 1] ?? 0)),
+      }).toEqual({ allPositive: true, isOrdered: true })
+    },
+  )
 })
 
 describe('buildPlaybackScore: トレモロ', () => {

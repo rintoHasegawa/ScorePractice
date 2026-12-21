@@ -42,7 +42,12 @@ playlist="$work/scan/book.xml"
   echo '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   echo '<play-list>'
   for image in "$work"/scan/s-*.png; do
-    echo "  <excerpt><path>$image</path></excerpt>"
+    # パスには PDF のファイル名が入るため，XML の特別な文字を置き換える（& を最初に）．
+    # bash 5.2 からは置き換え後の文字列の & が一致した文字列になるため，\& と書く
+    image_xml=${image//&/\&amp;}
+    image_xml=${image_xml//</\&lt;}
+    image_xml=${image_xml//>/\&gt;}
+    echo "  <excerpt><path>$image_xml</path></excerpt>"
   done
   echo '</play-list>'
 } >"$playlist"

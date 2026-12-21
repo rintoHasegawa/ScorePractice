@@ -1,6 +1,8 @@
 // スウィング（MusicXML の <sound><swing>）の計算．効いている区間で，拍の裏で始まる・終わる位置を first:second の比の位置へ遅らせる．
-// 位置は小節の頭から数える（SPEC_01「奏法の再生」）．
+// 位置は小節の頭から数える．弱起の小節は，メトロノームと同じく小節の終わりから数える（SPEC_01「奏法の再生」）．
+// 遅らせると同じ組の中の別の音を追い越す・音の長さが無くなる組は動かさない．
 import { BEAT_EPSILON, isSameBeat } from './beats.ts'
+import { hasValidTimeSignature, isPickupMeasure, nominalMeasureDuration } from './metronome.ts'
 import type { MeasureInfo } from './playback-score.ts'
 
 /** スウィングの指定 1 つ */
@@ -82,22 +84,120 @@ export function swingAt(segments: readonly SwingSegment[], time: number): Swing 
 }
 
 /**
- * 再生順の位置（拍数）にスウィングを掛ける．位置を含む小節の頭から数えて，その位置で効いているスウィングを掛ける．
+ * スウィングの組を数える起点（再生順での曲頭からの拍数）．
+ * ふつうは小節の頭．弱起の小節は，メトロノームと同じく小節の終わりから数えるため，
+ * 小節の終わりから拍子どおりの 1 小節分さかのぼった位置（小節の頭より前）にする．
+ * 拍子が正しくない小節は小節の頭にする
+ */
+export function swingOriginOf(measure: MeasureInfo): number {
+  if (!hasValidTimeSignature(measure) || !isPickupMeasure(measure)) return measure.startTime
+  return measure.startTime + measure.duration - nominalMeasureDuration(measure)
+}
+
+/**
+ * 再生順の位置（拍数）にスウィングを掛ける．位置を含む小節の起点（swingOriginOf）から数えて，その位置で効いているスウィングを掛ける．
  * 小節の終わりちょうどの位置は，次の小節の頭として扱う（動かさない）．
  * @param measures 再生順の小節（頭の位置の順）
  * @param segments 位置の順に並べたスウィングの切り替わり
+ * @param exemptTimes 動かさない組の後の音の本来の位置（位置の順．swingExemptTimes の結果）．省略はすべての組を動かす
  */
 export function swingTime(
   time: number,
   measures: readonly MeasureInfo[],
   segments: readonly SwingSegment[],
+  exemptTimes: readonly number[] = [],
 ): number {
   if (segments.length === 0) return time
   const swing = swingAt(segments, time)
   if (swing === null) return time
   const measure = measureContaining(measures, time)
   if (measure === null) return time
-  return measure.startTime + swingOffset(time - measure.startTime, swing)
+  const origin = swingOriginOf(measure)
+  const swung = origin + swingOffset(time - origin, swing)
+  if (isSameBeat(swung, time) || hasSameBeat(exemptTimes, time)) return time
+  return swung
+}
+
+/**
+ * 動かすと順序が崩れるスウィングの組の，後の音の本来の位置（位置の順．重なりなし）．swingTime に渡すと，その組を動かさない．
+ * 組の後の音の本来の位置を u，動かした先を p として，次のどちらかに当たる組を返す
+ * （first < second で p が u より前のときは，左右を逆にして同じ規則を当てる）．
+ * - u と p の間（両端を除く）に，音の頭・音の終わり・カーソルの止まる位置のどれかがある（p ちょうどは含めない）
+ * - u で始まる音が p 以前（p ちょうどを含む）に終わる．p が u より前のときは，u で終わる音が p 以後に始まる
+ * u の候補は，音の頭・音の終わり・カーソルの止まる位置のうち，スウィングで動くもの．
+ * 判定は両手の音で行う（片手再生でも同じ鳴り方にするため）．
+ * @param notes 両手の音（位置と長さは拍数．スウィングを掛ける前）
+ * @param stopTimes カーソルの止まる位置（拍数．スウィングを掛ける前）
+ * @param measures 再生順の小節（頭の位置の順）
+ * @param segments 位置の順に並べたスウィングの切り替わり
+ */
+export function swingExemptTimes(
+  notes: readonly { time: number; duration: number }[],
+  stopTimes: readonly number[],
+  measures: readonly MeasureInfo[],
+  segments: readonly SwingSegment[],
+): number[] {
+  if (segments.length === 0) return []
+  const points = uniqueSortedBeats([
+    ...notes.flatMap((note) => [note.time, note.time + note.duration]),
+    ...stopTimes,
+  ])
+  const exempt: number[] = []
+  for (const unit of points) {
+    const swung = swingTime(unit, measures, segments)
+    if (isSameBeat(swung, unit)) continue
+    if (hasBeatBetween(points, Math.min(unit, swung), Math.max(unit, swung))) exempt.push(unit)
+  }
+  for (const note of notes) {
+    const start = note.time
+    const end = note.time + note.duration
+    const swungStart = swingTime(start, measures, segments)
+    // 後ろへ動かすと，頭が終わりに追いつく（長さが 0 以下になる）
+    if (swungStart > start + BEAT_EPSILON && end < swungStart + BEAT_EPSILON) exempt.push(start)
+    const swungEnd = swingTime(end, measures, segments)
+    // 前へ動かすと，終わりが頭に追いつく
+    if (swungEnd < end - BEAT_EPSILON && start > swungEnd - BEAT_EPSILON) exempt.push(end)
+  }
+  return uniqueSortedBeats(exempt)
+}
+
+/** 拍数を位置の順に並べ，同じ位置（isSameBeat）のものを 1 つにする */
+function uniqueSortedBeats(times: readonly number[]): number[] {
+  const sorted = [...times].sort((a, b) => a - b)
+  const unique: number[] = []
+  for (const time of sorted) {
+    const last = unique[unique.length - 1]
+    if (last === undefined || !isSameBeat(last, time)) unique.push(time)
+  }
+  return unique
+}
+
+/** 位置の順に並んだ拍数のうち，最初に lower より大きい（同じ位置を除く）ものの添字．無ければ長さ */
+function firstIndexAbove(sorted: readonly number[], lower: number): number {
+  let low = 0
+  let high = sorted.length
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    const value = sorted[middle]
+    if (value !== undefined && value < lower + BEAT_EPSILON) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  return low
+}
+
+/** 位置の順に並んだ拍数に，lower と upper の間（両端とその同じ位置を除く）のものがあるか */
+function hasBeatBetween(sorted: readonly number[], lower: number, upper: number): boolean {
+  const value = sorted[firstIndexAbove(sorted, lower)]
+  return value !== undefined && value < upper - BEAT_EPSILON
+}
+
+/** 位置の順に並んだ拍数に，time と同じ位置のものがあるか */
+function hasSameBeat(sorted: readonly number[], time: number): boolean {
+  const value = sorted[firstIndexAbove(sorted, time - 2 * BEAT_EPSILON)]
+  return value !== undefined && isSameBeat(value, time)
 }
 
 /** 位置を含む小節（頭 ≦ 位置 < 終わり）．二分探索で探す．どの小節にも入らなければ null */

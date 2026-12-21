@@ -29,6 +29,7 @@ const MIDI = {
   F5: 77,
   G5: 79,
   A5: 81,
+  C6: 84,
 } as const
 
 /** 比べるときに丸める桁（拍数の小数の誤差を無視する．toBeCloseTo の既定の桁より細かい） */
@@ -438,6 +439,37 @@ test.describe('テンポの書かれていない楽譜（no-tempo.musicxml）', 
       [2, 0],
       [4, 1],
     ])
+  })
+})
+
+test.describe('テンポが 0 と書かれたトレモロの楽譜（tempo-zero-tremolo.musicxml）', () => {
+  test('書かれたテンポ 0 は書かれていないものとして扱い，テンポは曲頭の ♩=120 だけになる', async ({
+    page,
+  }) => {
+    const score = await load(page, 'tempo-zero-tremolo.musicxml')
+    expect(temposOf(score)).toEqual([[0, 120]])
+  })
+
+  test('トレモロの音は，すべて有限の時刻と正の長さで入る', async ({ page }) => {
+    const score = await load(page, 'tempo-zero-tremolo.musicxml')
+    expect({
+      hasNotes: score.notes.length > 0,
+      allValid: score.notes.every(
+        (n) => Number.isFinite(n.time) && Number.isFinite(n.duration) && n.duration > 0,
+      ),
+    }).toEqual({ hasNotes: true, allValid: true })
+  })
+
+  test('♩=120 で 2 拍のオクターブ（C5・C6）のトレモロは，8 分で C5 と C6 を交互に 4 打する', async ({
+    page,
+  }) => {
+    const score = await load(page, 'tempo-zero-tremolo.musicxml')
+    expect(
+      score.notes
+        .filter((n) => n.time < 2 - 1e-6)
+        .sort((a, b) => a.time - b.time)
+        .map((n) => n.midi),
+    ).toEqual([MIDI.C5, MIDI.C6, MIDI.C5, MIDI.C6])
   })
 })
 

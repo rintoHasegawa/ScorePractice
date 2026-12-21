@@ -20,6 +20,7 @@ interface GisTokenResponse {
   scope?: string
   error?: string
   error_description?: string
+  error_uri?: string
 }
 
 /** GIS の error_callback に渡る値（type は popup_failed_to_open・popup_closed・unknown） */
@@ -122,6 +123,21 @@ function expiresInSecOf(response: GisTokenResponse): number {
   return Number.isFinite(value) && value > 0 ? value : 0
 }
 
+/**
+ * TokenResponse から，AppError の cause に入れてよい項目（error・error_description・error_uri・scope）だけを抜き出す．
+ * cause は console.error に出るため，アクセストークンを含めない（error-handling.md「ログ」）
+ */
+function tokenResponseForCause(
+  response: GisTokenResponse,
+): Omit<GisTokenResponse, 'access_token' | 'expires_in'> {
+  return {
+    error: response.error,
+    error_description: response.error_description,
+    error_uri: response.error_uri,
+    scope: response.scope,
+  }
+}
+
 /** TokenResponse の error を，利用者に見せるメッセージにする */
 function tokenErrorMessageOf(error: string): string {
   if (error === 'access_denied') return ACCESS_DENIED_MESSAGE
@@ -148,18 +164,26 @@ async function requestToken(clientId: string): Promise<HeldToken> {
           if (typeof response.error === 'string' && response.error.length > 0) {
             reject(
               new AppError('drive-sign-in-failed', tokenErrorMessageOf(response.error), {
-                cause: response,
+                cause: tokenResponseForCause(response),
               }),
             )
             return
           }
           const accessToken = response.access_token
           if (typeof accessToken !== 'string' || accessToken.length === 0) {
-            reject(new AppError('drive-sign-in-failed', CLIENT_ID_MESSAGE, { cause: response }))
+            reject(
+              new AppError('drive-sign-in-failed', CLIENT_ID_MESSAGE, {
+                cause: tokenResponseForCause(response),
+              }),
+            )
             return
           }
           if (!gis.hasGrantedAllScopes(response, DRIVE_READONLY_SCOPE)) {
-            reject(new AppError('drive-sign-in-failed', SCOPE_MISSING_MESSAGE, { cause: response }))
+            reject(
+              new AppError('drive-sign-in-failed', SCOPE_MISSING_MESSAGE, {
+                cause: tokenResponseForCause(response),
+              }),
+            )
             return
           }
           resolve({

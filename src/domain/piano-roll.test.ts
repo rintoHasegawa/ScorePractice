@@ -692,6 +692,16 @@ describe('pianoRollFrameOf: 小節線と拍の線', () => {
     const beats = frameOf(score).beatLines.map((line) => line.time)
     expect(beats).toEqual([0.5, 1, 1.5, 2, 2.5])
   })
+
+  test('弱起の小節の拍の線は，メトロノームと同じく小節の終わりから数えた拍に引く', () => {
+    // 4/4 で 1.5 拍の弱起: 4 拍目は 0.5（小節の頭から数えた 1.0 ではない）
+    const score: PlaybackScore = {
+      ...fourMeasures(),
+      measures: [measureAt(0, 0, 1.5), measureAt(1, 1.5), measureAt(2, 5.5)],
+    }
+    const beats = frameOf(score).beatLines.map((line) => line.time)
+    expect(beats).toEqual([0.5, 2.5, 3.5, 4.5, 6.5, 7.5, 8.5])
+  })
 })
 
 describe('pianoRollFrameOf: ループ', () => {
