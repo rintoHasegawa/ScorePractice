@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import type { CDPSession, Locator, Page } from '@playwright/test'
 import type { MeasureBox } from '../../src/domain/measure-hit.ts'
 import type { TempoMark } from '../../src/domain/playback-score.ts'
-import { requireRecord } from './playback.ts'
+import { openPractice, requireRecord } from './playback.ts'
 import type { PlaybackRecord, PracticeParts } from './playback.ts'
 import { settingsParts, tapMeasure } from './practice.ts'
 import { openTouchSession } from './touch.ts'
@@ -122,6 +122,16 @@ export async function configure(
   }
   await s.closeButton.click()
   await expect(s.dialog).toBeHidden()
+}
+
+/** 時間を短くするための基準テンポ（上限） */
+export const FAST_BASE_BPM = 300
+
+/** 楽譜を練習モードで開き，基準テンポを上げてカウントを切る（時間を短くする） */
+export async function openFast(page: Page, fileName: string): Promise<PracticeParts> {
+  const parts = await openPractice(page, fileName)
+  await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
+  return parts
 }
 
 /** 設定画面の「再生前のカウント」のスイッチ */

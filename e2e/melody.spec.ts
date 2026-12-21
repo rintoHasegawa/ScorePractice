@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
 import type { Hand } from '../src/domain/playback-score.ts'
 import { addFiles, expectHomeScreen, fixtureAs, openFromList } from './helpers/library.ts'
-import { configure, requireLoopRecord, setLoop } from './helpers/loop.ts'
+import { FAST_BASE_BPM, configure, openFast, requireLoopRecord, setLoop } from './helpers/loop.ts'
 import { openPractice, practiceParts, requireRecord, secondsBetween } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
 import { play, scoreOf, settingsParts, waitUntilStopped } from './helpers/practice.ts'
@@ -53,9 +53,6 @@ const FIRST_MELODY_MIDI = 72
 /** 最後のメロディの音（4 小節目の全音符 C5．12 拍目から 4 拍） */
 const LAST_MELODY_NOTE = { midi: 72, time: 12 } as const
 
-/** 時間を短くするための基準テンポ（上限） */
-const FAST_BASE_BPM = 300
-
 /** 最後まで再生して止まるのを待つ時間（ミリ秒．音源の読み込みを含む） */
 const END_TIMEOUT_MS = 50_000
 
@@ -83,13 +80,6 @@ function melodyButton(page: Page): Locator {
 async function toggleMelody(page: Page, parts: PracticeParts, isEnabled: boolean): Promise<void> {
   await melodyButton(page).click()
   await expect(parts.mode).toHaveAttribute('data-melody', String(isEnabled))
-}
-
-/** 楽譜を開き，基準テンポを上げてカウントを切る（時間を短くする） */
-async function openFast(page: Page, fileName: string): Promise<PracticeParts> {
-  const parts = await openPractice(page, fileName)
-  await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-  return parts
 }
 
 /** 手の切り替えを選び，反映されるのを待つ */

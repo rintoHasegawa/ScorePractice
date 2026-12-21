@@ -3,10 +3,9 @@ import type { Page } from '@playwright/test'
 import { GRACE_NOTE_BEATS, GRACE_VELOCITY } from '../src/domain/grace-notes.ts'
 import type { NoteEvent, PlaybackScore } from '../src/domain/playback-score.ts'
 import { TREMOLO_OVERLAP_SEC, tremoloPartScale } from '../src/domain/tremolo.ts'
-import { configure, requireLoopRecord, secondsAt, setLoop } from './helpers/loop.ts'
+import { FAST_BASE_BPM, openFast, requireLoopRecord, secondsAt, setLoop } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
-import { openPractice, requireRecord } from './helpers/playback.ts'
-import type { PracticeParts } from './helpers/playback.ts'
+import { requireRecord } from './helpers/playback.ts'
 import { play, scoreOf, settingsParts, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
 import { openTouchSession } from './helpers/touch.ts'
 
@@ -22,9 +21,6 @@ import { openTouchSession } from './helpers/touch.ts'
 
 /** 拍数を比べる桁（toBeCloseTo の桁） */
 const BEAT_DIGITS = 6
-
-/** 時間を短くするための基準テンポ（上限） */
-const FAST_BASE_BPM = 300
 
 /** テスト用の奏法の楽譜のテンポ */
 const SCORE_BPM = 120
@@ -67,13 +63,6 @@ function notesBetween(score: PlaybackScore, from: number, to: number): NoteEvent
 /** 柔らかい音色の音（トレモロの打ち直し・グリッサンドの途中の音） */
 function softNotes(notes: readonly NoteEvent[]): NoteEvent[] {
   return notes.filter((n) => n.isSoft === true)
-}
-
-/** 楽譜を開き，基準テンポを上げてカウントを切る（時間を短くする） */
-async function openFast(page: Page, fileName: string): Promise<PracticeParts> {
-  const parts = await openPractice(page, fileName)
-  await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-  return parts
 }
 
 test.describe('装飾音（grace-notes.musicxml）', () => {
