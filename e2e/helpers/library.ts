@@ -178,3 +178,13 @@ export async function chooseScoreFile(
   await expect(dialog).toBeHidden()
   await waitUntilIdle(page)
 }
+
+/** ホーム画面の「知らせ」の表示 */
+export function notice(page: Page): Locator {
+  return page.getByTestId('home-notice')
+}
+
+/** ホーム画面のエラーのメッセージ（1 件ずつ） */
+export function homeErrorItems(page: Page): Locator {
+  return page.getByTestId('home-error')
+}

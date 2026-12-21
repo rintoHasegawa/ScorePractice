@@ -7,8 +7,10 @@ import {
   chooseScoreFile,
   expectHomeScreen,
   fixtureAs,
+  homeErrorItems,
   homeScreen,
   listedTitles,
+  notice,
   openFromList,
   openScoreActions,
   scoreItem,
@@ -24,7 +26,7 @@ import {
   reviewItems,
 } from './helpers/import.ts'
 import { fixturePath } from './helpers/notation.ts'
-import { outputLevelOf, practiceParts, readRecord } from './helpers/playback.ts'
+import { loadedMeasureOrder, outputLevelOf, practiceParts, readRecord } from './helpers/playback.ts'
 import { play, waitForStep } from './helpers/practice.ts'
 
 // ライブラリ（SPEC_01「画面の構成」「ホーム画面 > ライブラリ」「読み込めるファイル」，SPEC_02「保存」）を確かめる．
@@ -52,16 +54,6 @@ const SILENT_LEVEL = 0.001
 /** 曲名を 100 文字を超えるものにするための長さ */
 const TOO_LONG_TITLE_LENGTH = 101
 
-/** 「知らせ」の表示 */
-function notice(page: Page): Locator {
-  return page.getByTestId('home-notice')
-}
-
-/** ホーム画面のエラーのメッセージ（1 件ずつ） */
-function homeErrorItems(page: Page): Locator {
-  return page.getByTestId('home-error')
-}
-
 /** 楽譜画面の本体（data-mode に今のモード） */
 function scoreBody(page: Page): Locator {
   return page.getByTestId('score-body')
@@ -75,13 +67,6 @@ function modeButton(page: Page, name: '見るだけ' | '練習'): Locator {
 /** 見るだけモードのページ番号の表示 */
 function pageIndicator(page: Page): Locator {
   return page.getByTestId('pdf-page-indicator')
-}
-
-/** 練習モードで楽譜を読み終えるまで待ち，小節の再生順（data-measure-order）を返す */
-async function loadedMeasureOrder(page: Page): Promise<string> {
-  const mode = practiceParts(page).mode
-  await expect(mode).toHaveAttribute('data-status', 'loaded')
-  return (await mode.getAttribute('data-measure-order')) ?? ''
 }
 
 /** 同じ曲名（name）の PDF と MusicXML の組 */
