@@ -41,12 +41,12 @@
 
 Dependabot alerts（既知の脆弱性の検出）と Dependabot security updates（脆弱性を直す PR の自動作成）は，リポジトリごとに既定で OFF になっている．リポジトリを作成したら必ず有効化する．
 
-### 前提
+### 前提 (Prerequisites)
 
 - `gh auth login` 済みで，リポジトリの admin 権限を持つこと
 - カレントディレクトリがそのリポジトリの clone であること
 
-### 手順
+### 手順 (Procedure)
 
 1. リモートの有無を確認する
 
@@ -72,7 +72,7 @@ Dependabot alerts（既知の脆弱性の検出）と Dependabot security update
 
 ※ リポジトリの作成後に実行して確認済み（Dependabot alerts は 204，security updates は `{"enabled":true,"paused":false}`）．
 
-### うまくいかないとき
+### うまくいかないとき (Troubleshooting)
 
 | 症状 | 原因 | 対処 |
 | --- | --- | --- |
@@ -88,12 +88,12 @@ PWA のインストールとオフライン動作には HTTPS での配信が必
 - アプリの URL は `https://<ユーザー名>.github.io/<リポジトリ名>/` になり，URL を知っていれば誰でも開ける
 - 無料プランでは公開リポジトリが必要なため，コードも公開される．非公開にしたくなった場合は Cloudflare Pages への移行を検討する
 
-### 仕組み
+### 仕組み (How It Works)
 
 - `.github/workflows/deploy.yml` が，`main` に取り込まれるたびに `npm run check` → `npm run build` を実行し，通ったものだけを公開する（`docs/`・`.claude/`・Markdown だけの変更では動かない）
 - 配信パス（`/<リポジトリ名>/`）は，ワークフローが環境変数 `BASE_PATH` でビルドに渡す（`vite.config.ts` の `base`）．手元の開発では `/` のまま
 
-### GitHub 側の有効化
+### GitHub 側の有効化 (Enabling on GitHub)
 
 リポジトリを作成して `main` に push した後，ユーザーが 1 度だけ行う．
 

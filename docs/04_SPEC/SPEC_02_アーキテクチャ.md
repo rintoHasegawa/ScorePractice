@@ -128,7 +128,7 @@ interface PlaybackScore {
 - 譜表が 1 段しか無い MusicXML は，すべて右手として扱う．パートの役割は次節のとおり
 - 弱起（最初の小節が短い曲）は，`MeasureInfo.duration` が拍子より短い小節として表す
 
-### パートの役割の決め方
+### パートの役割の決め方 (Assigning Part Roles)
 
 - 楽譜にパートが 2 つ以上あり，その中に譜表が 2 段のパートがあれば，最初のそのパートをピアノとし，上の段を右手，下の段を左手，それ以外のパートの譜表をすべてメロディ（`hand: 'melody'`）とする
 - それ以外（パートが 1 つ，または 2 段のパートが無い）は，楽譜全体の譜表を上から通しで数え，1 段目を右手，それ以外を左手とする（ピアノの 2 段譜を前提とするため，深追いしない．メロディは無い）
@@ -136,7 +136,7 @@ interface PlaybackScore {
 - 装飾音の手も，書かれた譜表で同じように決める．トレモロの手の間の交互は同じ位置に右手と左手の両方のトレモロがあるときに行い，そのときメロディのトレモロの音は右手と同じ組として扱う（メロディのトレモロが同じ位置のピアノのトレモロとまとめて打たれるのは，深追いしない）
 - メロディの音の有無は `src/domain/melody.ts` の `hasMelody` で調べる．カーソルの止まる位置（`steps`）は，メロディの段の音符・休符の位置も含めて作る（メロディのオン・オフでは変えない）
 
-### コード名の取り出し
+### コード名の取り出し (Extracting Chord Symbols)
 
 - OSMD は `<harmony>` を，読んだ時点の小節の中の位置（直後の音符の位置）の，その段の `SourceStaffEntry.ChordContainers`（`ChordSymbolContainer`）に入れる．その位置に音符が無い段でも，音符の無い `SourceStaffEntry` を作って入れる．カーソルの反復子は音符の無い位置に止まらないため，再生順にたどる中で小節に入るたびに，その小節（`SourceMeasure.VerticalSourceStaffEntryContainers`）のコード名を位置（`Timestamp`．小節の頭から）ごとに集める（`src/features/notation/score-walk.ts`）．繰り返しで 2 度通る小節のコード名は 2 度入る
 - 根音は `RootPitch`，ベース音は `BassPitch`（音名 `FundamentalNote` と変化記号の半音の数 `AccidentalHalfTones` から 0〜11 にする），種類は `ChordKind`（OSMD の `ChordSymbolEnum`．`'minorseventh'` のような名前を MusicXML の `kind` の値にそろえる．`src/domain/chords.ts` の `chordKindOf`）
@@ -148,7 +148,7 @@ interface PlaybackScore {
   - OSMD の知らない `<kind>` の値は種類が読めず（表示は根音だけ），長三和音として鳴らす
   - `<root>` の無い `<harmony>`（N.C. を `<root>` 無しで書いたもの等）は OSMD が読まない（表示も再生もされない）．N.C. は MuseScore の書き出しと同じく `<root>` を置き `<kind>none</kind>` とする．ローマ数字（`<numeral>`）のコードは根音が無いため鳴らさない
 
-### 奏法の取り出しと展開
+### 奏法の取り出しと展開 (Extracting and Expanding Techniques)
 
 装飾音・スウィング・トレモロ・グリッサンド（SPEC_01「奏法の再生」）は，再生用データを作る段階で鳴らす音に展開して `notes` に入れる．再生の仕組み（片手再生・ループ・途中からの再生）は変えない．`steps` は増やさない（スウィングでは時刻だけ動かす）．
 
@@ -167,7 +167,7 @@ interface PlaybackScore {
 - トレモロの打ち直しは，同じ高さの次の打と 0.11 秒だけ重ねる．Sampler は同じ高さの音をまとめて止めるため，柔らかい音色の Sampler を 3 つ用意し，高さごとに順に使い回す（重ねた前の打の鳴り終わりで，次の打まで止まらないようにする．下記「再生の仕組み」）
 - 装飾音は小節の頭より前に出さない．区間ループと途中からの再生は音を鳴り始める位置の小節で選ぶため，前の小節にはみ出すと，装飾音だけが取り残されたり鳴らなかったりするため
 
-### 区間ループの扱い
+### 区間ループの扱い (Section Loop Handling)
 
 ループの範囲は楽譜上の小節（`sourceIndex`）の開始と終了で持つ．繰り返し記号を含む範囲でも楽譜の並び順どおりに 1 回ずつ再生する（SPEC_01）ため，ループ中は，範囲内の小節を楽譜の順に並べ直した再生用データを別に作って使う．この並べ直しは `src/domain/` の純粋な関数として書く（`src/domain/loop-playback.ts`）．
 
@@ -205,7 +205,7 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 - 途中の位置から始めるとき，その位置がある 1 回の途中なら（`chordStrikeIndexToResume`），始める位置にその 1 回を鳴らす予約を 1 度きり（`scheduleOnce`）入れる．鳴り終わりはその 1 回のもとの予約で止まる．ループの頭は，ループ用の再生用データの頭にコードが置かれるため，ふだんの予約で鳴る
 - 再生中にオンにしたときは，その位置の 1 回をすぐ鳴らし，オフにしたときは鳴っているコードをすぐ止める．ループで頭に戻るとき（`loop`）と停止のときも止める
 
-### 再生エンジンと画面の関係
+### 再生エンジンと画面の関係 (Engine and UI)
 
 再生エンジンは React の外に置く 1 つのオブジェクトとし，画面からは次の形で使う．
 
@@ -226,7 +226,7 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 
 ※ ブラウザは，利用者が画面を操作するまで音を鳴らせない．音源の読み込みと音の開始は，最初に再生ボタンが押されたときに行う．
 
-### e2e のテストのための口（再生）
+### e2e のテストのための口（再生） (E2E Test Hooks: Playback)
 
 - 開発時だけ `window.__scorePracticePlayback`（`src/features/playback/tone-player.ts` の `PlaybackDebugLog`）に，鳴らした音・カーソルの移動・クリック音・コード・ループで頭に戻った時刻を記録する．本番のビルドには含めない
   - 鳴らした音（`notes`）の `hand` は受け持ち（`right`・`left`・`melody`）．メロディの音は `melody` で見分ける．再生中にメロディをオンにして途中から鳴らした音は，オンにした時刻（`audioTime`）で記録する
@@ -253,7 +253,7 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 - ループ範囲の色付けは，範囲内の小節の表示位置を段ごとにまとめた四角形とする（段をまたぐ範囲は段ごとに分かれる）．計算は `src/domain/loop-range.ts`
 - 画面の幅が変わったら描き直す（位置の情報も取り直す）
 
-### e2e のテストのための口（楽譜表示）
+### e2e のテストのための口（楽譜表示） (E2E Test Hooks: Notation)
 
 - 開発時だけ `window.__scorePracticeNotation.measureBoxes()`（`src/features/notation/NotationViewer.tsx` の `NotationDebugHandle`）が，小節ごとの表示位置（`MeasureBox`: 楽譜上の小節の通し番号と，`data-testid="notation-sheet"` の要素の左上からの px の四角形）を返す．e2e のテストで小節をタップする座標を求めるのに使う．本番のビルドには含めない
 
@@ -261,7 +261,7 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 
 SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示」を実現する．
 
-### 部品の分け方
+### 部品の分け方 (Components)
 
 | 部分 | 置き場所 | 役割 |
 | --- | --- | --- |
@@ -271,18 +271,18 @@ SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示�
 | 描画と指の操作 | `src/features/piano-roll/` | canvas（2D）への描画（`draw-piano-roll.ts`），アニメーションとドラッグ（`PianoRoll.tsx`）．外部ライブラリは使わない |
 | つなぎ | `src/screens/score/PracticeRollPane.tsx` | 再生エンジンの再生位置・設定を落ちる音符の表示に渡し，ドラッグを終えた位置を再生エンジンの位置の移動（`seek`）に直す |
 
-### 設定の保存
+### 設定の保存 (Settings Storage)
 
 - 表示は曲ごとの設定 `PracticeSettings` の `view?: PracticeView` に持つ（`ScoreSettings` は `PracticeSettings` を `extends` するため，そのまま保存される）
 - 省略されていれば既定値（楽譜）とする（`practiceViewOf`）．`normalizeScoreSettings` は，保存されていた値が知っている値なら残し，無い・知らない値なら項目を省く（既定値に直すのと同じ）．表示の項目が無い既存の保存データは，そのまま楽譜の表示で開く
 
-### 表示の組み立て
+### 表示の組み立て (Layout)
 
 - 楽譜の表示部品（OSMD）は，どの表示でも作ったままにする（作り直すと再生用データが作り直され，再生が止まるため）．落ちる音符だけの表示では，楽譜を同じ幅のまま後ろに隠す（幅が変わらないため描き直しも起きない）
 - 半々は，楽譜と落ちる音符の領域を同じ高さで上下に並べる（CSS の flex で 1:1）
 - 楽譜の表示（既定）では，画面の作り（DOM の構造・大きさ）は落ちる音符の表示を足す前と同じ（落ちる音符の領域を置かない）
 
-### 位置と時刻
+### 位置と時刻 (Position and Time)
 
 - 表示する並びは，ループなしなら読み込んだ再生用データ，ループ中は再生エンジンと同じループ用の再生用データ（`buildLoopPlayback`．範囲の頭 = 0 拍）とする（鳴る順のとおりに見せるため）．小節番号は楽譜上の小節の通し番号に，弱起があれば 0，無ければ 1 を足す
 - 帯の位置は拍数から求める: 位置 t（拍数）の音の帯の下端は，鍵盤の上端から (t − 再生位置) × 縮尺 だけ上
@@ -291,11 +291,11 @@ SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示�
 - 再生中は，`requestAnimationFrame` で 1 フレームごとに再生エンジンの `getPositionBeats()` を読んで描く（React の state は更新しない）．`getPositionBeats()` は，音を鳴らす部分（`tone-player.ts` の `currentBeat()`）が，再生の時計（Transport）の今耳に届いている時刻（AudioContext の `currentTime`）での位置を拍数で返したもの．予約した音と同じ時刻の物差しで読むため，帯が鍵盤に届く時刻と音が鳴る時刻がそろう．ループ中は範囲の終わりを越えた値を頭からの位置に直す
 - 端末の画素密度（`devicePixelRatio`）に合わせた画素数で描く．領域の大きさの変化（`ResizeObserver`）で描き直す
 
-### ドラッグでの位置の移動
+### ドラッグでの位置の移動 (Drag to Seek)
 
 - 指の移動量（px）を縮尺で割って拍数に直し，0〜並びの終わりに収める（`positionAfterDrag`）．指を離したら一番近い小節の頭に吸い付け，その小節で最初にカーソルが止まる位置（steps の添字．ループ中は元の steps の添字に直す）を再生エンジンの `seek` に渡す（`rollSeekTargetOf`）
 
-### e2e のテストのための口
+### e2e のテストのための口（落ちる音符） (E2E Test Hooks: Piano Roll)
 
 - `practice-mode` の `data-view`（`score`・`roll`・`split`）
 - 落ちる音符の領域 `data-testid="piano-roll"`: `data-lowest-midi`・`data-highest-midi`（鍵盤の範囲），`data-position-beats`（今の再生位置．表示する並びの拍数．再生中は 0.1 秒に 1 回だけ書き換える），`data-active-midis`（今色を付けている鍵．カンマ区切り），`data-active-melody-midis`（そのうちメロディの色で光らせている鍵．カンマ区切り）．canvas は `data-testid="piano-roll-canvas"`
@@ -406,7 +406,7 @@ interface ScoreSettings {
 - Service Worker（`vite-plugin-pwa` が生成）は，保存したアプリのファイルと同じオリジンの画面の移動しか扱わず，`runtimeCaching` も無いため，`accounts.google.com`・`www.googleapis.com` への通信には手を出さない（`vite.config.ts` に注記）
 - クライアント ID・フォルダ ID はソースコード・ドキュメントに書かない（公開リポジトリのため．利用者が設定のダイアログで入れる）
 
-### e2e のテストのための口（ドライブとの同期）
+### e2e のテストのための口（ドライブとの同期） (E2E Test Hooks: Drive Sync)
 
 - ボタンは `data-testid="drive-sync-button"`（「ドライブと同期」）と `data-testid="drive-settings-button"`（「ドライブの設定」）
 - 設定のダイアログは `data-testid="drive-settings-dialog"`．入力は `drive-settings-client-id`・`drive-settings-folder`，検査のメッセージは `drive-settings-client-id-error`・`drive-settings-folder-error`，ボタンは `drive-settings-save`（「保存して同期」または「保存」）・`drive-settings-cancel`
@@ -414,7 +414,7 @@ interface ScoreSettings {
 - 確認の一覧・結果のメッセージ・`data-import-count` は「フォルダから追加」と同じ（下の「e2e のテストのための口（ライブラリ）」）
 - Google への通信は Playwright の `page.route` で差し替える．`https://accounts.google.com/gsi/client` に，`window.google.accounts.oauth2`（`initTokenClient(config)` が `requestAccessToken()` を持つものを返し，`config.callback({ access_token, expires_in, scope })` か `config.error_callback({ type })` を呼ぶ．`hasGrantedAllScopes(response, scope)`）を置く JavaScript を返す．`https://www.googleapis.com/drive/v3/files**` に Drive API の応答（JSON・ファイルの中身）を返す
 
-### e2e のテストのための口（ライブラリ）
+### e2e のテストのための口（ライブラリ） (E2E Test Hooks: Library)
 
 - 「フォルダから追加」のボタンは `data-testid="add-folder-button"`，フォルダを選ぶ入力欄（隠れている `<input type="file" webkitdirectory>`）は `data-testid="add-folder-input"`（Playwright の `setInputFiles` にフォルダのパスを渡す）
 - 取り込みの確認の一覧は `data-testid="import-review-dialog"`．区分ごとに `data-testid="import-review-section-<区分>"` と件数 `data-testid="import-review-count-<区分>"`（`data-count`）を置く（区分は `new`・`changed`・`unchanged`・`duplicate`）

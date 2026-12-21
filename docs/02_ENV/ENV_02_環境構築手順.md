@@ -22,21 +22,21 @@
 
 ## 手順 (Procedure)
 
-### リポジトリの取得
+### リポジトリの取得 (Cloning the Repository)
 
 ```bash
 git clone <リポジトリの URL>
 cd ScorePractice
 ```
 
-### GitHub CLI のログイン
+### GitHub CLI のログイン (GitHub CLI Login)
 
 ```bash
 gh auth login
 gh auth status   # ログイン済みと表示されることを確認する
 ```
 
-### 依存パッケージのインストール
+### 依存パッケージのインストール (Installing Dependencies)
 
 ```bash
 npm ci
@@ -45,7 +45,7 @@ npm ci
 - `package-lock.json` に固定されたバージョンがそのまま入る
 - 依存を追加・更新するときだけ `npm install <パッケージ名>` を使う
 
-### 疎通確認
+### 疎通確認 (Smoke Test)
 
 ```bash
 npm run check   # 型チェック・lint・整形の確認・テストをまとめて実行する
@@ -56,7 +56,7 @@ npm run dev     # 開発サーバーを起動する
 - `npm run dev` の後，Windows のブラウザで `http://localhost:5173/` を開き，「ScorePractice」と表示されれば成功
 - 止めるときは，起動した端末で `Ctrl + C` を押す
 
-### 動作確認用の楽譜の配置
+### 動作確認用の楽譜の配置 (Placing Sample Scores)
 
 - 手持ちの楽譜（PDF・MusicXML）は `samples/` に置く
 - `samples/` は git の対象外（市販の楽譜を含むため，リポジトリに入れない）．環境を作り直すときは自分でコピーし直す
@@ -65,7 +65,7 @@ npm run dev     # 開発サーバーを起動する
 
 `.devcontainer/devcontainer.json` に開発用コンテナの設定がある．Docker Desktop と VS Code（拡張機能 Dev Containers）があれば，上記の「前提」のツールを個別に入れなくても同じ環境が立ち上がる．
 
-### コンテナに入っているもの
+### コンテナに入っているもの (Container Contents)
 
 | ツール | 確認済みのバージョン（2026-12-11） |
 | --- | --- |
@@ -76,7 +76,7 @@ npm run dev     # 開発サーバーを起動する
 | Claude Code | 2.1.337 |
 | Python 3 | 3.13.5（Claude Code のフックが使う） |
 
-### 手順
+### 手順 (Procedure)
 
 1. Docker Desktop を起動しておく
 2. VS Code でリポジトリを開き，コマンドパレットから「Dev Containers: Reopen in Container」を実行する
@@ -85,13 +85,13 @@ npm run dev     # 開発サーバーを起動する
 4. コンテナの中で `gh auth login` と Claude Code のログインを 1 度行う（ログイン状態はボリュームに保存され，コンテナを作り直しても残る）
 5. 「疎通確認」のコマンドを実行する．開発サーバーのポート（5173・4173）は VS Code が Windows 側へ転送する
 
-### 確認したこと・していないこと
+### 確認したこと・していないこと (Verified and Unverified)
 
 - 確認済み: Dev Containers の CLI（`npx @devcontainers/cli up --workspace-folder .`）でのビルドと起動，コンテナ内での `npm run check`・`npm run build`，Claude Code のフックの起動（`run_python.sh`）
 - 確認済み: コンテナ内での `gh`・Claude Code のログインと，ログイン後の `npm run check`
 - ※ 未検証: VS Code からの起動，ポート転送でのブラウザ表示（対話操作のため）
 
-### 注意点
+### 注意点 (Notes)
 
 - `node_modules/` は WSL2 側とコンテナで同じフォルダを共有する．どちらも Linux（x64）のため，そのまま両方で動くことを確認した
 - 使う機能（features）のバージョンは `.devcontainer/devcontainer-lock.json` に固定される．このファイルはコミットする
@@ -165,7 +165,7 @@ Claude Code から Google ドライブのコネクタ（`/mcp` の「claude.ai G
 - 制限が効くのは，このリポジトリで動かす Claude Code だけである．コネクタ自体はドライブ全体を読めるので，claude.ai のチャットや他のリポジトリには効かない
 - フックのテスト: `python3 -B -m unittest discover -s .claude/hooks/tests`
 
-### 変換した楽譜の自動保存
+### 変換した楽譜の自動保存 (Auto-saving Converted Scores)
 
 `/convert-score` は，設定がオンのとき，変換と検査が済んだ楽譜（`.mxl`・元の PDF・修正の記録）を，ドライブの曲ごとのフォルダに置く．設定ファイルは `.claude/convert-score.local.json`（git の対象外）．
 
