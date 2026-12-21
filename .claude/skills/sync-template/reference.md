@@ -14,7 +14,7 @@
 ステップ 5.2 で定義する．以降のすべての処理が依存する:
 
 ```bash
-MERGE_FILES=(".gitignore" "CLAUDE.md" "docs/PROGRESS.md" ".gitattributes" ".claude/settings.json" ".claude/template-overrides.md")
+MERGE_FILES=(".gitignore" "CLAUDE.md" ".gitattributes" ".claude/settings.json" ".claude/template-overrides.md")
 SKIP_FILES=("README.md" ".claude/tests/" ".github/workflows/hooks-ci.yml" ".github/workflows/template-tests.yml")   # 末尾 / はディレクトリ配下すべてを対象にする
 TEAM_LAYER_FILES=(
   "docs/01_GUIDE/GUIDE_03_チーム開発ルール.md"
@@ -184,7 +184,7 @@ done
 
 ## 通常コピーループ (Copy Loop)
 
-ステップ 5.3 で実行する．判定は「同期対象外 → solo のチーム層 → マージ必須（既存あり）→ 台帳登録（既存あり）→ 未登録改変 → `cp`」の順．`cp` しなかったものはそれぞれ後段で処理する．なお `.claude/project-mode`・`.claude/project-board`・`.claude/verify-profile.md`・`.claude/repo-access.json` 等のプロジェクト所有ファイルはテンプレートに含まれないため `$CHANGED_ENTRIES` に現れず，本ループでも削除処理でも触れない（テンプレートリポジトリにこれらの実体を置かないこと）:
+ステップ 5.3 で実行する．判定は「同期対象外 → solo の team 層 → マージ必須（既存あり）→ 台帳登録（既存あり）→ 未登録改変 → `cp`」の順．`cp` しなかったものはそれぞれ後段で処理する．なお `.claude/project-mode`・`.claude/project-board`・`.claude/verify-profile.md`・`.claude/repo-access.json` 等のプロジェクト所有ファイルはテンプレートに含まれないため `$CHANGED_ENTRIES` に現れず，本ループでも削除処理でも触れない（テンプレートリポジトリにこれらの実体を置かないこと）:
 
 ```bash
 echo "$CHANGED_ENTRIES" | while IFS=$'\t' read -r status file newfile; do
@@ -195,7 +195,7 @@ echo "$CHANGED_ENTRIES" | while IFS=$'\t' read -r status file newfile; do
       if is_skip_file "$file"; then
         continue
       fi
-      # solo モードではチーム層ファイルを完全スキップ（再配置しない）
+      # solo モードでは team 層ファイルを完全スキップ（再配置しない）
       if [ "$PROJECT_MODE" = "solo" ] && is_team_layer_file "$file"; then
         continue
       fi
@@ -273,7 +273,7 @@ done
    ```
 
    - 既存ファイル末尾に同じマーカーが既にある場合は，マーカー以降に追記して重複マーカーを作らない
-5. `git diff .gitignore` で結果を表示しユーザーに確認する
+5. `git diff .gitignore` で結果を表示する（承認の質問はしない．`SKILL.md` 冒頭のユーザーへの聞き方）
 
 ### `CLAUDE.md`
 
@@ -291,23 +291,9 @@ done
 
 3. セクションを以下の基準で分類する:
    - **共通セクション（テンプレート管理，更新対象）**: 「必須ルール」「エージェントチーム」「Git 運用」「ドキュメント」節など，テンプレートに由来する節
-   - **プロジェクト固有セクション（保持対象）**: 「プロジェクト名」「開発進捗」や，プロジェクトが追加した固有規約の節
+   - **プロジェクト固有セクション（保持対象）**: 「プロジェクト名」や，プロジェクトが追加した固有規約の節（「開発進捗」節は廃止されたため保持しない．「進捗記録の廃止に伴う移行」）
 4. テンプレート側で変更があった共通セクションのみを Edit で既存ファイルに反映する．プロジェクト固有セクションは一切触らない
-5. `git diff CLAUDE.md` で結果を表示しユーザーに確認する
-
-### `docs/PROGRESS.md`
-
-プロジェクト固有の進捗ログのため，**既存ファイルがある場合は内容を上書きしない**．テンプレート側の更新は骨組み（タイトル・案内コメント）に限定されるはずなので，差分があれば通知のみ行い手動マージを促す:
-
-1. 既存 `docs/PROGRESS.md` とテンプレート版 `$TEMP_DIR/docs/PROGRESS.md` を Read する
-2. 差分を表示する:
-
-   ```bash
-   diff -u docs/PROGRESS.md "$TEMP_DIR/docs/PROGRESS.md"
-   ```
-
-3. 差分がある場合，「⚠ テンプレート側の `docs/PROGRESS.md` 骨組みに変更があります．既存の追記内容を保持したまま骨組みを反映したい場合はファイルを直接編集してください．自動マージは行いません．」と通知する
-4. 既存ファイルが無い稀なケース（テンプレートを使わずに作られた古いプロジェクト等）に限り，テンプレート版をそのまま `cp` で配置する
+5. `git diff CLAUDE.md` で結果を表示する（承認の質問はしない）
 
 ### `.gitattributes`
 
@@ -317,7 +303,7 @@ done
    diff -u .gitattributes "$TEMP_DIR/.gitattributes"
    ```
 
-2. ユーザーに以下のいずれかを選ばせる:
+2. `AskUserQuestion` でユーザーに以下のいずれかを選ばせる:
    - **上書き**: テンプレート版で既存を置換
    - **マージ**: 両者のルールを統合（具体的な統合内容は対話で決定）
    - **スキップ**: 既存ファイルを維持
@@ -341,11 +327,11 @@ done
    - 同一 hook の matcher 変更（例: `restrict_repo_access.py` の対象ツールに `NotebookEdit`・`PowerShell` を追加）もテンプレート版に合わせる．プロジェクトが独自に足したツール名があれば残す
    - solo モードで SessionStart(check_sync) が無い場合は，team 専用の配線を勝手に追加しない
 4. `hooks` 以外のキーも同じ方針でマージする．特に `permissions.allow` は，テンプレート側に追加されたルール（`Bash(gh pr merge:*)` 等．auto mode で ops-runner にマージを実行させるために必要）を既存へ追加し，プロジェクトが独自に足したルールは残す（削除しない）．`env` は，テンプレート側で増えた変数（`CLAUDE_CODE_SUBAGENT_MODEL` 等）を既存へ追加し，プロジェクトが独自に足した変数・値を変えた変数は残す
-5. `git diff .claude/settings.json` で結果を表示しユーザーに確認する．**permissions・`env` の変更はセッション再起動後に反映される**ため，追加があった場合は再起動が必要な旨をユーザーに伝える
+5. `git diff .claude/settings.json` で結果を表示する（承認の質問はしない）．**permissions・`env` の変更はセッション再起動後に反映される**ため，追加があった場合は再起動が必要な旨をユーザーに伝える
 
 ### `.claude/template-overrides.md`
 
-テンプレート改変台帳はプロジェクト固有の記録のため，**既存ファイルがある場合は内容を上書きしない**（`docs/PROGRESS.md` と同じ扱い）:
+テンプレート改変台帳はプロジェクト固有の記録のため，**既存ファイルがある場合は内容を上書きしない**:
 
 1. 差分を表示する:
 
@@ -356,6 +342,21 @@ done
 2. 差分が骨組み（説明文・記入例）のみであれば，「⚠ テンプレート側の `.claude/template-overrides.md` の説明文に変更があります．台帳の行を保持したまま反映したい場合はファイルを直接編集してください．自動マージは行いません」と通知する
 3. 既存ファイルが無い場合（本機能導入前に作られたプロジェクト）に限り，テンプレート版の雛形をそのまま `cp` で配置し，「台帳を新設しました．テンプレート由来ファイルを意図的に変更している箇所があれば登録してください（`.claude/rules/template-customization.md`）」と案内する
 
+## 進捗記録の廃止に伴う移行 (Migration: Retiring the Progress Log)
+
+テンプレートは，`CLAUDE.md` の「開発進捗」節（最新 1 行の上書き）・`docs/PROGRESS.md`（末尾への追記）・その運用ルール `.claude/rules/progress-log.md` による進捗記録を廃止し，記録を PR の本文・関係するドキュメント・Issue に振り分ける運用に変えた（GUIDE_02「作業記録の残し方」）．並行する PR がほぼ必ずこの 2 ファイルで競合する，ワークツリーで並行して作業すると「最新」が 1 つに決まらない，進捗ログが読み返されない，という理由による．
+
+ステップ 5.4 で，`$CHANGED_ENTRIES` に `D docs/PROGRESS.md` がある場合（この廃止を初めて取り込む同期），または前回までの同期で取り込み済みなのに `CLAUDE.md` に「開発進捗」節や `docs/PROGRESS.md` が残っている場合（以前の移行手順では `docs/PROGRESS.md` に更新停止の注記を付けて残していた）に，次のうち当てはまるものを行う．各手順の最後に `git diff` で結果を表示する（承認の質問はしない）．
+
+1. **`docs/PROGRESS.md`**: 中身を移すかを確認してから削除する（ファイルが無ければ何もしない）．中身は git の履歴に残り（`git log -- docs/PROGRESS.md` でたどれる），消しても失われない．一方，残すと `docs/` を読むエージェントが古い進捗を今の状態と取り違えるおそれがあるため，残さない
+   - 末尾の記録に，まだ済んでいない「次にやること」や，後々まで効く教訓が書かれていれば，一覧にしてユーザーに示し，Issue（`/task-create`）や関係するドキュメントへ移すかを `AskUserQuestion` で確認する（移すかどうか・どこへ移すかは Claude が決めない）
+   - 移し終えたら（移すものが無ければそのまま），削除してよいかを `AskUserQuestion` で確認する（選択肢: 削除する (Recommended)／残す）．上の確認と 1 回の `AskUserQuestion` にまとめてよい．以前の移行手順で更新停止の注記を付けて残したプロジェクトでも同じく確認する
+   - 削除する場合は `git rm docs/PROGRESS.md` で消す．ステップ 5.7 より前に消すため，削除候補の一覧に重ねて出ることはない
+   - 残す場合は何も書き足さない（ファイルが残っている間は，以後の同期でも確認する）
+2. **`CLAUDE.md` の「開発進捗」節**: 節ごと削除する（solo の「最新: ...」の形も，team 化で置いた Issues ポインタの形も）．「最新」行の内容は `git log` で追えるため移さない．代わりに入るテンプレートの「Git 運用」小節の 1 行（直近の流れは `git log` と `gh pr list --state merged` で見る）は，`CLAUDE.md` の通常のマージ（上記「`CLAUDE.md`」）で取り込まれる
+3. **`.claude/rules/progress-log.md`**: テンプレートから削除されたため，ステップ 5.7 の削除候補に出る．派生プロジェクトでも削除してよい（後継のルールファイルは無く，振り分けの正本は GUIDE_02）．台帳に `keep` で登録されている場合は自動で削除候補から外れるが，廃止された運用のルールであることを伝え，台帳の行と合わせて削除するかを `AskUserQuestion` で確認する
+4. **マージコミットのメッセージ設定**: この廃止を初めて取り込む同期でだけ行う．動機・設計判断を git 履歴に残すため，`.claude/skills/setup/reference.md`「マージコミットのメッセージ設定」の手順を実行する（Claude が `gh api` で行ってよい．CLAUDE.md「手動確認が必要な作業」の例外）．リモートが無い・権限が無い場合は，ステップ 8 の結果報告で手順を案内する
+
 ## 削除候補の抽出 (Deletion Candidates)
 
 ステップ 5.7 で，削除候補（D およびリネーム元）を抽出し，**ローカルに実在するファイルだけ**に絞る:
@@ -365,11 +366,12 @@ DELETIONS=$(echo "$CHANGED_ENTRIES" | awk -F'\t' '$1 == "D" {print $2} $1 ~ /^R/
 
 # ローカルに実在するファイルのみを削除候補に残す
 DELETIONS=$(echo "$DELETIONS" | while IFS= read -r f; do
-  [ -n "$f" ] && [ -f "$f" ] && echo "$f"
+  [ -z "$f" ] && continue
+  [ -f "$f" ] && echo "$f"
 done)
 ```
 
-この実在フィルタにより，テンプレート側のリネームや過去の移行でプロジェクトが持っていない旧パス，solo モードに配置されないチーム層ファイルは，削除確認に出ることなく自動的に除外される．台帳の方針による振り分け（`keep` は自動除外等）は `SKILL.md` ステップ 5.7 に従う．
+この実在フィルタにより，テンプレート側のリネームや過去の移行でプロジェクトが持っていない旧パス，solo モードに配置されない team 層ファイルは，削除確認に出ることなく自動的に除外される．`docs/PROGRESS.md` は，ステップ 5.4 の「進捗記録の廃止に伴う移行」で削除を確認して消すため，ここには出ない（移行時に残すを選んだ場合は，同じ同期で重ねて聞かないよう削除候補から外す）．台帳の方針による振り分け（`keep` は自動除外等）は `SKILL.md` ステップ 5.7 に従う．
 
 ## 台帳の整合チェック (Override Consistency Check)
 
