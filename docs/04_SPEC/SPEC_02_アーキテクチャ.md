@@ -253,6 +253,10 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 - ループ範囲の色付けは，範囲内の小節の表示位置を段ごとにまとめた四角形とする（段をまたぐ範囲は段ごとに分かれる）．計算は `src/domain/loop-range.ts`
 - 画面の幅が変わったら描き直す（位置の情報も取り直す）
 
+### e2e のテストのための口（楽譜表示）
+
+- 開発時だけ `window.__scorePracticeNotation.measureBoxes()`（`src/features/notation/NotationViewer.tsx` の `NotationDebugHandle`）が，小節ごとの表示位置（`MeasureBox`: 楽譜上の小節の通し番号と，`data-testid="notation-sheet"` の要素の左上からの px の四角形）を返す．e2e のテストで小節をタップする座標を求めるのに使う．本番のビルドには含めない
+
 ## 落ちる音符の表示（練習モード） (Piano Roll)
 
 SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示」を実現する．
