@@ -232,6 +232,7 @@ MusicXML から描いた楽譜を表示し，再生する．段の切れ目や�
 - コード名が 1 つも無い楽譜（N.C. だけの楽譜を含む）では，ボタンを押せない
 - 鳴らし方
   - コードが変わる位置で鳴らす．同じコードが続く間は，小節の頭ごとに鳴らし直す（ピアノの音は減衰するため）
+  - ただし，小節の頭の直前（1 拍以内．ちょうど 1 拍前を含む）でコードが変わったときは，その小節の頭では鳴らし直さない（次の小節を先取りして書かれたコードが，裏拍と小節の頭で 2 度続けて鳴るのを防ぐ）．弱起の小節の頭に書かれたコードも，弱起が 1 拍以内なら次の小節の頭で鳴らし直さない
   - 音の長さは，次に鳴らす位置（コードの変わり目・小節の頭）まで
   - 押さえ方: 根音（分数コードならベース音）を C2〜B2 に 1 つ置き，その上に構成音を C3〜B3 にまとめて置く．構成音はコードの種類（`<kind>`）で決める（major・minor・augmented・diminished・dominant・major-seventh・minor-seventh・diminished-seventh・augmented-seventh・half-diminished・major-minor・major-sixth・minor-sixth・dominant-ninth・major-ninth・minor-ninth・11th・13th の各種・suspended-second・suspended-fourth・power・pedal）．知らない種類は長三和音として鳴らす
   - テンション・変化音（`<degree>`．add9・♭5 等）は，最初の版では鳴らさない（表示はされる）
