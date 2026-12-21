@@ -1564,7 +1564,19 @@ describe('buildPlaybackScore: 装飾音', () => {
   })
 
   test('装飾音の強さは本来の音よりやや弱い', () => {
-    expect(GRACE_VELOCITY).toBeLessThan(1)
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 4)]),
+          position(1 / 4, [walkedNote(62, 1 / 4)], { graces: [{ staffIndex: 0, midis: [64] }] }),
+        ]),
+      ],
+    })
+    // 強さの省略はふつうの強さ（1）
+    const velocityOf = (midi: number): number =>
+      score.notes.find((n) => n.midi === midi)?.velocity ?? 1
+    expect(velocityOf(64)).toBeGreaterThan(0)
+    expect(velocityOf(64)).toBeLessThan(velocityOf(62))
   })
 
   test('装飾音でもカーソルの止まる位置は増やさない', () => {

@@ -303,6 +303,7 @@ test.describe('画面の点灯（API が無い環境）', () => {
   test('ホーム画面に戻れる', async ({ page }) => {
     await openFourPages(page)
     await backToHome(page)
+    await expectHomeScreen(page)
   })
 })
 

@@ -375,6 +375,9 @@ test.describe('曲名の変更', () => {
     await dialog.getByRole('button', { name: '変更する', exact: true }).click()
     await waitUntilIdle(page)
     await openFromList(page, '月光ソナタ')
+    await expect(
+      page.getByRole('heading', { level: 1, name: '月光ソナタ', exact: true }),
+    ).toBeVisible()
   })
 
   test('前後の空白は除かれた曲名になる', async ({ page }) => {

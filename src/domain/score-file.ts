@@ -1,7 +1,5 @@
 // 楽譜ファイル（PDF・MusicXML）の種類の判定と，開いた楽譜の形．
 // 対応する拡張子は SPEC_01「読み込めるファイル」に従う．
-import { AppError } from './app-error.ts'
-
 /** 楽譜ファイルの種類 */
 export type ScoreFileKind = 'pdf' | 'musicxml'
 
@@ -51,53 +49,9 @@ export function titleFromFileName(fileName: string): string {
   return fileName.slice(0, fileName.length - extension.length)
 }
 
-/**
- * 選ばれたファイルが，求める種類の楽譜として開けるかを確かめる．
- * 開けないときは，ファイル名と理由を含む AppError を投げる．
- * @param sizeBytes ファイルの大きさ（バイト）
- * @param expectedKind 利用者が押したボタンの種類（「PDF を開く」なら 'pdf'）
- */
-export function assertScoreFileOpenable(
-  fileName: string,
-  sizeBytes: number,
-  expectedKind: ScoreFileKind,
-): void {
-  const actualKind = detectScoreFileKind(fileName)
-  if (actualKind === null) {
-    throw new AppError(
-      'file-unsupported',
-      `「${fileName}」は読み込めない種類のファイルです．` +
-        `${describeKind('pdf')} か ${describeKind('musicxml')} のファイルを選んでください．`,
-    )
-  }
-  if (actualKind !== expectedKind) {
-    const actualLabel = SCORE_FILE_KIND_LABELS[actualKind]
-    throw new AppError(
-      'file-unsupported',
-      `「${fileName}」は ${SCORE_FILE_KIND_LABELS[expectedKind]} ではなく ${actualLabel} のファイルです．` +
-        `「${actualLabel} を開く」から選び直してください．`,
-    )
-  }
-  if (sizeBytes === 0) {
-    throw new AppError(
-      'file-unreadable',
-      `「${fileName}」は中身が空のため読み込めませんでした．ファイルを確かめて，選び直してください．`,
-    )
-  }
-}
-
 /** 「PDF（.pdf）」のような，種類と拡張子の説明 */
 function describeKind(kind: ScoreFileKind): string {
   return `${SCORE_FILE_KIND_LABELS[kind]}（${SCORE_FILE_EXTENSIONS[kind].join('，')}）`
-}
-
-/** 1 つのファイルから，開いている楽譜を作る */
-export function createOpenedScore(file: File, kind: ScoreFileKind): OpenedScore {
-  return {
-    title: titleFromFileName(file.name),
-    pdf: kind === 'pdf' ? file : null,
-    musicXml: kind === 'musicxml' ? file : null,
-  }
 }
 
 /** 楽譜に，そのモードで表示するファイルがあるか */

@@ -5,8 +5,7 @@ import type { PianoRollFrame } from '../../domain/piano-roll.ts'
 import type { Hand } from '../../domain/playback-score.ts'
 
 /**
- * 受け持ちごとの色．暗い背景の上で，右手は水色，左手は橙，メロディは緑にして，色みと明るさの両方を変える
- * （色覚に頼りすぎないため）．
+ * 受け持ちごとの色．暗い背景の上で，右手は水色，左手は橙，メロディは緑にして，色みで分ける．
  * fill は帯の色，bright は鳴っている帯と光っている鍵の色，light は弾く側の帯の薄い塗り
  */
 const HAND_COLORS: Readonly<

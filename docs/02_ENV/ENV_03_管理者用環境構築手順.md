@@ -8,10 +8,10 @@
 | --- | --- |
 | プロジェクトの初期化（Vite + React + TypeScript） | 実施済み |
 | Dev Container の設定（`.devcontainer/`） | 実施済み（ビルドと起動を確認） |
-| GitHub リポジトリの作成 | 未実施 |
-| GitHub リポジトリのセキュリティ設定 | 未実施（リポジトリ作成後に行う） |
+| GitHub リポジトリの作成 | 実施済み（`github.com/rintoHasegawa/ScorePractice`） |
+| GitHub リポジトリのセキュリティ設定 | 実施済み |
 | 依存バージョン更新の設定（`.github/dependabot.yml`） | 作成済み（リポジトリを push した時点から動く） |
-| アプリの公開先（GitHub Pages）の設定 | ワークフローは作成済み．GitHub 側の有効化は未実施（リポジトリ作成後に行う） |
+| アプリの公開先（GitHub Pages）の設定 | 実施済み（`build_type: workflow`．`https://rintohasegawa.github.io/ScorePractice/` で公開） |
 
 ## プロジェクトの初期化 (Project Initialization)
 
@@ -24,7 +24,7 @@
 
 ## GitHub リポジトリの作成 (Creating the GitHub Repository)
 
-未実施．以下はユーザーが行う．
+実施済み（記録として残す）．以下はユーザーが行う．
 
 1. `gh auth login` でログインする
 2. リポジトリを作成して，リモートに登録する．無料プランで GitHub Pages を使うため，公開リポジトリにする（コードは誰でも見られる．楽譜は `samples/` で除外してあり含まれない）
@@ -35,7 +35,7 @@
 
 3. 最初の push は `/commit push` で行う（`main` ブランチはまだ無いため，初回の扱いは `/commit push` の案内に従う）
 
-※ 未検証（リポジトリが未作成のため）．
+※ 作成済み（`github.com/rintoHasegawa/ScorePractice`）．
 
 ## GitHub リポジトリのセキュリティ設定 (GitHub Repository Security Settings)
 
@@ -103,4 +103,4 @@ PWA のインストールとオフライン動作には HTTPS での配信が必
 3. Actions タブで `deploy` を選び，「Run workflow」で 1 度実行する（以後は `main` への取り込みで自動実行される）
 4. 表示された URL をタブレットの Chrome で開き，メニューの「ホーム画面に追加」でインストールする
 
-※ 未検証（リポジトリが未作成のため．手元では `BASE_PATH=/ScorePractice/ npm run build` で，配信パスを付けたビルドが通ることだけ確認した）．
+※ 公開まで確認済み（deploy 成功．`https://rintohasegawa.github.io/ScorePractice/`）．手順 4 のタブレットへのインストールは未確認．

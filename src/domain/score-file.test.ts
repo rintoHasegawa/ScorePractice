@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { AppError } from './app-error.ts'
 import {
-  assertScoreFileOpenable,
   canUseMode,
-  createOpenedScore,
   detectScoreFileKind,
   initialModeOf,
   openingModeOf,
@@ -15,16 +12,6 @@ import type { OpenedScore } from './score-file.ts'
 /** 指定した名前と中身のファイルを作る */
 function makeFile(name: string, content = 'x'): File {
   return new File([content], name)
-}
-
-/** assertScoreFileOpenable が投げた例外を返す（投げなければ undefined） */
-function errorFrom(fileName: string, sizeBytes: number, expectedKind: 'pdf' | 'musicxml'): unknown {
-  try {
-    assertScoreFileOpenable(fileName, sizeBytes, expectedKind)
-  } catch (error: unknown) {
-    return error
-  }
-  return undefined
 }
 
 describe('detectScoreFileKind', () => {
@@ -97,100 +84,6 @@ describe('titleFromFileName', () => {
 
   test('末尾がドットの名前はそのまま曲名になる', () => {
     expect(titleFromFileName('song.')).toBe('song.')
-  })
-})
-
-describe('assertScoreFileOpenable', () => {
-  test('「PDF を開く」で中身のある .pdf を選ぶと開ける', () => {
-    expect(() => assertScoreFileOpenable('song.pdf', 100, 'pdf')).not.toThrow()
-  })
-
-  test.each(['song.musicxml', 'song.xml', 'song.mxl', 'SONG.MXL'])(
-    '「MusicXML を開く」で中身のある %s を選ぶと開ける',
-    (name) => {
-      expect(() => assertScoreFileOpenable(name, 100, 'musicxml')).not.toThrow()
-    },
-  )
-
-  test('大きさが 1 バイトのファイルは開ける', () => {
-    expect(() => assertScoreFileOpenable('song.pdf', 1, 'pdf')).not.toThrow()
-  })
-
-  test('対応外の種類のファイルは file-unsupported の AppError になる', () => {
-    const error = errorFrom('memo.txt', 100, 'pdf')
-    expect(error).toBeInstanceOf(AppError)
-    expect((error as AppError).kind).toBe('file-unsupported')
-  })
-
-  test('対応外の種類のメッセージにはファイル名が含まれる', () => {
-    const error = errorFrom('memo.txt', 100, 'musicxml') as AppError
-    expect(error.message).toContain('memo.txt')
-  })
-
-  test('対応外の種類のメッセージには，選べる種類（PDF と MusicXML）が示される', () => {
-    const error = errorFrom('memo.txt', 100, 'pdf') as AppError
-    expect(error.message).toContain('PDF')
-    expect(error.message).toContain('MusicXML')
-  })
-
-  test.each<[name: string, fileName: string, expectedKind: 'pdf' | 'musicxml']>([
-    ['拡張子が無いファイルは file-unsupported の AppError になる', 'song', 'pdf'],
-    [
-      '「MusicXML を開く」で .pdf を選ぶと file-unsupported の AppError になる',
-      'song.pdf',
-      'musicxml',
-    ],
-    [
-      '「PDF を開く」で .musicxml を選ぶと file-unsupported の AppError になる',
-      'song.musicxml',
-      'pdf',
-    ],
-  ])('%s', (_name, fileName, expectedKind) => {
-    const error = errorFrom(fileName, 100, expectedKind) as AppError
-    expect(error).toBeInstanceOf(AppError)
-    expect(error.kind).toBe('file-unsupported')
-  })
-
-  test('種類違いのメッセージにはファイル名と，選び直す先のボタンが示される', () => {
-    const error = errorFrom('song.pdf', 100, 'musicxml') as AppError
-    expect(error.message).toContain('song.pdf')
-    expect(error.message).toContain('PDF を開く')
-  })
-
-  test('種類違いと対応外の種類とでは，メッセージが異なる', () => {
-    const mismatched = errorFrom('song.pdf', 100, 'musicxml') as AppError
-    const unsupported = errorFrom('song.txt', 100, 'musicxml') as AppError
-    expect(mismatched.message).not.toBe(unsupported.message)
-  })
-
-  test('大きさが 0 のファイルは file-unreadable の AppError になる', () => {
-    const error = errorFrom('song.pdf', 0, 'pdf') as AppError
-    expect(error).toBeInstanceOf(AppError)
-    expect(error.kind).toBe('file-unreadable')
-  })
-
-  test('大きさが 0 のファイルのメッセージにはファイル名が含まれる', () => {
-    const error = errorFrom('empty.musicxml', 0, 'musicxml') as AppError
-    expect(error.message).toContain('empty.musicxml')
-  })
-
-  test('大きさが 0 で種類も違うときは，種類違いとして扱われる', () => {
-    const error = errorFrom('empty.pdf', 0, 'musicxml') as AppError
-    expect(error.kind).toBe('file-unsupported')
-  })
-})
-
-describe('createOpenedScore', () => {
-  test('PDF を開くと，曲名がファイル名から付き，PDF だけを持つ楽譜になる', () => {
-    const file = makeFile('月光.pdf')
-    const score = createOpenedScore(file, 'pdf')
-    expect(score).toEqual({ title: '月光', pdf: file, musicXml: null })
-  })
-
-  test('MusicXML を開くと，曲名がファイル名から付き，MusicXML だけを持つ楽譜になる', () => {
-    const file = makeFile('月光.musicxml')
-    const score = createOpenedScore(file, 'musicxml')
-    expect(score).toEqual({ title: '月光', pdf: null, musicXml: file })
   })
 })
 
@@ -326,7 +219,9 @@ describe('scoreFileProblemOf', () => {
     expect(scoreFileProblemOf('memo.txt', 100, 'pdf')).toContain('memo.txt')
   })
 
-  test('種類違いで中身も空のときも，取り込めない', () => {
-    expect(scoreFileProblemOf('empty.pdf', 0, 'musicxml')).toContain('empty.pdf')
+  test('種類違いで中身も空のときは，種類違いとして扱われる（中身が空の理由にはならない）', () => {
+    const problem = scoreFileProblemOf('empty.pdf', 0, 'musicxml')
+    expect(problem).toContain('empty.pdf')
+    expect(problem).toBe(scoreFileProblemOf('empty.pdf', 100, 'musicxml'))
   })
 })
