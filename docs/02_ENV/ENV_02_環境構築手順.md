@@ -124,7 +124,7 @@ PWA としてのインストールとオフライン動作には，HTTPS での�
 
 ## Google ドライブとの同期の設定 (Google Drive Sync Setup)
 
-アプリの「ドライブと同期」（[SPEC_01](../04_SPEC/SPEC_01_画面と操作.md)「ホーム画面 > ライブラリ」）を使うには，自分の Google Cloud のプロジェクトで OAuth クライアント ID を作り，アプリの「ドライブの設定」に入れる．一度だけ行えばよい．
+アプリの「ドライブと同期」（[SPEC_01](../04_SPEC/SPEC_01_画面と操作.md)「ホーム画面 > ライブラリ」）を使うには，自分の Google Cloud のプロジェクトで OAuth クライアント ID を作り，アプリの「ドライブの設定」に入れる．1 度だけ行えばよい．
 
 1. [Google Cloud のコンソール](https://console.cloud.google.com/) でプロジェクトを作る（名前は任意）
 2. 「API とサービス」→「ライブラリ」で「Google Drive API」を探し，有効にする
