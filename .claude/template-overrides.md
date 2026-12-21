@@ -18,6 +18,7 @@
 
 | ファイル | 方針 | 理由 | 記録日 |
 | --- | --- | --- | --- |
+| `.claude/rules/error-handling.md` | merge | 「ログ」の節に「秘密の値（アクセストークン等）は cause に入れない」を足した（GIS のトークン応答を cause に入れ，console.error に出ていた件の再発防止） | 2026-12-21 |
 
 ## 記入例 (Example)
 

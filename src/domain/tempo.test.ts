@@ -14,6 +14,7 @@ import {
   stepTempoRate,
   tempoFactor,
   tempoRatePercent,
+  writtenBpmOrDefault,
 } from './tempo.ts'
 import type { TempoMark } from './playback-score.ts'
 
@@ -307,5 +308,33 @@ describe('displayedBpmAt', () => {
 
   test('テンポの書かれていない曲（♩= 120 が入っている）では，120 を基準に表示する', () => {
     expect(displayedBpmAt(single(120), 0, 0.75, null)).toBe(90)
+  })
+})
+
+describe('writtenBpmOrDefault', () => {
+  test('書かれた正のテンポはそのまま使う', () => {
+    expect(writtenBpmOrDefault(90)).toBe(90)
+  })
+
+  test('0 より少しでも大きいテンポは，書かれたテンポとしてそのまま使う', () => {
+    expect(writtenBpmOrDefault(0.5)).toBe(0.5)
+  })
+
+  test('書かれていない（null）ときは ♩= 120 にする', () => {
+    expect(writtenBpmOrDefault(null)).toBe(120)
+  })
+
+  test('0 のときは書かれていないものとして ♩= 120 にする', () => {
+    expect(writtenBpmOrDefault(0)).toBe(120)
+  })
+
+  test('負のときは書かれていないものとして ♩= 120 にする', () => {
+    expect(writtenBpmOrDefault(-60)).toBe(120)
+  })
+
+  test('有限でない（NaN・無限大）ときは書かれていないものとして ♩= 120 にする', () => {
+    expect(
+      [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY].map(writtenBpmOrDefault),
+    ).toEqual([120, 120, 120])
   })
 })

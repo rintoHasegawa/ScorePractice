@@ -1,6 +1,7 @@
 // テンポの変更の計算（SPEC_01「テンポ」）．テンポの割合（50%〜100%，5% 刻み）と，基準テンポの上書き．
 // 割合は小数（0.5〜1.0）で持つが，刻みの足し引きは整数の百分率で行い，小数の誤差をためない．
 import { tempoAt } from './playback-timeline.ts'
+import { DEFAULT_BPM } from './playback-score.ts'
 import type { TempoMark } from './playback-score.ts'
 
 /** テンポの割合の下限（50%） */
@@ -51,6 +52,16 @@ export function tempoRatePercent(rate: number): number {
 export function clampBaseBpm(bpm: number): number {
   if (!Number.isFinite(bpm)) throw new Error(`基準テンポが不正です: ${bpm}`)
   return Math.min(MAX_BASE_BPM, Math.max(MIN_BASE_BPM, Math.round(bpm)))
+}
+
+/**
+ * 楽譜に書かれたテンポを，再生に使うテンポにする．
+ * 書かれていない（null）・0 以下・有限でないテンポは，書かれていないものとして DEFAULT_BPM にする（SPEC_01「テンポ」）
+ * @param bpm 書かれたテンポ（4 分音符 / 分）
+ */
+export function writtenBpmOrDefault(bpm: number | null): number {
+  if (bpm === null || !Number.isFinite(bpm) || bpm <= 0) return DEFAULT_BPM
+  return bpm
 }
 
 /** 楽譜に書かれた基準テンポ（曲の最初のテンポ．MusicXML に無ければ再生用データに 120 が入っている） */

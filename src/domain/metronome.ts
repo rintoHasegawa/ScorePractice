@@ -30,6 +30,19 @@ function assertTimeSignature(measure: Pick<MeasureInfo, 'beatsPerMeasure' | 'bea
   }
 }
 
+/** 拍子が正しいか（分子・分母とも正の整数） */
+export function hasValidTimeSignature(
+  measure: Pick<MeasureInfo, 'beatsPerMeasure' | 'beatUnit'>,
+): boolean {
+  const { beatsPerMeasure, beatUnit } = measure
+  return (
+    Number.isInteger(beatsPerMeasure) &&
+    beatsPerMeasure > 0 &&
+    Number.isInteger(beatUnit) &&
+    beatUnit > 0
+  )
+}
+
 /** 拍子の 1 拍の長さ（拍数．4 分音符 = 1．6/8 拍子なら 0.5） */
 export function beatLengthOf(beatUnit: number): number {
   if (!Number.isInteger(beatUnit) || beatUnit <= 0) {
