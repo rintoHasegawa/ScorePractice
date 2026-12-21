@@ -2,6 +2,7 @@
 // 鳴らした音・クリック音・範囲の頭に戻った時刻は，開発サーバーでだけ置かれる window.__scorePracticePlayback を読むだけにする．
 import { expect } from '@playwright/test'
 import type { CDPSession, Locator, Page } from '@playwright/test'
+import type { MeasureBox } from '../../src/domain/measure-hit.ts'
 import type { TempoMark } from '../../src/domain/playback-score.ts'
 import { requireRecord } from './playback.ts'
 import type { PlaybackRecord, PracticeParts } from './playback.ts'
@@ -192,4 +193,30 @@ export function metronomeClicksOf(record: LoopPlaybackRecord): ClickRecord[] {
 /** カウントのクリック音を時刻の順に */
 export function countInClicksOf(record: LoopPlaybackRecord): ClickRecord[] {
   return record.clicks.filter((c) => c.isCountIn).sort((a, b) => a.audioTime - b.audioTime)
+}
+
+/** ループの範囲の色（loop-highlight）の四角形（楽譜の左上からの px） */
+export async function highlightRectsOf(page: Page): Promise<MeasureBox[]> {
+  return page.getByTestId('loop-highlight').evaluateAll((elements) =>
+    elements.map((element) => {
+      const style = (element as HTMLElement).style
+      return {
+        sourceIndex: -1,
+        leftPx: parseFloat(style.left),
+        topPx: parseFloat(style.top),
+        widthPx: parseFloat(style.width),
+        heightPx: parseFloat(style.height),
+      }
+    }),
+  )
+}
+
+/** 四角形 outer が四角形 inner を覆っているか（1 px の誤差を許す） */
+export function covers(outer: MeasureBox, inner: MeasureBox): boolean {
+  return (
+    outer.leftPx <= inner.leftPx + 1 &&
+    outer.topPx <= inner.topPx + 1 &&
+    outer.leftPx + outer.widthPx >= inner.leftPx + inner.widthPx - 1 &&
+    outer.topPx + outer.heightPx >= inner.topPx + inner.heightPx - 1
+  )
 }

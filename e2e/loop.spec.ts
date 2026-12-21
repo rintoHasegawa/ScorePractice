@@ -5,6 +5,8 @@ import type { PlaybackScore } from '../src/domain/playback-score.ts'
 import {
   clearRecord,
   configure,
+  covers,
+  highlightRectsOf,
   loopParts,
   playbackHistory,
   recordPlaybackStates,
@@ -15,7 +17,7 @@ import {
 import type { LoopPlaybackRecord } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPractice, stepIndexOf } from './helpers/playback.ts'
-import { play, scoreOf, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
+import { measureBoxesOf, play, scoreOf, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
 import { openTouchSession } from './helpers/touch.ts'
 
 // 区間ループ（SPEC_01「練習モード > 区間ループ」「繰り返し記号」「再生パネル」，SPEC_02「区間ループの扱い」「再生の仕組み」）を確かめる．
@@ -119,37 +121,6 @@ function loopEndOf(score: PlaybackScore): number {
   const last = score.measures.at(-1)
   if (last === undefined) throw new Error('小節がありません')
   return last.startTime + last.duration
-}
-
-/** loop-highlight の四角形（楽譜の左上からの px） */
-async function highlightRectsOf(page: Page): Promise<MeasureBox[]> {
-  return page.getByTestId('loop-highlight').evaluateAll((elements) =>
-    elements.map((element) => {
-      const style = (element as HTMLElement).style
-      return {
-        sourceIndex: -1,
-        leftPx: parseFloat(style.left),
-        topPx: parseFloat(style.top),
-        widthPx: parseFloat(style.width),
-        heightPx: parseFloat(style.height),
-      }
-    }),
-  )
-}
-
-/** 小節の表示位置の一覧 */
-async function measureBoxesOf(page: Page): Promise<MeasureBox[]> {
-  return page.evaluate(() => window.__scorePracticeNotation?.measureBoxes() ?? [])
-}
-
-/** 四角形 outer が四角形 inner を覆っているか（1 px の誤差を許す） */
-function covers(outer: MeasureBox, inner: MeasureBox): boolean {
-  return (
-    outer.leftPx <= inner.leftPx + 1 &&
-    outer.topPx <= inner.topPx + 1 &&
-    outer.leftPx + outer.widthPx >= inner.leftPx + inner.widthPx - 1 &&
-    outer.topPx + outer.heightPx >= inner.topPx + inner.heightPx - 1
-  )
 }
 
 /** 点が四角形の中にあるか */
