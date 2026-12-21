@@ -68,11 +68,14 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 | コマンド | 内容 |
 | --- | --- |
 | `bash scripts/omr/setup.sh` | 変換の道具（Audiveris 等）を入れる．入っていれば何もしない |
-| `bash scripts/omr/convert.sh "samples/<曲名>.pdf"` | Audiveris で読み取り，`samples/work/<曲名>/` にページ画像と直す前の MusicXML を作る |
+| `bash scripts/omr/convert.sh "samples/<曲名>.pdf" [作業フォルダの名前]` | Audiveris で読み取り，`samples/work/<曲名>/` にページ画像と直す前の MusicXML を作る．第 2 引数を渡すと，作業フォルダを `samples/work/<作業フォルダの名前>/` にする |
 | `python3 -I scripts/omr/crop-bars.py "samples/<曲名>.pdf" "samples/work/<曲名>/crops"` | 段ごと・小節ごとの大きな画像を切り出す（変換した楽譜と見比べる用） |
 | `python3 -I scripts/omr/musicxml-tool.py dump <ファイル> [最初 最後]` | 小節ごとの内容（拍の位置・音の高さ・長さ・タイ・記号）を文字で出す．小節は通し番号（1 始まり） |
 | `python3 -I scripts/omr/musicxml-tool.py check <ファイル>` | 機械的な検査（小節の長さ，タイの対応，和音のトレモロ等）．問題があれば終了コード 1 |
 | `python3 -I scripts/omr/musicxml-tool.py pack <入力.musicxml> <出力.mxl>` | `.mxl` にまとめる（`unpack` で逆） |
+| `python3 -I scripts/omr/musicxml-tool.py beam <入力.musicxml> <出力.musicxml>` | 連桁が 1 つも無い声部に，拍ごとの連桁を付ける（音は変えない．連桁が 1 つでもある声部は触らない） |
+| `python3 -I scripts/omr/musicxml-tool.py gaps <ファイル>` | 譜表ごとに，音符も休符も書かれていない時間を一覧にする |
+| `python3 -I scripts/omr/musicxml-tool.py rests <入力.musicxml> <出力.musicxml>` | `gaps` が出す空いた時間を休符で埋める（音は変えない．音符の読み落としのこともあるため，先に楽譜の画像で休符であることを確かめる） |
 | `OMR_FILE=<ファイル> npx playwright test -c scripts/omr/playwright.config.ts` | アプリと同じ読み込みにかけ，小節の長さと手の分かれ方を確かめて，再生順・テンポ・コードの数を表示する |
 
 - 楽譜と作業用のファイルは `samples/` の中だけに置く（git の対象外）．変換した楽譜は `samples/claude/` に出力する
