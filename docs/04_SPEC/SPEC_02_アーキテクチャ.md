@@ -356,10 +356,12 @@ interface ScoreSettings {
   melody?: boolean
   /** ループの範囲（楽譜上の小節の通し番号）．null ならループなし */
   loop: { start: number; end: number } | null
+  /** 練習モードの表示（楽譜／落ちる音符／半々）．省略なら楽譜（後から足した項目のため，それより前に保存されたデータには無い） */
+  view?: 'score' | 'roll' | 'split'
 }
 ```
 
-- 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`chords`・`melody`・`loop`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
+- 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`chords`・`melody`・`loop`・`view`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
 - `files` の値は `{ scoreId, kind, name, type, blob, sizeBytes?, sha256? }`（`name` は取り込んだときのファイル名，`type` は MIME タイプ，`sizeBytes` は大きさ（バイト），`sha256` は中身の SHA-256（16 進の小文字））．読み出すときは `File` に戻して表示の部品に渡す
   - `sizeBytes`・`sha256` は，取り込み時に同じファイルかを比べるために，保存するとき（`createScore`・`saveScoreFile`）に記録する（`crypto.subtle.digest`．`src/features/library/file-hash.ts`）．後から足した項目のため，それより前に保存されたファイルには無い．無いときは `sizeBytes` は `blob.size` を使い，`sha256` は比べるとき（`compareWithStoredFile`）に保存してある中身から計算して書き足す（移行の処理は別に走らせない．構造の版は上げない）
 - `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`，`driveSync`: Google ドライブとの同期の設定 `{ clientId, folderId }`（`DriveSyncSettings`．`src/domain/drive-sync.ts`．読み出すときに `parseDriveSyncSettings` で形を確かめ，壊れていれば設定していないものとして扱う））
