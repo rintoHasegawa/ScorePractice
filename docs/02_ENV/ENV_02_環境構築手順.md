@@ -176,4 +176,3 @@ Claude Code から Google ドライブのコネクタ（`/mcp` の「claude.ai G
 - オフにするには，`drive_upload` を `false` にするか，ファイルを消す
 - `drive_folder_id` は，上のフォルダ制限の `allowed_folders` にも入れておく
 - コネクタが未認証のときは，保存だけを飛ばして変換は行う（`/mcp` で認証する）
-
