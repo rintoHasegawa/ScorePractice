@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   beatLengthOf,
   countInPattern,
+  hasValidTimeSignature,
   isPickupMeasure,
   measureClicks,
   metronomeClicks,
@@ -59,6 +60,36 @@ describe('beatLengthOf', () => {
   test('拍子の分母が 0 なら，プログラムの誤りとして投げる', () => {
     expect(() => beatLengthOf(0)).toThrow()
   })
+
+  test.each([-4, 2.5, Number.NaN])(
+    '拍子の分母が %s（正の整数でない）なら，分母が不正だと投げる',
+    (beatUnit) => {
+      expect(() => beatLengthOf(beatUnit)).toThrow('拍子の分母が不正です')
+    },
+  )
+})
+
+describe('hasValidTimeSignature', () => {
+  test.each([
+    [4, 4],
+    [6, 8],
+    [1, 1],
+  ])('%s/%s 拍子は正しい', (beatsPerMeasure, beatUnit) => {
+    expect(hasValidTimeSignature({ beatsPerMeasure, beatUnit })).toBe(true)
+  })
+
+  test.each([
+    [0, 4],
+    [-3, 4],
+    [1.5, 4],
+    [Number.NaN, 4],
+    [4, 0],
+    [4, -4],
+    [4, 2.5],
+    [4, Number.NaN],
+  ])('%s/%s 拍子は正しくない（分子・分母とも正の整数でない）', (beatsPerMeasure, beatUnit) => {
+    expect(hasValidTimeSignature({ beatsPerMeasure, beatUnit })).toBe(false)
+  })
 })
 
 describe('nominalMeasureDuration', () => {
@@ -76,6 +107,27 @@ describe('nominalMeasureDuration', () => {
 
   test('拍子の分子が 0 なら，プログラムの誤りとして投げる', () => {
     expect(() => nominalMeasureDuration({ beatsPerMeasure: 0, beatUnit: 4 })).toThrow()
+  })
+
+  test.each([-3, 1.5, Number.NaN])(
+    '拍子の分子が %s（正の整数でない）なら，分子が不正だと投げる',
+    (beatsPerMeasure) => {
+      expect(() => nominalMeasureDuration({ beatsPerMeasure, beatUnit: 4 })).toThrow(
+        '拍子の分子が不正です',
+      )
+    },
+  )
+
+  test('拍子の分子と分母がどちらも不正なら，分子が不正だと投げる', () => {
+    expect(() => nominalMeasureDuration({ beatsPerMeasure: 0, beatUnit: 0 })).toThrow(
+      '拍子の分子が不正です',
+    )
+  })
+
+  test('拍子の分母が不正なら，分母が不正だと投げる', () => {
+    expect(() => nominalMeasureDuration({ beatsPerMeasure: 4, beatUnit: 0 })).toThrow(
+      '拍子の分母が不正です',
+    )
   })
 })
 
