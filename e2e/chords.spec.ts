@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test'
-import type { CDPSession, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { addFiles, expectHomeScreen, fixtureAs, openFromList } from './helpers/library.ts'
-import { clearRecord, configure, loopParts, requireLoopRecord, secondsAt } from './helpers/loop.ts'
+import {
+  FAST_BASE_BPM,
+  clearRecord,
+  configure,
+  openFast,
+  requireLoopRecord,
+  secondsAt,
+  setLoop,
+} from './helpers/loop.ts'
 import { openPractice, practiceParts, requireRecord, stepIndexOf } from './helpers/playback.ts'
 import type { ChordRecord, PracticeParts } from './helpers/playback.ts'
 import {
@@ -38,9 +46,6 @@ const NO_CHORD_ONLY_XML = 'chords-no-chord-only.musicxml'
 
 /** コード名の無い楽譜 */
 const NO_CHORDS_XML = 'basic-two-hands.musicxml'
-
-/** 時間を短くするための基準テンポ（上限） */
-const FAST_BASE_BPM = 300
 
 /** chords.musicxml の楽譜のテンポ */
 const CHORDS_BPM = 100
@@ -109,22 +114,6 @@ function chordIndexAt(chords: readonly { time: number }[], beat: number): number
   return found
 }
 
-/** 開始・終了の小節をタップしてループを設定する（「ループ」を押すところから） */
-async function setLoop(
-  page: Page,
-  session: CDPSession,
-  parts: PracticeParts,
-  first: number,
-  second: number,
-): Promise<void> {
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
-}
-
 test.describe('コード名の表示', () => {
   test('コード名のある楽譜では，コード名が楽譜に表示される', async ({ page }) => {
     const parts = await openPractice(page, CHORDS_XML)
@@ -171,13 +160,6 @@ test.describe('「コード」のボタン', () => {
 })
 
 test.describe('コードを鳴らす', () => {
-  /** 楽譜を開き，基準テンポを上げてカウントを切る（時間を短くする） */
-  async function openFast(page: Page, fileName: string): Promise<PracticeParts> {
-    const parts = await openPractice(page, fileName)
-    await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    return parts
-  }
-
   test('「なし」＋コードでは，両手の音を鳴らさず，コードだけが変わり目と小節の頭で鳴る', async ({
     page,
   }) => {
@@ -377,7 +359,7 @@ test.describe('再生中・途中からのコード', () => {
     await settingsParts(page).handButton('なし').click()
     await toggleChords(page, parts, true)
     // 3 小節目（楽譜上の 2）だけのループ．書かれたコードは無く，前の小節の 3 拍目の G が続いている
-    await setLoop(page, session, parts, 2, 2)
+    await setLoop(page, parts, 2, 2, session)
     await play(parts)
     await expect
       .poll(async () => (await requireLoopRecord(page)).loopWraps.length, { timeout: 40_000 })

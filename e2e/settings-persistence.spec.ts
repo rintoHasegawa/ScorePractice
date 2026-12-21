@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import type { MeasureBox } from '../src/domain/measure-hit.ts'
 import {
   addFiles,
   backToHome,
@@ -9,12 +8,11 @@ import {
   fixtureAs,
   openFromList,
 } from './helpers/library.ts'
-import { configure, loopParts } from './helpers/loop.ts'
+import { configure, covers, highlightRectsOf, loopParts, setLoop } from './helpers/loop.ts'
 import { fixturePath } from './helpers/notation.ts'
 import { practiceParts } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
-import { settingsParts, tapMeasure } from './helpers/practice.ts'
-import { openTouchSession } from './helpers/touch.ts'
+import { measureBoxesOf, renderCountOf, settingsParts } from './helpers/practice.ts'
 
 // 曲ごとに覚えておく設定とアプリ全体の設定（SPEC_01「曲ごとに覚えておく設定」「練習モード > 楽譜の表示」，
 // SPEC_02「保存」「エラーの扱い」）を確かめる．
@@ -76,17 +74,6 @@ async function backAndReopen(page: Page, title: string): Promise<PracticeParts> 
   return openPracticeFromList(page, title)
 }
 
-/** 開始・終了の小節をタップしてループを設定する */
-async function setLoop(page: Page, parts: PracticeParts, first: number, second: number) {
-  const session = await openTouchSession(page)
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
-}
-
 /** 練習モードの設定画面を開いて，楽譜の大きさを選び，閉じる */
 async function chooseNotationSize(page: Page, label: '小' | '中' | '大'): Promise<void> {
   const s = settingsParts(page)
@@ -99,47 +86,11 @@ async function chooseNotationSize(page: Page, label: '小' | '中' | '大'): Pro
   await expect(s.dialog).toBeHidden()
 }
 
-/** 描いた回数 */
-async function renderCountOf(viewer: Locator): Promise<number> {
-  return Number(await viewer.getAttribute('data-render-count'))
-}
-
 /** 最初の符頭の高さ（CSS ピクセル） */
 async function noteheadHeightOf(viewer: Locator): Promise<number> {
   const box = await viewer.locator('.vf-notehead').first().boundingBox()
   if (box === null) throw new Error('符頭が表示されていません')
   return box.height
-}
-
-/** 小節の表示位置の一覧（楽譜の左上からの px） */
-async function measureBoxesOf(page: Page): Promise<MeasureBox[]> {
-  return page.evaluate(() => window.__scorePracticeNotation?.measureBoxes() ?? [])
-}
-
-/** ループの範囲の色の四角形（楽譜の左上からの px） */
-async function highlightRectsOf(page: Page): Promise<MeasureBox[]> {
-  return page.getByTestId('loop-highlight').evaluateAll((elements) =>
-    elements.map((element) => {
-      const style = (element as HTMLElement).style
-      return {
-        sourceIndex: -1,
-        leftPx: parseFloat(style.left),
-        topPx: parseFloat(style.top),
-        widthPx: parseFloat(style.width),
-        heightPx: parseFloat(style.height),
-      }
-    }),
-  )
-}
-
-/** 四角形 outer が小節の箱 inner を覆っているか（1 px の誤差を許す） */
-function covers(outer: MeasureBox, inner: MeasureBox): boolean {
-  return (
-    outer.leftPx <= inner.leftPx + 1 &&
-    outer.topPx <= inner.topPx + 1 &&
-    outer.leftPx + outer.widthPx >= inner.leftPx + inner.widthPx - 1 &&
-    outer.topPx + outer.heightPx >= inner.topPx + inner.heightPx - 1
-  )
 }
 
 /** ループの色が，範囲内の小節を覆い，範囲の外の小節の中心には掛からないことを確かめる */

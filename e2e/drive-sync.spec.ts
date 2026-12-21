@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import {
   DRIVE_READONLY_SCOPE,
   FAKE_CLIENT_ID,
@@ -20,9 +20,11 @@ import {
 import { answerReview, reviewCounts, reviewDialog, reviewItems } from './helpers/import.ts'
 import {
   expectHomeScreen,
+  homeErrorItems,
   homeScreen,
   importCountOf,
   listedTitles,
+  notice,
   scoreItem,
   scoreItems,
   waitUntilIdle,
@@ -49,16 +51,6 @@ const BASIC_XML = 'basic-two-hands.musicxml'
 
 /** テストごとの偽物のドライブ（beforeEach で作り直す） */
 let drive: FakeDrive
-
-/** 「知らせ」の表示 */
-function notice(page: Page): Locator {
-  return page.getByTestId('home-notice')
-}
-
-/** ホーム画面のエラーのメッセージ（1 件ずつ） */
-function homeErrorItems(page: Page): Locator {
-  return page.getByTestId('home-error')
-}
 
 /** 楽譜のフォルダに目印と「月光」（MusicXML と，ドライブが SHA-256 を返さない PDF）を置く．ファイルの ID を返す */
 async function putMoonlight(target: FakeDrive): Promise<{ mxl: string; pdf: string }> {

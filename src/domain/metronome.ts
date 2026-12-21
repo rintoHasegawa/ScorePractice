@@ -19,13 +19,22 @@ export interface CountInPattern {
   duration: number
 }
 
+/** 拍子の分子・分母として正しい値か（正の整数） */
+function isPositiveInteger(value: number): boolean {
+  return Number.isInteger(value) && value > 0
+}
+
 /** 拍子が正しいか（分子・分母とも正の整数）を確かめる */
 function assertTimeSignature(measure: Pick<MeasureInfo, 'beatsPerMeasure' | 'beatUnit'>): void {
-  const { beatsPerMeasure, beatUnit } = measure
-  if (!Number.isInteger(beatsPerMeasure) || beatsPerMeasure <= 0) {
-    throw new Error(`拍子の分子が不正です: ${beatsPerMeasure}`)
+  if (!isPositiveInteger(measure.beatsPerMeasure)) {
+    throw new Error(`拍子の分子が不正です: ${measure.beatsPerMeasure}`)
   }
-  if (!Number.isInteger(beatUnit) || beatUnit <= 0) {
+  assertBeatUnit(measure.beatUnit)
+}
+
+/** 拍子の分母が正しいか（正の整数）を確かめる */
+function assertBeatUnit(beatUnit: number): void {
+  if (!isPositiveInteger(beatUnit)) {
     throw new Error(`拍子の分母が不正です: ${beatUnit}`)
   }
 }
@@ -34,20 +43,12 @@ function assertTimeSignature(measure: Pick<MeasureInfo, 'beatsPerMeasure' | 'bea
 export function hasValidTimeSignature(
   measure: Pick<MeasureInfo, 'beatsPerMeasure' | 'beatUnit'>,
 ): boolean {
-  const { beatsPerMeasure, beatUnit } = measure
-  return (
-    Number.isInteger(beatsPerMeasure) &&
-    beatsPerMeasure > 0 &&
-    Number.isInteger(beatUnit) &&
-    beatUnit > 0
-  )
+  return isPositiveInteger(measure.beatsPerMeasure) && isPositiveInteger(measure.beatUnit)
 }
 
 /** 拍子の 1 拍の長さ（拍数．4 分音符 = 1．6/8 拍子なら 0.5） */
 export function beatLengthOf(beatUnit: number): number {
-  if (!Number.isInteger(beatUnit) || beatUnit <= 0) {
-    throw new Error(`拍子の分母が不正です: ${beatUnit}`)
-  }
+  assertBeatUnit(beatUnit)
   return BEATS_PER_WHOLE_NOTE / beatUnit
 }
 

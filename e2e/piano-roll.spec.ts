@@ -11,7 +11,7 @@ import {
   fixtureAs,
   openFromList,
 } from './helpers/library.ts'
-import { configure, loopParts, requireLoopRecord } from './helpers/loop.ts'
+import { configure, loopParts, requireLoopRecord, setLoop } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPractice, practiceParts, requireRecord } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
@@ -237,20 +237,61 @@ function soundingMidisAt(score: PlaybackScore, beats: number): number[] {
   return [...midis].sort((a, b) => a - b)
 }
 
-/** 開始・終了の小節をタップしてループを設定する（楽譜が見えている表示で） */
-async function setLoop(page: Page, parts: PracticeParts, first: number, second: number) {
-  const session = await openTouchSession(page)
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
-}
-
 /** 練習モードの再生状態が state であることを確かめる */
 async function expectState(parts: PracticeParts, state: string): Promise<void> {
   await expect(parts.mode).toHaveAttribute('data-playback-state', state)
+}
+
+/** 落ちる音符の領域の data-active-midis（色が付いた鍵）の移り変わりを記録し始める */
+async function recordActiveMidis(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const roll = document.querySelector('[data-testid="piano-roll"]')
+    if (roll === null) throw new Error('落ちる音符の領域がありません')
+    const seen = new Set<string>()
+    const collect = () => {
+      for (const midi of (roll.getAttribute('data-active-midis') ?? '').split(',')) {
+        if (midi !== '') seen.add(midi)
+      }
+    }
+    new MutationObserver(collect).observe(roll, { attributes: true })
+    ;(window as unknown as { __activeMidis: Set<string> }).__activeMidis = seen
+  })
+}
+
+/** recordActiveMidis で記録した，色が付いた鍵の高さ（重なりなし・低い順） */
+async function activeMidisSeen(page: Page): Promise<number[]> {
+  return page.evaluate(() =>
+    [...(window as unknown as { __activeMidis: Set<string> }).__activeMidis]
+      .map(Number)
+      .sort((a, b) => a - b),
+  )
+}
+
+/** 再生中にカーソル（音と同じ時刻に動く）が動いたときの，落ちる音符の位置を記録し始める */
+async function recordStepPairs(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const mode = document.querySelector('[data-testid="practice-mode"]')
+    if (mode === null) throw new Error('練習モードがありません')
+    const pairs: { stepIndex: number; beats: number }[] = []
+    new MutationObserver(() => {
+      if (mode.getAttribute('data-playback-state') !== 'playing') return
+      const frame = window.__scorePracticePianoRoll?.snapshot()
+      if (frame === null || frame === undefined) return
+      pairs.push({
+        stepIndex: Number(mode.getAttribute('data-step-index')),
+        beats: frame.positionBeats,
+      })
+    }).observe(mode, { attributes: true, attributeFilter: ['data-step-index'] })
+    ;(window as unknown as { __stepPairs: typeof pairs }).__stepPairs = pairs
+  })
+}
+
+/** recordStepPairs で記録した，カーソルの位置と落ちる音符の位置（拍）の組 */
+async function stepPairsOf(page: Page): Promise<{ stepIndex: number; beats: number }[]> {
+  return page.evaluate(
+    () =>
+      (window as unknown as { __stepPairs: { stepIndex: number; beats: number }[] }).__stepPairs,
+  )
 }
 
 test.describe('表示の切り替え', () => {
@@ -414,30 +455,14 @@ test.describe('再生中の落ちる音符', () => {
     const parts = await openPractice(page, BASIC_XML)
     await configure(page, { isCountInEnabled: false })
     await selectView(page, parts, 'roll')
-    // data-active-midis の移り変わりを記録する
-    await page.evaluate(() => {
-      const roll = document.querySelector('[data-testid="piano-roll"]')
-      if (roll === null) throw new Error('落ちる音符の領域がありません')
-      const seen = new Set<string>()
-      const collect = () => {
-        for (const midi of (roll.getAttribute('data-active-midis') ?? '').split(',')) {
-          if (midi !== '') seen.add(midi)
-        }
-      }
-      new MutationObserver(collect).observe(roll, { attributes: true })
-      ;(window as unknown as { __activeMidis: Set<string> }).__activeMidis = seen
-    })
+    await recordActiveMidis(page)
     await play(parts)
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'stopped', {
       timeout: 30_000,
     })
     const record = await requireRecord(page)
     const played = [...new Set(record.notes.map((n) => n.midi))].sort((a, b) => a - b)
-    const seen = await page.evaluate(() =>
-      [...(window as unknown as { __activeMidis: Set<string> }).__activeMidis]
-        .map(Number)
-        .sort((a, b) => a - b),
-    )
+    const seen = await activeMidisSeen(page)
     expect(played.length).toBeGreaterThan(0)
     expect(seen).toEqual(played)
   })
@@ -446,29 +471,11 @@ test.describe('再生中の落ちる音符', () => {
     const parts = await openPractice(page, BASIC_XML)
     await configure(page, { isCountInEnabled: false })
     await selectView(page, parts, 'split')
-    // カーソル（音と同じ時刻に動く）が動いたときの，落ちる音符の位置を記録する
-    await page.evaluate(() => {
-      const mode = document.querySelector('[data-testid="practice-mode"]')
-      if (mode === null) throw new Error('練習モードがありません')
-      const pairs: { stepIndex: number; beats: number }[] = []
-      new MutationObserver(() => {
-        if (mode.getAttribute('data-playback-state') !== 'playing') return
-        const frame = window.__scorePracticePianoRoll?.snapshot()
-        if (frame === null || frame === undefined) return
-        pairs.push({
-          stepIndex: Number(mode.getAttribute('data-step-index')),
-          beats: frame.positionBeats,
-        })
-      }).observe(mode, { attributes: true, attributeFilter: ['data-step-index'] })
-      ;(window as unknown as { __stepPairs: typeof pairs }).__stepPairs = pairs
-    })
+    await recordStepPairs(page)
     await play(parts)
     await waitForStep(parts, 6)
     const score = scoreOf(await requireRecord(page))
-    const pairs = await page.evaluate(
-      () =>
-        (window as unknown as { __stepPairs: { stepIndex: number; beats: number }[] }).__stepPairs,
-    )
+    const pairs = await stepPairsOf(page)
     const moved = pairs.filter((pair) => pair.stepIndex > 0)
     expect(moved.length).toBeGreaterThan(2)
     for (const pair of moved) {

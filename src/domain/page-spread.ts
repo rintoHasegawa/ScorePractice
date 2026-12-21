@@ -1,6 +1,6 @@
 // 見るだけモードの見開き表示の計算（見開きにするかの判定，画面の先頭のページ，ページの並べ方，ページ番号の表示）．
 // 見開きは 1・2 ページ目，3・4 ページ目，…の組で並べ，左を奇数ページにする（SPEC_01「見るだけモード」）．
-import type { Size } from './geometry.ts'
+import { type Size, assertPositiveSize } from './geometry.ts'
 import { SINGLE_PAGES_PER_VIEW, clampPageNumber, pagesInView } from './page-navigation.ts'
 import { canvasPixelRatio } from './view-transform.ts'
 
@@ -79,13 +79,6 @@ export interface ViewLayout {
   /** 並べた全体の大きさ（拡大率 1 のときの CSS ピクセル）．この全体を 1 枚のページとして拡大・移動する */
   size: Size
   placements: PagePlacement[]
-}
-
-/** 大きさが正の値かを確かめる */
-function assertPositiveSize(size: Size, name: string): void {
-  if (!(size.width > 0 && size.height > 0)) {
-    throw new Error(`${name} の幅と高さは正の値にしてください: ${size.width} x ${size.height}`)
-  }
 }
 
 /**

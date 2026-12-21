@@ -1,11 +1,13 @@
 // e2e で区間ループ・メトロノーム・カウント（SPEC_01「区間ループ」「メトロノームとカウント」）を確かめるための補助関数．
 // 鳴らした音・クリック音・範囲の頭に戻った時刻は，開発サーバーでだけ置かれる window.__scorePracticePlayback を読むだけにする．
 import { expect } from '@playwright/test'
-import type { Locator, Page } from '@playwright/test'
+import type { CDPSession, Locator, Page } from '@playwright/test'
+import type { MeasureBox } from '../../src/domain/measure-hit.ts'
 import type { TempoMark } from '../../src/domain/playback-score.ts'
-import { requireRecord } from './playback.ts'
-import type { PlaybackRecord } from './playback.ts'
-import { settingsParts } from './practice.ts'
+import { openPractice, requireRecord } from './playback.ts'
+import type { PlaybackRecord, PracticeParts } from './playback.ts'
+import { settingsParts, tapMeasure } from './practice.ts'
+import { openTouchSession } from './touch.ts'
 
 /** クリック音 1 つの記録 */
 export interface ClickRecord {
@@ -41,6 +43,26 @@ export function loopParts(page: Page): LoopParts {
     guide: page.getByTestId('loop-guide'),
     highlights: page.getByTestId('loop-highlight'),
   }
+}
+
+/**
+ * ループを押し，小節 first・second をタップして範囲を決める．途中の選び方の段階（data-loop-phase）も確かめる．
+ * @param session タッチ操作に使うセッション．省くとここで開く
+ */
+export async function setLoop(
+  page: Page,
+  parts: PracticeParts,
+  first: number,
+  second: number,
+  session?: CDPSession,
+): Promise<void> {
+  const touch = session ?? (await openTouchSession(page))
+  await loopParts(page).loopButton.click()
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
+  await tapMeasure(page, touch, parts.viewer, first)
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
+  await tapMeasure(page, touch, parts.viewer, second)
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
 }
 
 /** 鳴らした音・クリック音・範囲の頭に戻った時刻の記録を読み出す．無ければテストを失敗させる */
@@ -100,6 +122,16 @@ export async function configure(
   }
   await s.closeButton.click()
   await expect(s.dialog).toBeHidden()
+}
+
+/** 時間を短くするための基準テンポ（上限） */
+export const FAST_BASE_BPM = 300
+
+/** 楽譜を練習モードで開き，基準テンポを上げてカウントを切る（時間を短くする） */
+export async function openFast(page: Page, fileName: string): Promise<PracticeParts> {
+  const parts = await openPractice(page, fileName)
+  await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
+  return parts
 }
 
 /** 設定画面の「再生前のカウント」のスイッチ */
@@ -171,4 +203,30 @@ export function metronomeClicksOf(record: LoopPlaybackRecord): ClickRecord[] {
 /** カウントのクリック音を時刻の順に */
 export function countInClicksOf(record: LoopPlaybackRecord): ClickRecord[] {
   return record.clicks.filter((c) => c.isCountIn).sort((a, b) => a.audioTime - b.audioTime)
+}
+
+/** ループの範囲の色（loop-highlight）の四角形（楽譜の左上からの px） */
+export async function highlightRectsOf(page: Page): Promise<MeasureBox[]> {
+  return page.getByTestId('loop-highlight').evaluateAll((elements) =>
+    elements.map((element) => {
+      const style = (element as HTMLElement).style
+      return {
+        sourceIndex: -1,
+        leftPx: parseFloat(style.left),
+        topPx: parseFloat(style.top),
+        widthPx: parseFloat(style.width),
+        heightPx: parseFloat(style.height),
+      }
+    }),
+  )
+}
+
+/** 四角形 outer が四角形 inner を覆っているか（1 px の誤差を許す） */
+export function covers(outer: MeasureBox, inner: MeasureBox): boolean {
+  return (
+    outer.leftPx <= inner.leftPx + 1 &&
+    outer.topPx <= inner.topPx + 1 &&
+    outer.leftPx + outer.widthPx >= inner.leftPx + inner.widthPx - 1 &&
+    outer.topPx + outer.heightPx >= inner.topPx + inner.heightPx - 1
+  )
 }

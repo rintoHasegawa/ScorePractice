@@ -1,6 +1,6 @@
 // 見るだけモードの拡大・表示位置の計算（収まる倍率，拡大率の範囲，表示位置の制限，描く解像度）．
 // 拡大率（zoom）は「ページ全体が画面に収まる大きさ」を 1 とした倍率で表す．
-import type { Point, Size } from './geometry.ts'
+import { type Point, type Size, assertPositiveSize } from './geometry.ts'
 
 /** 拡大率の下限（ページ全体が画面に収まる大きさ） */
 export const MIN_ZOOM = 1
@@ -24,13 +24,6 @@ export interface ViewTransform {
   zoom: number
   offsetX: number
   offsetY: number
-}
-
-/** 大きさが正の値かを確かめる */
-function assertPositiveSize(size: Size, name: string): void {
-  if (!(size.width > 0 && size.height > 0)) {
-    throw new Error(`${name} の幅と高さは正の値にしてください: ${size.width} x ${size.height}`)
-  }
 }
 
 /**

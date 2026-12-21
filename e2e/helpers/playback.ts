@@ -157,3 +157,10 @@ export function secondsBetween(
   }
   return seconds
 }
+
+/** 練習モードで楽譜を読み終えるまで待ち，小節の再生順（data-measure-order）を返す */
+export async function loadedMeasureOrder(page: Page): Promise<string> {
+  const mode = practiceParts(page).mode
+  await expect(mode).toHaveAttribute('data-status', 'loaded')
+  return (await mode.getAttribute('data-measure-order')) ?? ''
+}

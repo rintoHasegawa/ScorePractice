@@ -58,33 +58,24 @@ describe('基準テンポの定数', () => {
 })
 
 describe('normalizeTempoRate', () => {
-  test('範囲の中の 5% 刻みの値はそのまま', () => {
-    expect(normalizeTempoRate(0.85)).toBe(0.85)
-  })
-
-  test('下限（50%）ちょうどはそのまま', () => {
-    expect(normalizeTempoRate(0.5)).toBe(0.5)
-  })
-
-  test('上限（100%）ちょうどはそのまま', () => {
-    expect(normalizeTempoRate(1)).toBe(1)
-  })
-
-  test('下限より小さい値は 50% にする', () => {
-    expect(normalizeTempoRate(0.3)).toBe(0.5)
-  })
-
-  test('上限より大きい値は 100% にする', () => {
-    expect(normalizeTempoRate(1.4)).toBe(1)
+  test.each([
+    { name: '範囲の中の 5% 刻みの値はそのまま', rate: 0.85, expected: 0.85 },
+    { name: '下限（50%）ちょうどはそのまま', rate: 0.5, expected: 0.5 },
+    { name: '上限（100%）ちょうどはそのまま', rate: 1, expected: 1 },
+    { name: '下限より小さい値は 50% にする', rate: 0.3, expected: 0.5 },
+    { name: '上限より大きい値は 100% にする', rate: 1.4, expected: 1 },
+    {
+      name: '小数の誤差を含む値は，刻みの値ちょうどにそろえる',
+      rate: 0.8500000000000001,
+      expected: 0.85,
+    },
+  ])('$name', ({ rate, expected }) => {
+    expect(normalizeTempoRate(rate)).toBe(expected)
   })
 
   test('5% の刻みからずれた値は，近い刻みにそろえる', () => {
     expect(normalizeTempoRate(0.83)).toBe(0.85)
     expect(normalizeTempoRate(0.81)).toBe(0.8)
-  })
-
-  test('小数の誤差を含む値は，刻みの値ちょうどにそろえる', () => {
-    expect(normalizeTempoRate(0.8500000000000001)).toBe(0.85)
   })
 
   test('数でない値は，プログラムの誤りとして投げる', () => {
@@ -173,25 +164,18 @@ describe('tempoRatePercent', () => {
 })
 
 describe('clampBaseBpm', () => {
-  test('範囲の中の値はそのまま', () => {
-    expect(clampBaseBpm(100)).toBe(100)
-  })
-
-  test('下限（20）ちょうどはそのまま', () => {
-    expect(clampBaseBpm(20)).toBe(20)
-  })
-
-  test('上限（300）ちょうどはそのまま', () => {
-    expect(clampBaseBpm(300)).toBe(300)
+  test.each([
+    { name: '範囲の中の値はそのまま', bpm: 100, expected: 100 },
+    { name: '下限（20）ちょうどはそのまま', bpm: 20, expected: 20 },
+    { name: '上限（300）ちょうどはそのまま', bpm: 300, expected: 300 },
+    { name: '上限より大きい値は 300 にする', bpm: 301, expected: 300 },
+  ])('$name', ({ bpm, expected }) => {
+    expect(clampBaseBpm(bpm)).toBe(expected)
   })
 
   test('下限より小さい値は 20 にする', () => {
     expect(clampBaseBpm(19)).toBe(20)
     expect(clampBaseBpm(-5)).toBe(20)
-  })
-
-  test('上限より大きい値は 300 にする', () => {
-    expect(clampBaseBpm(301)).toBe(300)
   })
 
   test('小数は整数に丸める', () => {
@@ -312,24 +296,18 @@ describe('displayedBpmAt', () => {
 })
 
 describe('writtenBpmOrDefault', () => {
-  test('書かれた正のテンポはそのまま使う', () => {
-    expect(writtenBpmOrDefault(90)).toBe(90)
-  })
-
-  test('0 より少しでも大きいテンポは，書かれたテンポとしてそのまま使う', () => {
-    expect(writtenBpmOrDefault(0.5)).toBe(0.5)
-  })
-
-  test('書かれていない（null）ときは ♩= 120 にする', () => {
-    expect(writtenBpmOrDefault(null)).toBe(120)
-  })
-
-  test('0 のときは書かれていないものとして ♩= 120 にする', () => {
-    expect(writtenBpmOrDefault(0)).toBe(120)
-  })
-
-  test('負のときは書かれていないものとして ♩= 120 にする', () => {
-    expect(writtenBpmOrDefault(-60)).toBe(120)
+  test.each([
+    { name: '書かれた正のテンポはそのまま使う', bpm: 90, expected: 90 },
+    {
+      name: '0 より少しでも大きいテンポは，書かれたテンポとしてそのまま使う',
+      bpm: 0.5,
+      expected: 0.5,
+    },
+    { name: '書かれていない（null）ときは ♩= 120 にする', bpm: null, expected: 120 },
+    { name: '0 のときは書かれていないものとして ♩= 120 にする', bpm: 0, expected: 120 },
+    { name: '負のときは書かれていないものとして ♩= 120 にする', bpm: -60, expected: 120 },
+  ])('$name', ({ bpm, expected }) => {
+    expect(writtenBpmOrDefault(bpm)).toBe(expected)
   })
 
   test('有限でない（NaN・無限大）ときは書かれていないものとして ♩= 120 にする', () => {

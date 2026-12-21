@@ -8,10 +8,10 @@
 | --- | --- |
 | プロジェクトの初期化（Vite + React + TypeScript） | 実施済み |
 | Dev Container の設定（`.devcontainer/`） | 実施済み（ビルドと起動を確認） |
-| GitHub リポジトリの作成 | 未実施 |
-| GitHub リポジトリのセキュリティ設定 | 未実施（リポジトリ作成後に行う） |
+| GitHub リポジトリの作成 | 実施済み（`github.com/rintoHasegawa/ScorePractice`） |
+| GitHub リポジトリのセキュリティ設定 | 実施済み |
 | 依存バージョン更新の設定（`.github/dependabot.yml`） | 作成済み（リポジトリを push した時点から動く） |
-| アプリの公開先（GitHub Pages）の設定 | ワークフローは作成済み．GitHub 側の有効化は未実施（リポジトリ作成後に行う） |
+| アプリの公開先（GitHub Pages）の設定 | 実施済み（`build_type: workflow`．`https://rintohasegawa.github.io/ScorePractice/` で公開） |
 
 ## プロジェクトの初期化 (Project Initialization)
 
@@ -24,7 +24,7 @@
 
 ## GitHub リポジトリの作成 (Creating the GitHub Repository)
 
-未実施．以下はユーザーが行う．
+実施済み（記録として残す）．以下はユーザーが行う．
 
 1. `gh auth login` でログインする
 2. リポジトリを作成して，リモートに登録する．無料プランで GitHub Pages を使うため，公開リポジトリにする（コードは誰でも見られる．楽譜は `samples/` で除外してあり含まれない）
@@ -35,18 +35,18 @@
 
 3. 最初の push は `/commit push` で行う（`main` ブランチはまだ無いため，初回の扱いは `/commit push` の案内に従う）
 
-※ 未検証（リポジトリが未作成のため）
+※ 作成済み（`github.com/rintoHasegawa/ScorePractice`）．
 
 ## GitHub リポジトリのセキュリティ設定 (GitHub Repository Security Settings)
 
 Dependabot alerts（既知の脆弱性の検出）と Dependabot security updates（脆弱性を直す PR の自動作成）は，リポジトリごとに既定で OFF になっている．リポジトリを作成したら必ず有効化する．
 
-### 前提
+### 前提 (Prerequisites)
 
 - `gh auth login` 済みで，リポジトリの admin 権限を持つこと
 - カレントディレクトリがそのリポジトリの clone であること
 
-### 手順
+### 手順 (Procedure)
 
 1. リモートの有無を確認する
 
@@ -72,7 +72,7 @@ Dependabot alerts（既知の脆弱性の検出）と Dependabot security update
 
 ※ リポジトリの作成後に実行して確認済み（Dependabot alerts は 204，security updates は `{"enabled":true,"paused":false}`）．
 
-### うまくいかないとき
+### うまくいかないとき (Troubleshooting)
 
 | 症状 | 原因 | 対処 |
 | --- | --- | --- |
@@ -88,12 +88,12 @@ PWA のインストールとオフライン動作には HTTPS での配信が必
 - アプリの URL は `https://<ユーザー名>.github.io/<リポジトリ名>/` になり，URL を知っていれば誰でも開ける
 - 無料プランでは公開リポジトリが必要なため，コードも公開される．非公開にしたくなった場合は Cloudflare Pages への移行を検討する
 
-### 仕組み
+### 仕組み (How It Works)
 
 - `.github/workflows/deploy.yml` が，`main` に取り込まれるたびに `npm run check` → `npm run build` を実行し，通ったものだけを公開する（`docs/`・`.claude/`・Markdown だけの変更では動かない）
 - 配信パス（`/<リポジトリ名>/`）は，ワークフローが環境変数 `BASE_PATH` でビルドに渡す（`vite.config.ts` の `base`）．手元の開発では `/` のまま
 
-### GitHub 側の有効化
+### GitHub 側の有効化 (Enabling on GitHub)
 
 リポジトリを作成して `main` に push した後，ユーザーが 1 度だけ行う．
 
@@ -103,4 +103,4 @@ PWA のインストールとオフライン動作には HTTPS での配信が必
 3. Actions タブで `deploy` を選び，「Run workflow」で 1 度実行する（以後は `main` への取り込みで自動実行される）
 4. 表示された URL をタブレットの Chrome で開き，メニューの「ホーム画面に追加」でインストールする
 
-※ 未検証（リポジトリが未作成のため．手元では `BASE_PATH=/ScorePractice/ npm run build` で，配信パスを付けたビルドが通ることだけ確認した）
+※ 公開まで確認済み（deploy 成功．`https://rintohasegawa.github.io/ScorePractice/`）．手順 4 のタブレットへのインストールは未確認．

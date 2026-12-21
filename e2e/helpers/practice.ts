@@ -215,3 +215,13 @@ export function noteTimeErrorsAt(record: PlaybackRecord, factor: number, startIn
       return n.audioTime - start.audioTime - expected
     })
 }
+
+/** 小節の表示位置の一覧（楽譜の左上からの px） */
+export async function measureBoxesOf(page: Page): Promise<MeasureBox[]> {
+  return page.evaluate(() => window.__scorePracticeNotation?.measureBoxes() ?? [])
+}
+
+/** 楽譜を描いた回数（data-render-count） */
+export async function renderCountOf(viewer: Locator): Promise<number> {
+  return Number(await viewer.getAttribute('data-render-count'))
+}

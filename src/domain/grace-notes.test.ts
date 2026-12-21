@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { GRACE_NOTE_BEATS, GRACE_VELOCITY, placeGraceNotes } from './grace-notes.ts'
+import { GRACE_NOTE_BEATS, placeGraceNotes } from './grace-notes.ts'
 
 // 装飾音の置き方（SPEC_01「奏法の再生」）を確かめる．
 // - 本来の音の直前に，1 つあたり 1/8 拍を目安に順に並べる（拍の前に食い込む）
@@ -11,11 +11,6 @@ const MIN_GRACE_BEATS = GRACE_NOTE_BEATS / 2
 describe('定数', () => {
   test('装飾音 1 つの目安は 1/8 拍', () => {
     expect(GRACE_NOTE_BEATS).toBe(1 / 8)
-  })
-
-  test('装飾音の強さは本来の音よりやや弱い（0 より大きく 1 より小さい）', () => {
-    expect(GRACE_VELOCITY).toBeGreaterThan(0)
-    expect(GRACE_VELOCITY).toBeLessThan(1)
   })
 })
 

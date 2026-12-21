@@ -1,7 +1,7 @@
 // トレモロ（1 つの音符の，斜線による細かい打ち直し）の計算．両手にあれば左手と右手，片手の和音なら低い音と残りの音の
 // 2 組に分けて交互に打ち，間隔と強さに決まった揺らぎを付ける（SPEC_01「奏法の再生」）．
 // 乱数は使わず，同じ楽譜からは毎回同じ結果になる．
-import { BEAT_EPSILON } from './beats.ts'
+import { BEAT_EPSILON, SECONDS_PER_MINUTE } from './beats.ts'
 
 /** 1 打の間隔の目安（秒）．斜線 3 本（無拍のトレモロ）と，書かれた刻みが速すぎるときはこの速さにする */
 export const TREMOLO_TARGET_INTERVAL_SEC = 0.08
@@ -36,9 +36,6 @@ export const TREMOLO_BALANCE_EXPONENT = 0.2
 
 /** 間隔の揺らぎの幅（±．間隔に対する割合） */
 export const TREMOLO_INTERVAL_JITTER = 0.08
-
-/** 1 分の秒数 */
-const SECONDS_PER_MINUTE = 60
 
 /** 斜線 1 本のときの間隔（拍数．8 分音符） */
 const ONE_STROKE_INTERVAL_BEATS = 0.5
@@ -86,6 +83,9 @@ export interface TremoloSpec {
   salt: number
 }
 
+/** 揺らぎの種にするため，位置（拍数）を整数にするときの倍率 */
+export const JITTER_SALT_PER_BEAT = 960
+
 /**
  * 添字と種から決まる，-1〜1 の揺らぎ（整数のハッシュ．乱数は使わない）
  */
@@ -97,6 +97,19 @@ export function deterministicJitter(index: number, salt: number): number {
   hash = Math.imul(hash, 0x297a2d39)
   hash ^= hash >>> 15
   return ((hash >>> 0) / 0xffffffff) * 2 - 1
+}
+
+/**
+ * 各値に，添字ごとに決まった ±jitter の割合の揺らぎを掛ける（値 × (1 + jitter × deterministicJitter(添字, salt))）
+ * @param jitter 揺らぎの幅（値に対する割合）
+ * @param salt 揺らぎの種（整数）
+ */
+export function applyDeterministicJitter(
+  values: readonly number[],
+  jitter: number,
+  salt: number,
+): number[] {
+  return values.map((value, index) => value * (1 + jitter * deterministicJitter(index, salt)))
 }
 
 /**
@@ -148,10 +161,7 @@ function repeatVelocity(index: number, count: number, salt: number): number {
 export function planTremolo(spec: TremoloSpec): TremoloStrike[] {
   const lengths = tremoloStrikeLengths(spec.duration, spec.strokes, spec.bpm)
   const count = lengths.length
-  const jittered = lengths.map(
-    (length, index) =>
-      length * (1 + TREMOLO_INTERVAL_JITTER * deterministicJitter(index, spec.salt)),
-  )
+  const jittered = applyDeterministicJitter(lengths, TREMOLO_INTERVAL_JITTER, spec.salt)
   const scale = spec.duration / jittered.reduce((sum, length) => sum + length, 0)
   const isAlternating = spec.isAlternating && count > 1
   const strikes: TremoloStrike[] = []

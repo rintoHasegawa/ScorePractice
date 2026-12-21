@@ -352,6 +352,52 @@ async function backfillStoredHash(db: LibraryDatabase, stored: StoredFile): Prom
 }
 
 /**
+ * 既にある曲の同じ種類の保存済みのファイルと，大きさ → ハッシュの順に比べる（大きさが違えばハッシュは得ない）．
+ * 大きさが同じときだけ ownHash で比べる側のハッシュを得て，それが null なら needs-content（保存済みの側のハッシュも計算しない）．
+ * 保存済みのファイルにハッシュの記録が無ければ，中身から計算して書き足す．保存済みのファイルが無ければ changed
+ */
+async function compareStoredFileBy(
+  db: LibraryDatabase,
+  scoreId: string,
+  kind: ScoreFileKind,
+  sizeBytes: number,
+  ownHash: () => Promise<string>,
+): Promise<'same' | 'changed'>
+async function compareStoredFileBy(
+  db: LibraryDatabase,
+  scoreId: string,
+  kind: ScoreFileKind,
+  sizeBytes: number,
+  ownHash: () => Promise<string | null>,
+): Promise<'same' | 'changed' | 'needs-content'>
+async function compareStoredFileBy(
+  db: LibraryDatabase,
+  scoreId: string,
+  kind: ScoreFileKind,
+  sizeBytes: number,
+  ownHash: () => Promise<string | null>,
+): Promise<'same' | 'changed' | 'needs-content'> {
+  const stored = await db.get('files', [scoreId, kind])
+  if (stored === undefined || !(stored.blob instanceof Blob)) return 'changed'
+  const storedSizeBytes = typeof stored.sizeBytes === 'number' ? stored.sizeBytes : stored.blob.size
+  const storedHash = typeof stored.sha256 === 'string' ? stored.sha256 : null
+  const bySize = compareFileFingerprints(
+    { sizeBytes, sha256: null },
+    { sizeBytes: storedSizeBytes, sha256: storedHash },
+  )
+  if (bySize !== 'needs-hash') return bySize
+  const sha256 = await ownHash()
+  if (sha256 === null) return 'needs-content'
+  const storedHashToCompare = storedHash ?? (await backfillStoredHash(db, stored))
+  const byHash = compareFileFingerprints(
+    { sizeBytes, sha256 },
+    { sizeBytes: storedSizeBytes, sha256: storedHashToCompare },
+  )
+  // 両方のハッシュを揃えたため needs-hash にはならない
+  return byHash === 'same' ? 'same' : 'changed'
+}
+
+/**
  * 選んだファイルが，既にある曲の同じ種類の保存済みのファイルと同じかを比べる（大きさ → ハッシュの順．
  * 大きさが違えばハッシュは計算しない）．保存済みのファイルにハッシュの記録が無ければ，中身から計算して書き足す．
  * 保存済みのファイルが無ければ changed．中身を読めない・読み出せないときは AppError
@@ -361,26 +407,9 @@ export function compareWithStoredFile(
   kind: ScoreFileKind,
   file: File,
 ): Promise<'same' | 'changed'> {
-  return run(false, async (db) => {
-    const stored = await db.get('files', [scoreId, kind])
-    if (stored === undefined || !(stored.blob instanceof Blob)) return 'changed'
-    const storedSizeBytes =
-      typeof stored.sizeBytes === 'number' ? stored.sizeBytes : stored.blob.size
-    const storedHash = typeof stored.sha256 === 'string' ? stored.sha256 : null
-    const bySize = compareFileFingerprints(
-      { sizeBytes: file.size, sha256: null },
-      { sizeBytes: storedSizeBytes, sha256: storedHash },
-    )
-    if (bySize !== 'needs-hash') return bySize
-    const selectedHash = await sha256Of(file, file.name)
-    const storedHashToCompare = storedHash ?? (await backfillStoredHash(db, stored))
-    const byHash = compareFileFingerprints(
-      { sizeBytes: file.size, sha256: selectedHash },
-      { sizeBytes: storedSizeBytes, sha256: storedHashToCompare },
-    )
-    // 両方のハッシュを揃えたため needs-hash にはならない
-    return byHash === 'same' ? 'same' : 'changed'
-  })
+  return run(false, (db) =>
+    compareStoredFileBy(db, scoreId, kind, file.size, () => sha256Of(file, file.name)),
+  )
 }
 
 /**
@@ -395,26 +424,11 @@ export function compareFingerprintWithStoredFile(
   kind: ScoreFileKind,
   fingerprint: FileFingerprint,
 ): Promise<'same' | 'changed' | 'needs-content'> {
-  return run(false, async (db) => {
-    const stored = await db.get('files', [scoreId, kind])
-    if (stored === undefined || !(stored.blob instanceof Blob)) return 'changed'
-    const storedSizeBytes =
-      typeof stored.sizeBytes === 'number' ? stored.sizeBytes : stored.blob.size
-    const storedHash = typeof stored.sha256 === 'string' ? stored.sha256 : null
-    const bySize = compareFileFingerprints(
-      { sizeBytes: fingerprint.sizeBytes, sha256: null },
-      { sizeBytes: storedSizeBytes, sha256: storedHash },
-    )
-    if (bySize !== 'needs-hash') return bySize
-    if (fingerprint.sha256 === null) return 'needs-content'
-    const storedHashToCompare = storedHash ?? (await backfillStoredHash(db, stored))
-    const byHash = compareFileFingerprints(fingerprint, {
-      sizeBytes: storedSizeBytes,
-      sha256: storedHashToCompare,
-    })
-    // 両方のハッシュを揃えたため needs-hash にはならない
-    return byHash === 'same' ? 'same' : 'changed'
-  })
+  return run(false, (db) =>
+    compareStoredFileBy(db, scoreId, kind, fingerprint.sizeBytes, () =>
+      Promise.resolve(fingerprint.sha256),
+    ),
+  )
 }
 
 /** 曲名を変える（title は checkScoreTitle で確かめたもの） */

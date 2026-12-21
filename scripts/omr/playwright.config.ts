@@ -2,7 +2,8 @@ import { defineConfig } from '@playwright/test'
 
 // 変換した楽譜をアプリと同じ読み込みにかけて確かめる（scripts/omr/app-check.spec.ts）ための設定．
 // 実行: OMR_FILE=<.mxl のパス> npx playwright test -c scripts/omr/playwright.config.ts
-// e2e（npm run e2e）とは別のポートを使い，同時に動いていても取り合わないようにする（OMR_PORT で変えられる）
+// e2e（npm run e2e）とは別のポートを使う（OMR_PORT で変えられる）．ただしポートは別でも，同じ作業フォルダでは
+// Vite のプロセスロックで 2 つ目の dev サーバーは起動できない（詳細は docs/02_ENV/ENV_04_開発コマンド.md）
 const PORT = Number(process.env.OMR_PORT ?? 5198)
 
 export default defineConfig({

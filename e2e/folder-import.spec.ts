@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import {
   MARKER,
   addFolder,
@@ -14,12 +14,14 @@ import type { FolderLayout, ScoreFolder } from './helpers/import.ts'
 import {
   backToHome,
   expectHomeScreen,
+  homeErrorItems,
   listedTitles,
+  notice,
   openFromList,
   scoreItem,
   scoreItems,
 } from './helpers/library.ts'
-import { practiceParts } from './helpers/playback.ts'
+import { loadedMeasureOrder, practiceParts } from './helpers/playback.ts'
 import { settingsParts } from './helpers/practice.ts'
 
 // 「フォルダから追加」と取り込みの確認の一覧（SPEC_01「ホーム画面 > ライブラリ」，
@@ -46,23 +48,6 @@ async function scoreFolder(layout: FolderLayout, name?: string): Promise<ScoreFo
   const folder = await createScoreFolder(layout, name)
   createdFolders.push(folder)
   return folder
-}
-
-/** 「知らせ」の表示 */
-function notice(page: Page): Locator {
-  return page.getByTestId('home-notice')
-}
-
-/** ホーム画面のエラーのメッセージ（1 件ずつ） */
-function homeErrorItems(page: Page): Locator {
-  return page.getByTestId('home-error')
-}
-
-/** 練習モードで楽譜を読み終えるまで待ち，小節の再生順（data-measure-order）を返す */
-async function loadedMeasureOrder(page: Page): Promise<string> {
-  const mode = practiceParts(page).mode
-  await expect(mode).toHaveAttribute('data-status', 'loaded')
-  return (await mode.getAttribute('data-measure-order')) ?? ''
 }
 
 test.beforeEach(async ({ page }) => {

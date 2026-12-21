@@ -1,21 +1,23 @@
 import { expect, test } from '@playwright/test'
-import type { CDPSession, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import type { MeasureBox } from '../src/domain/measure-hit.ts'
 import type { PlaybackScore } from '../src/domain/playback-score.ts'
 import {
   clearRecord,
   configure,
+  covers,
+  highlightRectsOf,
   loopParts,
   playbackHistory,
   recordPlaybackStates,
   requireLoopRecord,
   secondsAt,
+  setLoop,
 } from './helpers/loop.ts'
-import type { LoopParts, LoopPlaybackRecord } from './helpers/loop.ts'
+import type { LoopPlaybackRecord } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPractice, stepIndexOf } from './helpers/playback.ts'
-import type { PracticeParts } from './helpers/playback.ts'
-import { play, scoreOf, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
+import { measureBoxesOf, play, scoreOf, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
 import { openTouchSession } from './helpers/touch.ts'
 
 // 区間ループ（SPEC_01「練習モード > 区間ループ」「繰り返し記号」「再生パネル」，SPEC_02「区間ループの扱い」「再生の仕組み」）を確かめる．
@@ -38,23 +40,6 @@ const WRAP_TIMEOUT_MS = 40_000
 
 /** 「変わらない」ことを見るために待つ時間（ミリ秒） */
 const NO_CHANGE_WAIT_MS = 500
-
-/** 開始・終了の小節をタップしてループを設定する（「ループ」を押すところから） */
-async function setLoop(
-  page: Page,
-  session: CDPSession,
-  parts: PracticeParts,
-  loop: LoopParts,
-  first: number,
-  second: number,
-): Promise<void> {
-  await loop.loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
-}
 
 /** 範囲の頭に戻った回数が count 以上になるまで待つ */
 async function waitForWraps(page: Page, count: number): Promise<void> {
@@ -138,37 +123,6 @@ function loopEndOf(score: PlaybackScore): number {
   return last.startTime + last.duration
 }
 
-/** loop-highlight の四角形（楽譜の左上からの px） */
-async function highlightRectsOf(page: Page): Promise<MeasureBox[]> {
-  return page.getByTestId('loop-highlight').evaluateAll((elements) =>
-    elements.map((element) => {
-      const style = (element as HTMLElement).style
-      return {
-        sourceIndex: -1,
-        leftPx: parseFloat(style.left),
-        topPx: parseFloat(style.top),
-        widthPx: parseFloat(style.width),
-        heightPx: parseFloat(style.height),
-      }
-    }),
-  )
-}
-
-/** 小節の表示位置の一覧 */
-async function measureBoxesOf(page: Page): Promise<MeasureBox[]> {
-  return page.evaluate(() => window.__scorePracticeNotation?.measureBoxes() ?? [])
-}
-
-/** 四角形 outer が四角形 inner を覆っているか（1 px の誤差を許す） */
-function covers(outer: MeasureBox, inner: MeasureBox): boolean {
-  return (
-    outer.leftPx <= inner.leftPx + 1 &&
-    outer.topPx <= inner.topPx + 1 &&
-    outer.leftPx + outer.widthPx >= inner.leftPx + inner.widthPx - 1 &&
-    outer.topPx + outer.heightPx >= inner.topPx + inner.heightPx - 1
-  )
-}
-
 /** 点が四角形の中にあるか */
 function containsPoint(rect: MeasureBox, x: number, y: number): boolean {
   return (
@@ -218,7 +172,7 @@ test.describe('ループの設定', () => {
   test('終了に開始より前の小節をタップすると，開始と終了が入れ替わる', async ({ page }) => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
-    await setLoop(page, session, parts, loopParts(page), 3, 1)
+    await setLoop(page, parts, 3, 1, session)
     await expect(parts.mode).toHaveAttribute('data-loop-start', '1')
     await expect(parts.mode).toHaveAttribute('data-loop-end', '3')
   })
@@ -226,7 +180,7 @@ test.describe('ループの設定', () => {
   test('同じ小節を 2 回タップすると，1 小節だけのループになる', async ({ page }) => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
-    await setLoop(page, session, parts, loopParts(page), 2, 2)
+    await setLoop(page, parts, 2, 2, session)
     await expect(parts.mode).toHaveAttribute('data-loop-start', '2')
     await expect(parts.mode).toHaveAttribute('data-loop-end', '2')
   })
@@ -234,7 +188,7 @@ test.describe('ループの設定', () => {
   test('設定中の小節のタップは，再生位置を動かさない', async ({ page }) => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
-    await setLoop(page, session, parts, loopParts(page), 2, 3)
+    await setLoop(page, parts, 2, 3, session)
     await expect(parts.mode).toHaveAttribute('data-step-index', '0')
     await expect(parts.mode).toHaveAttribute('data-source-measure', '0')
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'stopped')
@@ -275,7 +229,7 @@ test.describe('ループの設定', () => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     const loop = loopParts(page)
-    await setLoop(page, session, parts, loop, 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     await expect(loop.highlights).toHaveCount(1)
     await loop.loopButton.click()
     await expect(parts.mode).not.toHaveAttribute('data-loop-start', /.*/)
@@ -293,7 +247,7 @@ test.describe('ループの設定', () => {
     await tapMeasure(page, session, parts.viewer, 3)
     await expect(parts.mode).toHaveAttribute('data-source-measure', '3')
     const before = await stepIndexOf(parts)
-    await setLoop(page, session, parts, loop, 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     expect(await stepIndexOf(parts)).toBe(before)
     await loop.loopButton.click()
     await expect(parts.mode).not.toHaveAttribute('data-loop-start', /.*/)
@@ -320,7 +274,7 @@ test.describe('再生中の「ループ」', () => {
     const session = await openTouchSession(page)
     const loop = loopParts(page)
     await configure(page, { isCountInEnabled: false })
-    await setLoop(page, session, parts, loop, 0, 3)
+    await setLoop(page, parts, 0, 3, session)
     await play(parts)
     await expect.poll(() => stepIndexOf(parts)).toBeGreaterThan(0)
     await loop.loopButton.click()
@@ -351,7 +305,7 @@ test.describe('ループの範囲の色', () => {
   test('色の四角形は範囲内の小節の箱を覆い，範囲の外の小節には掛からない', async ({ page }) => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
-    await setLoop(page, session, parts, loopParts(page), 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     const rects = await highlightRectsOf(page)
     const boxes = await measureBoxesOf(page)
     expect(rects).toHaveLength(
@@ -384,7 +338,7 @@ test.describe('ループの範囲の色', () => {
     const thirdSystem = boxes.filter((b) => Math.round(b.topPx) === systemTops[2])
     const start = Math.min(...secondSystem.map((b) => b.sourceIndex)) + 1
     const end = Math.min(...thirdSystem.map((b) => b.sourceIndex)) + 1
-    await setLoop(page, session, parts, loopParts(page), start, end)
+    await setLoop(page, parts, start, end, session)
     await expect(parts.mode).toHaveAttribute('data-loop-start', String(start))
     await expect(parts.mode).toHaveAttribute('data-loop-end', String(end))
 
@@ -413,7 +367,7 @@ test.describe('ループ再生', () => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    await setLoop(page, session, parts, loopParts(page), 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     await play(parts)
     await waitForWraps(page, 3)
     await parts.pauseButton.click()
@@ -454,7 +408,7 @@ test.describe('ループ再生', () => {
     const session = await openTouchSession(page)
     const original = await extractPlaybackScore(page, 'basic-two-hands.musicxml')
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    await setLoop(page, session, parts, loopParts(page), 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     await play(parts)
     await waitForWraps(page, 2)
     await parts.pauseButton.click()
@@ -473,7 +427,7 @@ test.describe('ループ再生', () => {
     const session = await openTouchSession(page)
     const original = await extractPlaybackScore(page, 'basic-two-hands.musicxml')
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    await setLoop(page, session, parts, loopParts(page), 3, 3)
+    await setLoop(page, parts, 3, 3, session)
     await play(parts)
     await waitForWraps(page, 2)
     await parts.pauseButton.click()
@@ -491,7 +445,7 @@ test.describe('ループ再生', () => {
     const session = await openTouchSession(page)
     const original = await extractPlaybackScore(page, 'repeat-with-volta.musicxml')
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    await setLoop(page, session, parts, loopParts(page), 1, 4)
+    await setLoop(page, parts, 1, 4, session)
     await recordPlaybackStates(page)
     await play(parts)
     await waitForWraps(page, 2)
@@ -515,7 +469,7 @@ test.describe('ループ再生', () => {
     const parts = await openPractice(page, 'ties.musicxml')
     const session = await openTouchSession(page)
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    await setLoop(page, session, parts, loopParts(page), 1, 1)
+    await setLoop(page, parts, 1, 1, session)
     await play(parts)
     await waitForWraps(page, 2)
     await parts.pauseButton.click()
@@ -538,7 +492,7 @@ test.describe('ループ再生', () => {
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
     await tapMeasure(page, session, parts.viewer, 3)
     await expect(parts.mode).toHaveAttribute('data-source-measure', '3')
-    await setLoop(page, session, parts, loopParts(page), 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     await recordPlaybackStates(page)
     await play(parts)
     await waitForWraps(page, 1)
@@ -567,7 +521,7 @@ test.describe('ループ再生', () => {
     const session = await openTouchSession(page)
     const original = await extractPlaybackScore(page, 'basic-two-hands.musicxml')
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    await setLoop(page, session, parts, loopParts(page), 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     await play(parts)
     await expect(parts.mode).toHaveAttribute('data-source-measure', '2', { timeout: 10_000 })
     await parts.stopButton.click()
@@ -586,7 +540,7 @@ test.describe('ループ再生', () => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     const original = await extractPlaybackScore(page, 'basic-two-hands.musicxml')
-    await setLoop(page, session, parts, loopParts(page), 1, 2)
+    await setLoop(page, parts, 1, 2, session)
 
     await tapMeasure(page, session, parts.viewer, 2)
     await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
@@ -610,7 +564,7 @@ test.describe('ループ再生', () => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    await setLoop(page, session, parts, loopParts(page), 1, 3)
+    await setLoop(page, parts, 1, 3, session)
     await tapMeasure(page, session, parts.viewer, 2)
     await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
     await recordPlaybackStates(page)
@@ -632,7 +586,7 @@ test.describe('ループ再生', () => {
     const loop = loopParts(page)
     const original = await extractPlaybackScore(page, 'basic-two-hands.musicxml')
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-    await setLoop(page, session, parts, loop, 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     await loop.loopButton.click()
     await expect(parts.mode).not.toHaveAttribute('data-loop-start', /.*/)
     await clearRecord(page)

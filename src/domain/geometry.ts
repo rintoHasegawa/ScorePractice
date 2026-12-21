@@ -13,6 +13,16 @@ export interface Size {
   height: number
 }
 
+/**
+ * 大きさが正の値かを確かめる（幅か高さが 0 以下・NaN なら例外を投げる）
+ * @param name エラーメッセージに出す，確かめる値の名前
+ */
+export function assertPositiveSize(size: Size, name: string): void {
+  if (!(size.width > 0 && size.height > 0)) {
+    throw new Error(`${name} の幅と高さは正の値にしてください: ${size.width} x ${size.height}`)
+  }
+}
+
 /** 2 点の間の距離 */
 export function distanceBetween(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y)

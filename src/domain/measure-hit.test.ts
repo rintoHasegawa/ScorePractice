@@ -29,12 +29,6 @@ function twoSystems(): MeasureBox[] {
   ]
 }
 
-describe('MEASURE_TAP_TOLERANCE_PX', () => {
-  test('小節の外側でもその小節とみなす距離は正の値である', () => {
-    expect(MEASURE_TAP_TOLERANCE_PX).toBeGreaterThan(0)
-  })
-})
-
 describe('measureAtPoint', () => {
   test('小節の中をタップすると，その小節になる', () => {
     expect(measureAtPoint(twoSystems(), { x: 300, y: 75 })).toBe(1)

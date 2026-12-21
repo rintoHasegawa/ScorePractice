@@ -2,7 +2,19 @@ import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { addAndOpen, backToHome, expectHomeScreen, openFromList } from './helpers/library.ts'
 import { fixturePath } from './helpers/notation.ts'
-import { boxOf, openTouchSession, pinch, swipe } from './helpers/touch.ts'
+import {
+  TAP_INTERVAL_MS,
+  canvasDataUrl,
+  currentZoom,
+  nonWhiteRatio,
+  pointInSurface,
+  swipeToNext,
+  swipeToPrevious,
+  tapAt,
+  viewer,
+  zoomIn,
+} from './helpers/pdf-viewer.ts'
+import { boxOf } from './helpers/touch.ts'
 
 // 見るだけモードの見開き表示（SPEC_01「見開き表示」，SPEC_02「PDF 表示（見るだけモード）」）を確かめる．
 // 表示領域が縦より横に長いときに 2 ページを並べ，2 ページずつ送る．
@@ -14,19 +26,6 @@ import { boxOf, openTouchSession, pinch, swipe } from './helpers/touch.ts'
 const LANDSCAPE = { width: 1280, height: 800 }
 /** 縦向き（playwright.config.ts の既定と同じ） */
 const PORTRAIT = { width: 800, height: 1280 }
-
-/** ダブルタップと見なされないよう，続けてタップするときにあける時間（ミリ秒．判定は 300 ms 以内） */
-const TAP_INTERVAL_MS = 450
-
-/** 見るだけモードの各部品 */
-function viewer(page: Page): { surface: Locator; pageContainer: Locator; indicator: Locator } {
-  const region = page.getByRole('region', { name: '見るだけモード' })
-  return {
-    surface: region.getByTestId('pdf-viewer-surface'),
-    pageContainer: region.getByTestId('pdf-page'),
-    indicator: region.getByTestId('pdf-page-indicator'),
-  }
-}
 
 /** ページの画像（canvas） */
 function pageImage(page: Page, pageNumber: number): Locator {
@@ -56,52 +55,14 @@ async function expectSingle(page: Page, pageNumber: number, pageCount: number): 
   await expect(pageImage(page, pageNumber)).toBeVisible()
 }
 
-/** 表示領域の中で，横方向の割合 ratioX・縦の中央の点（ビューポート基準） */
-async function pointInSurface(page: Page, ratioX: number): Promise<{ x: number; y: number }> {
-  const box = await boxOf(viewer(page).surface)
-  return { x: box.x + box.width * ratioX, y: box.y + box.height / 2 }
-}
-
-/** 表示領域の横方向の割合 ratioX の位置をタップし，ダブルタップと見なされないよう間をあける */
-async function tapAt(page: Page, ratioX: number): Promise<void> {
-  const point = await pointInSurface(page, ratioX)
-  await page.touchscreen.tap(point.x, point.y)
-  await page.waitForTimeout(TAP_INTERVAL_MS)
-}
-
 /** 右端をタップする（次の画面へ） */
 async function tapRight(page: Page): Promise<void> {
-  await tapAt(page, 0.95)
+  await tapAt(page, 0.95, { pauseAfter: true })
 }
 
 /** 左端をタップする（前の画面へ） */
 async function tapLeft(page: Page): Promise<void> {
-  await tapAt(page, 0.05)
-}
-
-/** 指を右から左へ動かす（次の画面へのスワイプ） */
-async function swipeToNext(page: Page): Promise<void> {
-  const session = await openTouchSession(page)
-  await swipe(session, await pointInSurface(page, 0.7), await pointInSurface(page, 0.3))
-  await page.waitForTimeout(TAP_INTERVAL_MS)
-}
-
-/** 指を左から右へ動かす（前の画面へのスワイプ） */
-async function swipeToPrevious(page: Page): Promise<void> {
-  const session = await openTouchSession(page)
-  await swipe(session, await pointInSurface(page, 0.3), await pointInSurface(page, 0.7))
-  await page.waitForTimeout(TAP_INTERVAL_MS)
-}
-
-/** 表示領域の中央で指を広げて拡大する（間隔 100 px → 300 px．拡大率は約 3 倍） */
-async function zoomIn(page: Page): Promise<void> {
-  const session = await openTouchSession(page)
-  await pinch(session, await pointInSurface(page, 0.5), 100, 300)
-}
-
-/** 今の拡大率（data-zoom の値） */
-async function currentZoom(page: Page): Promise<number> {
-  return Number(await viewer(page).pageContainer.getAttribute('data-zoom'))
+  await tapAt(page, 0.05, { pauseAfter: true })
 }
 
 /** 中央でダブルタップする */
@@ -121,31 +82,6 @@ async function isInsideSurface(page: Page, locator: Locator): Promise<boolean> {
     box.x + box.width <= surfaceBox.x + surfaceBox.width + 1 &&
     box.y + box.height <= surfaceBox.y + surfaceBox.height + 1
   )
-}
-
-/** 描かれたページの canvas のうち，白でない画素の割合 */
-async function nonWhiteRatio(canvas: Locator): Promise<number> {
-  return canvas.evaluate((element) => {
-    if (!(element instanceof HTMLCanvasElement)) throw new Error('canvas ではありません')
-    const context = element.getContext('2d')
-    if (context === null) throw new Error('2d の描画面を取れません')
-    const { data } = context.getImageData(0, 0, element.width, element.height)
-    let nonWhite = 0
-    for (let index = 0; index < data.length; index += 4) {
-      const isWhite = data[index] > 240 && data[index + 1] > 240 && data[index + 2] > 240
-      const isOpaque = data[index + 3] > 0
-      if (isOpaque && !isWhite) nonWhite++
-    }
-    return nonWhite / (data.length / 4)
-  })
-}
-
-/** 描かれたページの canvas の画素の中身（ページの違いを比べる用） */
-async function canvasDataUrl(canvas: Locator): Promise<string> {
-  return canvas.evaluate((element) => {
-    if (!(element instanceof HTMLCanvasElement)) throw new Error('canvas ではありません')
-    return element.toDataURL()
-  })
 }
 
 /** テスト用の PDF を「楽譜を追加」で加えて開く */
@@ -232,7 +168,7 @@ test.describe('見開きのページ送り', () => {
 
   test('指を右から左へ動かすと，2 ページ進んで「3-4 / 4」になる', async ({ page }) => {
     await openFourPagesSpread(page)
-    await swipeToNext(page)
+    await swipeToNext(page, { pauseAfter: true })
     await expectSpread(page, [3, 4], '3-4 / 4')
   })
 
@@ -246,9 +182,9 @@ test.describe('見開きのページ送り', () => {
 
   test('指を左から右へ動かすと，2 ページ戻って「1-2 / 4」になる', async ({ page }) => {
     await openFourPagesSpread(page)
-    await swipeToNext(page)
+    await swipeToNext(page, { pauseAfter: true })
     await expectSpread(page, [3, 4], '3-4 / 4')
-    await swipeToPrevious(page)
+    await swipeToPrevious(page, { pauseAfter: true })
     await expectSpread(page, [1, 2], '1-2 / 4')
   })
 
@@ -262,9 +198,9 @@ test.describe('見開きのページ送り', () => {
 
   test('最後の画面で次へスワイプしても，最後の画面のまま', async ({ page }) => {
     await openFourPagesSpread(page)
-    await swipeToNext(page)
+    await swipeToNext(page, { pauseAfter: true })
     await expectSpread(page, [3, 4], '3-4 / 4')
-    await swipeToNext(page)
+    await swipeToNext(page, { pauseAfter: true })
     await expectSpread(page, [3, 4], '3-4 / 4')
   })
 
@@ -276,7 +212,7 @@ test.describe('見開きのページ送り', () => {
 
   test('最初の画面で前へスワイプしても，最初の画面のまま', async ({ page }) => {
     await openFourPagesSpread(page)
-    await swipeToPrevious(page)
+    await swipeToPrevious(page, { pauseAfter: true })
     await expectSpread(page, [1, 2], '1-2 / 4')
   })
 
@@ -450,7 +386,7 @@ test.describe('見開きの拡大', () => {
     await openFourPagesSpread(page)
     await zoomIn(page)
     await expect.poll(() => currentZoom(page)).toBeGreaterThan(1.5)
-    await swipeToNext(page)
+    await swipeToNext(page, { pauseAfter: true })
     await expectSpread(page, [1, 2], '1-2 / 4')
     expect(await currentZoom(page)).toBeGreaterThan(1.5)
   })
@@ -462,7 +398,7 @@ test.describe('見開きの拡大', () => {
     await page.waitForTimeout(TAP_INTERVAL_MS)
     const leftBefore = await boxOf(pageImage(page, 1))
     const rightBefore = await boxOf(pageImage(page, 2))
-    await swipeToNext(page)
+    await swipeToNext(page, { pauseAfter: true })
     await expect
       .poll(async () => (await boxOf(pageImage(page, 1))).x)
       .toBeLessThan(leftBefore.x - 50)

@@ -1,6 +1,6 @@
 // 再生用データ（PlaybackScore）の拍数と，再生の時計（Transport）の位置（tick）の対応を計算する純粋な関数．
 // 再生の時計には拍数を tick（1 拍を TICKS_PER_BEAT 等分した整数）に直して予約し，秒には直さない（SPEC_02「再生の仕組み」）．
-import { BEAT_EPSILON } from './beats.ts'
+import { BEAT_EPSILON, lastIndexAtOrBefore } from './beats.ts'
 import type { CursorStep, Hand, PlaybackScore, TempoMark } from './playback-score.ts'
 
 /**
@@ -82,12 +82,8 @@ export function scoreEndTime(score: PlaybackScore): number {
 export function tempoAt(tempos: readonly TempoMark[], time: number): number {
   const first = tempos[0]
   if (first === undefined) throw new Error('テンポの指定がありません')
-  let bpm = first.bpm
-  for (const tempo of tempos) {
-    if (tempo.time > time + BEAT_EPSILON) break
-    bpm = tempo.bpm
-  }
-  return bpm
+  const index = lastIndexAtOrBefore(tempos, time, (tempo) => tempo.time)
+  return (index === null ? undefined : tempos[index])?.bpm ?? first.bpm
 }
 
 /**

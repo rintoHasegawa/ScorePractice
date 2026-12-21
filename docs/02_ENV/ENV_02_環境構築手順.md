@@ -22,21 +22,21 @@
 
 ## 手順 (Procedure)
 
-### リポジトリの取得
+### リポジトリの取得 (Cloning the Repository)
 
 ```bash
 git clone <リポジトリの URL>
 cd ScorePractice
 ```
 
-### GitHub CLI のログイン
+### GitHub CLI のログイン (GitHub CLI Login)
 
 ```bash
 gh auth login
 gh auth status   # ログイン済みと表示されることを確認する
 ```
 
-### 依存パッケージのインストール
+### 依存パッケージのインストール (Installing Dependencies)
 
 ```bash
 npm ci
@@ -45,7 +45,7 @@ npm ci
 - `package-lock.json` に固定されたバージョンがそのまま入る
 - 依存を追加・更新するときだけ `npm install <パッケージ名>` を使う
 
-### 疎通確認
+### 疎通確認 (Smoke Test)
 
 ```bash
 npm run check   # 型チェック・lint・整形の確認・テストをまとめて実行する
@@ -56,7 +56,7 @@ npm run dev     # 開発サーバーを起動する
 - `npm run dev` の後，Windows のブラウザで `http://localhost:5173/` を開き，「ScorePractice」と表示されれば成功
 - 止めるときは，起動した端末で `Ctrl + C` を押す
 
-### 動作確認用の楽譜の配置
+### 動作確認用の楽譜の配置 (Placing Sample Scores)
 
 - 手持ちの楽譜（PDF・MusicXML）は `samples/` に置く
 - `samples/` は git の対象外（市販の楽譜を含むため，リポジトリに入れない）．環境を作り直すときは自分でコピーし直す
@@ -65,7 +65,7 @@ npm run dev     # 開発サーバーを起動する
 
 `.devcontainer/devcontainer.json` に開発用コンテナの設定がある．Docker Desktop と VS Code（拡張機能 Dev Containers）があれば，上記の「前提」のツールを個別に入れなくても同じ環境が立ち上がる．
 
-### コンテナに入っているもの
+### コンテナに入っているもの (Container Contents)
 
 | ツール | 確認済みのバージョン（2026-12-11） |
 | --- | --- |
@@ -76,7 +76,7 @@ npm run dev     # 開発サーバーを起動する
 | Claude Code | 2.1.337 |
 | Python 3 | 3.13.5（Claude Code のフックが使う） |
 
-### 手順
+### 手順 (Procedure)
 
 1. Docker Desktop を起動しておく
 2. VS Code でリポジトリを開き，コマンドパレットから「Dev Containers: Reopen in Container」を実行する
@@ -85,13 +85,13 @@ npm run dev     # 開発サーバーを起動する
 4. コンテナの中で `gh auth login` と Claude Code のログインを 1 度行う（ログイン状態はボリュームに保存され，コンテナを作り直しても残る）
 5. 「疎通確認」のコマンドを実行する．開発サーバーのポート（5173・4173）は VS Code が Windows 側へ転送する
 
-### 確認したこと・していないこと
+### 確認したこと・していないこと (Verified and Unverified)
 
 - 確認済み: Dev Containers の CLI（`npx @devcontainers/cli up --workspace-folder .`）でのビルドと起動，コンテナ内での `npm run check`・`npm run build`，Claude Code のフックの起動（`run_python.sh`）
 - 確認済み: コンテナ内での `gh`・Claude Code のログインと，ログイン後の `npm run check`
 - ※ 未検証: VS Code からの起動，ポート転送でのブラウザ表示（対話操作のため）
 
-### 注意点
+### 注意点 (Notes)
 
 - `node_modules/` は WSL2 側とコンテナで同じフォルダを共有する．どちらも Linux（x64）のため，そのまま両方で動くことを確認した
 - 使う機能（features）のバージョンは `.devcontainer/devcontainer-lock.json` に固定される．このファイルはコミットする
@@ -104,7 +104,7 @@ PWA としてのインストールとオフライン動作には，HTTPS での�
 - 基本: 公開先（[ENV_03](ENV_03_管理者用環境構築手順.md)「アプリの公開先」）に置いたものを，タブレットの Chrome で開いて確認する
 - 公開前に手元で確かめたい場合: タブレットを USB でつなぎ，Chrome のポート転送（`chrome://inspect` → Port forwarding）で PC の `localhost` をタブレットから開く．`localhost` は HTTPS でなくても PWA の機能が動く
 
-※ 未検証（GitHub リポジトリが未作成で公開前のため，タブレットでの確認は実施していない．WSL2 上の開発サーバーへ LAN 経由で直接つなぐ方法は，WSL2 のネットワーク設定に左右されるため採らない）
+※ USB のポート転送による確認は未検証（WSL2 上の開発サーバーへ LAN 経由で直接つなぐ方法は，WSL2 のネットワーク設定に左右されるため採らない）．
 
 ## アプリの外で使うツール (External Tools)
 
@@ -120,11 +120,11 @@ PWA としてのインストールとオフライン動作には，HTTPS での�
 - Audiveris 5.11.0 の配布パッケージ（Ubuntu 24.04 用の `.deb`）を取得し，リポジトリ直下の `.tools/audiveris/`（git の対象外）に展開する．システムには入れない．コンテナを作り直しても残る
 - Audiveris が必要とするライブラリ（GTK 3，X の数個）と，PDF を画像にする `pdftoppm`（`poppler-utils`）を apt で入れる．コンテナを作り直すと消えるので，その後の最初の実行で入り直す
 
-※ 文字認識（OCR）の言語データは入れていない．Audiveris は曲名・歌詞・コード名・テンポの数字を読まない（必要なものは，修正の段階で画像から読んで書き足す）
+※ 文字認識（OCR）の言語データは入れていない．Audiveris は曲名・歌詞・コード名・テンポの数字を読まない（必要なものは，修正の段階で画像から読んで書き足す）．
 
 ## Google ドライブとの同期の設定 (Google Drive Sync Setup)
 
-アプリの「ドライブと同期」（[SPEC_01](../04_SPEC/SPEC_01_画面と操作.md)「ホーム画面 > ライブラリ」）を使うには，自分の Google Cloud のプロジェクトで OAuth クライアント ID を作り，アプリの「ドライブの設定」に入れる．一度だけ行えばよい．
+アプリの「ドライブと同期」（[SPEC_01](../04_SPEC/SPEC_01_画面と操作.md)「ホーム画面 > ライブラリ」）を使うには，自分の Google Cloud のプロジェクトで OAuth クライアント ID を作り，アプリの「ドライブの設定」に入れる．1 度だけ行えばよい．
 
 1. [Google Cloud のコンソール](https://console.cloud.google.com/) でプロジェクトを作る（名前は任意）
 2. 「API とサービス」→「ライブラリ」で「Google Drive API」を探し，有効にする
@@ -165,7 +165,7 @@ Claude Code から Google ドライブのコネクタ（`/mcp` の「claude.ai G
 - 制限が効くのは，このリポジトリで動かす Claude Code だけである．コネクタ自体はドライブ全体を読めるので，claude.ai のチャットや他のリポジトリには効かない
 - フックのテスト: `python3 -B -m unittest discover -s .claude/hooks/tests`
 
-### 変換した楽譜の自動保存
+### 変換した楽譜の自動保存 (Auto-saving Converted Scores)
 
 `/convert-score` は，設定がオンのとき，変換と検査が済んだ楽譜（`.mxl`・元の PDF・修正の記録）を，ドライブの曲ごとのフォルダに置く．設定ファイルは `.claude/convert-score.local.json`（git の対象外）．
 
@@ -176,4 +176,3 @@ Claude Code から Google ドライブのコネクタ（`/mcp` の「claude.ai G
 - オフにするには，`drive_upload` を `false` にするか，ファイルを消す
 - `drive_folder_id` は，上のフォルダ制限の `allowed_folders` にも入れておく
 - コネクタが未認証のときは，保存だけを飛ばして変換は行う（`/mcp` で認証する）
-

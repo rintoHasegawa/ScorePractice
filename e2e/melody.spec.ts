@@ -3,11 +3,10 @@ import type { Locator, Page } from '@playwright/test'
 import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
 import type { Hand } from '../src/domain/playback-score.ts'
 import { addFiles, expectHomeScreen, fixtureAs, openFromList } from './helpers/library.ts'
-import { configure, loopParts, requireLoopRecord } from './helpers/loop.ts'
+import { FAST_BASE_BPM, configure, openFast, requireLoopRecord, setLoop } from './helpers/loop.ts'
 import { openPractice, practiceParts, requireRecord, secondsBetween } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
-import { play, scoreOf, settingsParts, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
-import { openTouchSession } from './helpers/touch.ts'
+import { play, scoreOf, settingsParts, waitUntilStopped } from './helpers/practice.ts'
 
 // メロディ（ピアノ以外のパートの音）の再生（SPEC_01「メロディ」「再生パネル」「落ちる音符の表示」「曲ごとに覚えておく設定」，
 // SPEC_02「パートの役割の決め方」「再生の仕組み」「e2e のテストのための口（再生）」）を確かめる．
@@ -54,9 +53,6 @@ const FIRST_MELODY_MIDI = 72
 /** 最後のメロディの音（4 小節目の全音符 C5．12 拍目から 4 拍） */
 const LAST_MELODY_NOTE = { midi: 72, time: 12 } as const
 
-/** 時間を短くするための基準テンポ（上限） */
-const FAST_BASE_BPM = 300
-
 /** 最後まで再生して止まるのを待つ時間（ミリ秒．音源の読み込みを含む） */
 const END_TIMEOUT_MS = 50_000
 
@@ -84,13 +80,6 @@ function melodyButton(page: Page): Locator {
 async function toggleMelody(page: Page, parts: PracticeParts, isEnabled: boolean): Promise<void> {
   await melodyButton(page).click()
   await expect(parts.mode).toHaveAttribute('data-melody', String(isEnabled))
-}
-
-/** 楽譜を開き，基準テンポを上げてカウントを切る（時間を短くする） */
-async function openFast(page: Page, fileName: string): Promise<PracticeParts> {
-  const parts = await openPractice(page, fileName)
-  await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
-  return parts
 }
 
 /** 手の切り替えを選び，反映されるのを待つ */
@@ -126,17 +115,6 @@ async function waitForStepClosely(parts: PracticeParts, minStep: number): Promis
       intervals: [STEP_POLL_INTERVAL_MS],
     })
     .toBeGreaterThanOrEqual(minStep)
-}
-
-/** 開始・終了の小節をタップしてループを設定する（「ループ」を押すところから） */
-async function setLoop(page: Page, parts: PracticeParts, first: number, second: number) {
-  const session = await openTouchSession(page)
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
 }
 
 /** 範囲の頭に戻った回数が count 以上になるまで待つ */

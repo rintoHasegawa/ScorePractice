@@ -169,10 +169,6 @@ test.describe('基本の 2 段譜（basic-two-hands.musicxml）', () => {
     const score = await load(page, 'basic-two-hands.musicxml')
     expect(temposOf(score)).toEqual([[0, 100]])
   })
-
-  test('音とカーソルの位置が再生順に並び，小節が隙間なく並ぶ', async ({ page }) => {
-    expectConsistent(await load(page, 'basic-two-hands.musicxml'))
-  })
 })
 
 test.describe('圧縮形式（basic-two-hands.mxl）', () => {
@@ -240,10 +236,6 @@ test.describe('リピート記号と 1 番かっこ・2 番かっこ（repeat-wi
   test('テンポは曲頭の ♩=120 だけになる', async ({ page }) => {
     const score = await load(page, 'repeat-with-volta.musicxml')
     expect(temposOf(score)).toEqual([[0, 120]])
-  })
-
-  test('音とカーソルの位置が再生順に並び，小節が隙間なく並ぶ', async ({ page }) => {
-    expectConsistent(await load(page, 'repeat-with-volta.musicxml'))
   })
 })
 
@@ -335,10 +327,6 @@ test.describe('タイ（ties.musicxml）', () => {
       [12, 3],
     ])
   })
-
-  test('音とカーソルの位置が再生順に並ぶ', async ({ page }) => {
-    expectConsistent(await load(page, 'ties.musicxml'))
-  })
 })
 
 test.describe('拍子とテンポの変化（time-and-tempo-change.musicxml）', () => {
@@ -404,10 +392,6 @@ test.describe('拍子とテンポの変化（time-and-tempo-change.musicxml）',
       [12.5, 3],
       [14, 4],
     ])
-  })
-
-  test('音とカーソルの位置が再生順に並び，小節が隙間なく並ぶ', async ({ page }) => {
-    expectConsistent(await load(page, 'time-and-tempo-change.musicxml'))
   })
 })
 
@@ -669,10 +653,28 @@ test.describe('長い楽譜（long-score.musicxml）', () => {
       [478, 2, MIDI.G2],
     ])
   })
+})
 
-  test('音とカーソルの位置が再生順に並び，小節が隙間なく並ぶ', async ({ page }) => {
-    expectConsistent(await load(page, 'long-score.musicxml'))
-  })
+// どの楽譜でも再生用データ全体に成り立つはずのこと（.mxl は同じ内容の .musicxml と比べているため除く．歌とピアノは下のループの中で確かめる）
+test.describe('全体の整合性', () => {
+  for (const fileName of [
+    'basic-two-hands.musicxml',
+    'repeat-with-volta.musicxml',
+    'pickup.musicxml',
+    'ties.musicxml',
+    'time-and-tempo-change.musicxml',
+    'no-tempo.musicxml',
+    'tempo-zero-tremolo.musicxml',
+    'single-staff.musicxml',
+    'rests-and-chords.musicxml',
+    'da-capo-al-fine.musicxml',
+    'dal-segno-al-coda.musicxml',
+    'long-score.musicxml',
+  ]) {
+    test(`${fileName}: 音とカーソルの位置が再生順に並び，小節が隙間なく並ぶ`, async ({ page }) => {
+      expectConsistent(await load(page, fileName))
+    })
+  }
 })
 
 // 歌（1 段）＋ピアノ（2 段）の楽譜（SPEC_02「パートの役割の決め方」）．歌のパートの音はメロディ，ピアノの上の段が右手，下の段が左手．

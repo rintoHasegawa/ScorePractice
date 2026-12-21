@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { chooseMusicXml, fixturePath } from './helpers/notation.ts'
 import type { InlineFile } from './helpers/notation.ts'
+import { renderCountOf } from './helpers/practice.ts'
 
 // 練習モードの楽譜の表示（SPEC_01「練習モード > 楽譜の表示」「繰り返し記号」，
 // SPEC_02「楽譜表示（練習モード）」「エラーの扱い」）を確かめる．
@@ -39,11 +40,6 @@ async function scrollMetrics(viewer: Locator): Promise<{
     scrollWidth: element.scrollWidth,
     clientWidth: element.clientWidth,
   }))
-}
-
-/** 描いた回数 */
-async function renderCountOf(viewer: Locator): Promise<number> {
-  return Number(await viewer.getAttribute('data-render-count'))
 }
 
 /** 楽譜の SVG の横幅（CSS ピクセル） */
