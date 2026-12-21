@@ -92,28 +92,20 @@ function tiedNote(
 }
 
 describe('handOfStaff', () => {
-  test('1 段目（0）は右手になる', () => {
-    expect(handOfStaff(0)).toBe<Hand>('right')
+  test.each<{ name: string; staff: number; hand: Hand }>([
+    { name: '1 段目（0）は右手になる', staff: 0, hand: 'right' },
+    { name: '2 段目（1）は左手になる', staff: 1, hand: 'left' },
+    { name: '3 段目以降（2）も左手になる', staff: 2, hand: 'left' },
+  ])('$name', ({ staff, hand }) => {
+    expect(handOfStaff(staff)).toBe(hand)
   })
 
-  test('2 段目（1）は左手になる', () => {
-    expect(handOfStaff(1)).toBe<Hand>('left')
-  })
-
-  test('3 段目以降（2）も左手になる', () => {
-    expect(handOfStaff(2)).toBe<Hand>('left')
-  })
-
-  test('負の番号ではエラーになる', () => {
-    expect(() => handOfStaff(-1)).toThrow(Error)
-  })
-
-  test('整数でない番号ではエラーになる', () => {
-    expect(() => handOfStaff(0.5)).toThrow(Error)
-  })
-
-  test('NaN ではエラーになる', () => {
-    expect(() => handOfStaff(Number.NaN)).toThrow(Error)
+  test.each([
+    { name: '負の番号ではエラーになる', staff: -1 },
+    { name: '整数でない番号ではエラーになる', staff: 0.5 },
+    { name: 'NaN ではエラーになる', staff: Number.NaN },
+  ])('$name', ({ staff }) => {
+    expect(() => handOfStaff(staff)).toThrow(Error)
   })
 })
 
