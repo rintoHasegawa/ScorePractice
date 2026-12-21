@@ -10,6 +10,7 @@ import {
   homeErrorItems,
   homeScreen,
   listedTitles,
+  modeButton,
   notice,
   openFromList,
   openScoreActions,
@@ -57,11 +58,6 @@ const TOO_LONG_TITLE_LENGTH = 101
 /** 楽譜画面の本体（data-mode に今のモード） */
 function scoreBody(page: Page): Locator {
   return page.getByTestId('score-body')
-}
-
-/** モードの切り替えボタン */
-function modeButton(page: Page, name: '見るだけ' | '練習'): Locator {
-  return page.getByRole('button', { name, exact: true })
 }
 
 /** 見るだけモードのページ番号の表示 */

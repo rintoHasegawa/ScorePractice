@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { addAndOpen, backToHome, expectHomeScreen, fixtureAs } from './helpers/library.ts'
+import {
+  addAndOpen,
+  backToHome,
+  expectHomeScreen,
+  fixtureAs,
+  modeButton,
+} from './helpers/library.ts'
 import { fixturePath } from './helpers/notation.ts'
 import { TAP_INTERVAL_MS, tapAt, viewer } from './helpers/pdf-viewer.ts'
 import { practiceParts } from './helpers/playback.ts'
@@ -142,11 +148,6 @@ async function openFourPages(page: Page): Promise<void> {
 /** 見るだけモードの右端をタップする */
 async function tapRightEdge(page: Page): Promise<void> {
   await tapAt(page, 0.95, { pauseAfter: true })
-}
-
-/** モードの切り替えボタン */
-function modeButton(page: Page, name: '見るだけ' | '練習'): Locator {
-  return page.getByRole('button', { name, exact: true })
 }
 
 /** ホーム画面を読み込む */

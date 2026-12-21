@@ -154,6 +154,11 @@ export async function backToHome(page: Page): Promise<void> {
   await waitUntilIdle(page)
 }
 
+/** 楽譜画面のモードの切り替えボタン */
+export function modeButton(page: Page, name: '見るだけ' | '練習'): Locator {
+  return page.getByRole('button', { name, exact: true })
+}
+
 /** 一覧の曲のメニュー（「⋯」）を押し，曲の操作のダイアログを開く */
 export async function openScoreActions(page: Page, title: string): Promise<Locator> {
   await waitUntilIdle(page)
