@@ -3,6 +3,9 @@
 /** 全音符 1 つの拍数 */
 export const BEATS_PER_WHOLE_NOTE = 4
 
+/** 1 分の秒数（テンポ（拍 / 分）と秒の換算に使う） */
+export const SECONDS_PER_MINUTE = 60
+
 /** 同じ位置とみなす拍数の差．楽譜で使う最も短い音（128 分音符の 3 連符等）よりも十分小さくする */
 export const BEAT_EPSILON = 1e-6
 

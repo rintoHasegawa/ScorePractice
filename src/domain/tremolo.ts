@@ -1,7 +1,7 @@
 // トレモロ（1 つの音符の，斜線による細かい打ち直し）の計算．両手にあれば左手と右手，片手の和音なら低い音と残りの音の
 // 2 組に分けて交互に打ち，間隔と強さに決まった揺らぎを付ける（SPEC_01「奏法の再生」）．
 // 乱数は使わず，同じ楽譜からは毎回同じ結果になる．
-import { BEAT_EPSILON } from './beats.ts'
+import { BEAT_EPSILON, SECONDS_PER_MINUTE } from './beats.ts'
 
 /** 1 打の間隔の目安（秒）．斜線 3 本（無拍のトレモロ）と，書かれた刻みが速すぎるときはこの速さにする */
 export const TREMOLO_TARGET_INTERVAL_SEC = 0.08
@@ -36,9 +36,6 @@ export const TREMOLO_BALANCE_EXPONENT = 0.2
 
 /** 間隔の揺らぎの幅（±．間隔に対する割合） */
 export const TREMOLO_INTERVAL_JITTER = 0.08
-
-/** 1 分の秒数 */
-const SECONDS_PER_MINUTE = 60
 
 /** 斜線 1 本のときの間隔（拍数．8 分音符） */
 const ONE_STROKE_INTERVAL_BEATS = 0.5
@@ -85,6 +82,9 @@ export interface TremoloSpec {
   /** 揺らぎの種（同じ曲の中のトレモロごとに違う揺らぎにするため．整数） */
   salt: number
 }
+
+/** 揺らぎの種にするため，位置（拍数）を整数にするときの倍率 */
+export const JITTER_SALT_PER_BEAT = 960
 
 /**
  * 添字と種から決まる，-1〜1 の揺らぎ（整数のハッシュ．乱数は使わない）

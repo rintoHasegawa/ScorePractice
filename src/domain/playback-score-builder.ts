@@ -1,6 +1,6 @@
 // 楽譜を再生順にたどった結果（ScoreWalk）から，再生用データ（PlaybackScore）を組み立てる純粋な関数．
 // 楽譜をたどる部分（OSMD に触れる部分）は src/features/notation/score-walk.ts にあり，ここでは計算だけを行う．
-import { BEAT_EPSILON, isSameBeat, wholeNotesToBeats } from './beats.ts'
+import { BEAT_EPSILON, SECONDS_PER_MINUTE, isSameBeat, wholeNotesToBeats } from './beats.ts'
 import { chordKindOf } from './chords.ts'
 import { planGlissando } from './glissando.ts'
 import { GRACE_VELOCITY, placeGraceNotes } from './grace-notes.ts'
@@ -8,7 +8,13 @@ import { tempoAt } from './playback-timeline.ts'
 import { swingExemptTimes, swingTime } from './swing.ts'
 import type { Swing, SwingSegment } from './swing.ts'
 import { writtenBpmOrDefault } from './tempo.ts'
-import { TREMOLO_OVERLAP_SEC, planTremolo, tremoloNoteSpans, tremoloPartScale } from './tremolo.ts'
+import {
+  JITTER_SALT_PER_BEAT,
+  TREMOLO_OVERLAP_SEC,
+  planTremolo,
+  tremoloNoteSpans,
+  tremoloPartScale,
+} from './tremolo.ts'
 import type { TremoloNoteSpan, TremoloPart, TremoloStrike } from './tremolo.ts'
 import type {
   ChordEvent,
@@ -448,12 +454,6 @@ interface TremoloNoteStrike extends TremoloNoteSpan {
   isExtended?: true
 }
 
-/** 揺らぎの種にするため，位置（拍数）を整数にするときの倍率 */
-const TREMOLO_SALT_PER_BEAT = 960
-
-/** 1 分の秒数 */
-const SECONDS_PER_MINUTE = 60
-
 /**
  * トレモロの音を，同じ位置ごとにまとめて打ち方を決める．
  * 両手の音があれば，左手の音を first，右手の音を second として手の間で交互に打つ．
@@ -519,7 +519,7 @@ function planTremolos(
       bpm,
       isAlternating,
       startsWithSecond: isContinued && last?.handsKey === handsKey && last.part === 'first',
-      salt: Math.round(group.time * TREMOLO_SALT_PER_BEAT),
+      salt: Math.round(group.time * JITTER_SALT_PER_BEAT),
     })
     const record = {
       endTime: group.time + duration,
