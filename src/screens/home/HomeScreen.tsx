@@ -458,6 +458,13 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
     })
   }
 
+  /** 利用者に伝える失敗（AppError）なら，そのメッセージだけを出す（それ以外はプログラムの誤りとして投げ直す） */
+  const showAppError = (error: unknown) => {
+    if (!(error instanceof AppError)) throw error
+    console.error(error)
+    setErrors([error.message])
+  }
+
   const handleRename = (record: ScoreRecord, title: string) => {
     setDialog(null)
     startMessages()
@@ -466,9 +473,7 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
         await renameScore(record.id, title)
         setNotice(`曲名を「${title}」に変更しました．`)
       } catch (error: unknown) {
-        if (!(error instanceof AppError)) throw error
-        console.error(error)
-        setErrors([error.message])
+        showAppError(error)
       }
       await reload()
     })
@@ -482,9 +487,7 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
         await deleteScore(record.id)
         setNotice(`「${record.title}」を削除しました．`)
       } catch (error: unknown) {
-        if (!(error instanceof AppError)) throw error
-        console.error(error)
-        setErrors([error.message])
+        showAppError(error)
       }
       await reload()
     })
@@ -496,9 +499,7 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
       try {
         await onOpenScore(record)
       } catch (error: unknown) {
-        if (!(error instanceof AppError)) throw error
-        console.error(error)
-        setErrors([error.message])
+        showAppError(error)
         await reload()
       }
     })
