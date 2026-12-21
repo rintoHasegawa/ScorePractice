@@ -11,7 +11,7 @@ import {
   fixtureAs,
   openFromList,
 } from './helpers/library.ts'
-import { configure, loopParts, requireLoopRecord } from './helpers/loop.ts'
+import { configure, loopParts, requireLoopRecord, setLoop } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPractice, practiceParts, requireRecord } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
@@ -235,17 +235,6 @@ function soundingMidisAt(score: PlaybackScore, beats: number): number[] {
     score.notes.filter((note) => isNoteSoundingAt(note, beats)).map((note) => note.midi),
   )
   return [...midis].sort((a, b) => a - b)
-}
-
-/** 開始・終了の小節をタップしてループを設定する（楽譜が見えている表示で） */
-async function setLoop(page: Page, parts: PracticeParts, first: number, second: number) {
-  const session = await openTouchSession(page)
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
 }
 
 /** 練習モードの再生状態が state であることを確かめる */

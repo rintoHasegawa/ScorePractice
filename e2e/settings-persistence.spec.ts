@@ -9,12 +9,11 @@ import {
   fixtureAs,
   openFromList,
 } from './helpers/library.ts'
-import { configure, loopParts } from './helpers/loop.ts'
+import { configure, loopParts, setLoop } from './helpers/loop.ts'
 import { fixturePath } from './helpers/notation.ts'
 import { practiceParts } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
-import { settingsParts, tapMeasure } from './helpers/practice.ts'
-import { openTouchSession } from './helpers/touch.ts'
+import { settingsParts } from './helpers/practice.ts'
 
 // 曲ごとに覚えておく設定とアプリ全体の設定（SPEC_01「曲ごとに覚えておく設定」「練習モード > 楽譜の表示」，
 // SPEC_02「保存」「エラーの扱い」）を確かめる．
@@ -74,17 +73,6 @@ async function reloadAndOpen(page: Page, title: string): Promise<PracticeParts> 
 async function backAndReopen(page: Page, title: string): Promise<PracticeParts> {
   await backToHome(page)
   return openPracticeFromList(page, title)
-}
-
-/** 開始・終了の小節をタップしてループを設定する */
-async function setLoop(page: Page, parts: PracticeParts, first: number, second: number) {
-  const session = await openTouchSession(page)
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
 }
 
 /** 練習モードの設定画面を開いて，楽譜の大きさを選び，閉じる */

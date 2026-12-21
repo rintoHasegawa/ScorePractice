@@ -1,11 +1,12 @@
 // e2e で区間ループ・メトロノーム・カウント（SPEC_01「区間ループ」「メトロノームとカウント」）を確かめるための補助関数．
 // 鳴らした音・クリック音・範囲の頭に戻った時刻は，開発サーバーでだけ置かれる window.__scorePracticePlayback を読むだけにする．
 import { expect } from '@playwright/test'
-import type { Locator, Page } from '@playwright/test'
+import type { CDPSession, Locator, Page } from '@playwright/test'
 import type { TempoMark } from '../../src/domain/playback-score.ts'
 import { requireRecord } from './playback.ts'
-import type { PlaybackRecord } from './playback.ts'
-import { settingsParts } from './practice.ts'
+import type { PlaybackRecord, PracticeParts } from './playback.ts'
+import { settingsParts, tapMeasure } from './practice.ts'
+import { openTouchSession } from './touch.ts'
 
 /** クリック音 1 つの記録 */
 export interface ClickRecord {
@@ -41,6 +42,26 @@ export function loopParts(page: Page): LoopParts {
     guide: page.getByTestId('loop-guide'),
     highlights: page.getByTestId('loop-highlight'),
   }
+}
+
+/**
+ * ループを押し，小節 first・second をタップして範囲を決める．途中の選び方の段階（data-loop-phase）も確かめる．
+ * @param session タッチ操作に使うセッション．省くとここで開く
+ */
+export async function setLoop(
+  page: Page,
+  parts: PracticeParts,
+  first: number,
+  second: number,
+  session?: CDPSession,
+): Promise<void> {
+  const touch = session ?? (await openTouchSession(page))
+  await loopParts(page).loopButton.click()
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
+  await tapMeasure(page, touch, parts.viewer, first)
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
+  await tapMeasure(page, touch, parts.viewer, second)
+  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
 }
 
 /** 鳴らした音・クリック音・範囲の頭に戻った時刻の記録を読み出す．無ければテストを失敗させる */

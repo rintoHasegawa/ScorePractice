@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
-import type { CDPSession, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { GRACE_NOTE_BEATS, GRACE_VELOCITY } from '../src/domain/grace-notes.ts'
 import type { NoteEvent, PlaybackScore } from '../src/domain/playback-score.ts'
 import { TREMOLO_OVERLAP_SEC, tremoloPartScale } from '../src/domain/tremolo.ts'
-import { configure, loopParts, requireLoopRecord, secondsAt } from './helpers/loop.ts'
+import { configure, requireLoopRecord, secondsAt, setLoop } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPractice, requireRecord } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
@@ -74,22 +74,6 @@ async function openFast(page: Page, fileName: string): Promise<PracticeParts> {
   const parts = await openPractice(page, fileName)
   await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
   return parts
-}
-
-/** 開始・終了の小節をタップしてループを設定する（「ループ」を押すところから） */
-async function setLoop(
-  page: Page,
-  session: CDPSession,
-  parts: PracticeParts,
-  first: number,
-  second: number,
-): Promise<void> {
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
 }
 
 test.describe('装飾音（grace-notes.musicxml）', () => {
@@ -449,7 +433,7 @@ test.describe('グリッサンド（glissando.musicxml）', () => {
   }) => {
     const parts = await openFast(page, 'glissando.musicxml')
     const session = await openTouchSession(page)
-    await setLoop(page, session, parts, 1, 1)
+    await setLoop(page, parts, 1, 1, session)
     await play(parts)
     await expect
       .poll(async () => (await requireLoopRecord(page)).loopWraps.length, { timeout: 40_000 })

@@ -1,17 +1,15 @@
 import { expect, test } from '@playwright/test'
-import type { CDPSession, Page } from '@playwright/test'
 import {
   clickPatternOf,
   configure,
   countInClicksOf,
-  loopParts,
   playbackHistory,
   recordPlaybackStates,
   requireLoopRecord,
+  setLoop,
 } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPractice, requireRecord, stepIndexOf } from './helpers/playback.ts'
-import type { PracticeParts } from './helpers/playback.ts'
 import {
   measureCenterOf,
   play,
@@ -54,22 +52,6 @@ const TIME_TOLERANCE_SEC = 0.005
 
 /** スクロールの惰性が残っている間のタップは無視されるため，スクロールが止まってから待つ時間（ミリ秒） */
 const SCROLL_INERTIA_WAIT_MS = 2_500
-
-/** 開始・終了の小節をタップしてループを設定する（「ループ」を押すところから） */
-async function setLoop(
-  page: Page,
-  session: CDPSession,
-  parts: PracticeParts,
-  first: number,
-  second: number,
-): Promise<void> {
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
-}
 
 test.describe('止まっている間に小節をタップする', () => {
   test('停止中に小節をタップすると，再生位置とカーソルがその小節の頭に移り，一時停止の状態になる', async ({
@@ -311,7 +293,7 @@ test.describe('ループ中の再生中のタップ', () => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     await configure(page, { isCountInEnabled: false })
-    await setLoop(page, session, parts, 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     await play(parts)
 
     await tapMeasure(page, session, parts.viewer, 3)
@@ -329,7 +311,7 @@ test.describe('ループ中の再生中のタップ', () => {
     const parts = await openPractice(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     await configure(page, { isCountInEnabled: false })
-    await setLoop(page, session, parts, 1, 2)
+    await setLoop(page, parts, 1, 2, session)
     await play(parts)
     await expect(parts.mode).toHaveAttribute('data-source-measure', '1')
 

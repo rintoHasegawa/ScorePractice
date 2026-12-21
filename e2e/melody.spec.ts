@@ -3,11 +3,10 @@ import type { Locator, Page } from '@playwright/test'
 import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
 import type { Hand } from '../src/domain/playback-score.ts'
 import { addFiles, expectHomeScreen, fixtureAs, openFromList } from './helpers/library.ts'
-import { configure, loopParts, requireLoopRecord } from './helpers/loop.ts'
+import { configure, requireLoopRecord, setLoop } from './helpers/loop.ts'
 import { openPractice, practiceParts, requireRecord, secondsBetween } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
-import { play, scoreOf, settingsParts, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
-import { openTouchSession } from './helpers/touch.ts'
+import { play, scoreOf, settingsParts, waitUntilStopped } from './helpers/practice.ts'
 
 // メロディ（ピアノ以外のパートの音）の再生（SPEC_01「メロディ」「再生パネル」「落ちる音符の表示」「曲ごとに覚えておく設定」，
 // SPEC_02「パートの役割の決め方」「再生の仕組み」「e2e のテストのための口（再生）」）を確かめる．
@@ -126,17 +125,6 @@ async function waitForStepClosely(parts: PracticeParts, minStep: number): Promis
       intervals: [STEP_POLL_INTERVAL_MS],
     })
     .toBeGreaterThanOrEqual(minStep)
-}
-
-/** 開始・終了の小節をタップしてループを設定する（「ループ」を押すところから） */
-async function setLoop(page: Page, parts: PracticeParts, first: number, second: number) {
-  const session = await openTouchSession(page)
-  await loopParts(page).loopButton.click()
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-start')
-  await tapMeasure(page, session, parts.viewer, first)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'selecting-end')
-  await tapMeasure(page, session, parts.viewer, second)
-  await expect(parts.mode).toHaveAttribute('data-loop-phase', 'idle')
 }
 
 /** 範囲の頭に戻った回数が count 以上になるまで待つ */
