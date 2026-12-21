@@ -125,28 +125,20 @@ describe('normalizeScoreSettings', () => {
   })
 
   describe('テンポの割合', () => {
-    test('下限の 50% はそのまま使われる', () => {
-      expect(normalizeScoreSettings({ tempoRate: 0.5 }).tempoRate).toBeCloseTo(0.5)
+    test.each([
+      { name: '下限の 50% はそのまま使われる', rate: 0.5 },
+      { name: '上限の 100% はそのまま使われる', rate: 1 },
+      { name: '範囲内の 80% はそのまま使われる', rate: 0.8 },
+    ])('$name', ({ rate }) => {
+      expect(normalizeScoreSettings({ tempoRate: rate }).tempoRate).toBeCloseTo(rate)
     })
 
-    test('上限の 100% はそのまま使われる', () => {
-      expect(normalizeScoreSettings({ tempoRate: 1 }).tempoRate).toBeCloseTo(1)
-    })
-
-    test('範囲内の 80% はそのまま使われる', () => {
-      expect(normalizeScoreSettings({ tempoRate: 0.8 }).tempoRate).toBeCloseTo(0.8)
-    })
-
-    test('50% を下回る値は 100% になる', () => {
-      expect(normalizeScoreSettings({ tempoRate: 0.45 }).tempoRate).toBe(1)
-    })
-
-    test('100% を上回る値は 100% になる', () => {
-      expect(normalizeScoreSettings({ tempoRate: 1.05 }).tempoRate).toBe(1)
-    })
-
-    test('0 は（下限に寄せず）100% になる', () => {
-      expect(normalizeScoreSettings({ tempoRate: 0 }).tempoRate).toBe(1)
+    test.each([
+      { name: '50% を下回る値は 100% になる', rate: 0.45 },
+      { name: '100% を上回る値は 100% になる', rate: 1.05 },
+      { name: '0 は（下限に寄せず）100% になる', rate: 0 },
+    ])('$name', ({ rate }) => {
+      expect(normalizeScoreSettings({ tempoRate: rate }).tempoRate).toBe(1)
     })
 
     test.each([Number.NaN, Number.POSITIVE_INFINITY, '0.8', null])(
@@ -158,24 +150,19 @@ describe('normalizeScoreSettings', () => {
   })
 
   describe('基準テンポ', () => {
-    test('null（楽譜のとおり）はそのまま使われる', () => {
-      expect(normalizeScoreSettings({ baseBpmOverride: null }).baseBpmOverride).toBeNull()
+    test.each([
+      { name: '下限の ♩= 20 はそのまま使われる', bpm: 20 },
+      { name: '上限の ♩= 300 はそのまま使われる', bpm: 300 },
+    ])('$name', ({ bpm }) => {
+      expect(normalizeScoreSettings({ baseBpmOverride: bpm }).baseBpmOverride).toBe(bpm)
     })
 
-    test('下限の ♩= 20 はそのまま使われる', () => {
-      expect(normalizeScoreSettings({ baseBpmOverride: 20 }).baseBpmOverride).toBe(20)
-    })
-
-    test('上限の ♩= 300 はそのまま使われる', () => {
-      expect(normalizeScoreSettings({ baseBpmOverride: 300 }).baseBpmOverride).toBe(300)
-    })
-
-    test('♩= 20 を下回る値は楽譜のとおり（null）になる', () => {
-      expect(normalizeScoreSettings({ baseBpmOverride: 19 }).baseBpmOverride).toBeNull()
-    })
-
-    test('♩= 300 を上回る値は楽譜のとおり（null）になる', () => {
-      expect(normalizeScoreSettings({ baseBpmOverride: 301 }).baseBpmOverride).toBeNull()
+    test.each([
+      { name: 'null（楽譜のとおり）はそのまま使われる', bpm: null },
+      { name: '♩= 20 を下回る値は楽譜のとおり（null）になる', bpm: 19 },
+      { name: '♩= 300 を上回る値は楽譜のとおり（null）になる', bpm: 301 },
+    ])('$name', ({ bpm }) => {
+      expect(normalizeScoreSettings({ baseBpmOverride: bpm }).baseBpmOverride).toBeNull()
     })
 
     test.each([Number.NaN, '90', true])('数でない値（%s）は楽譜のとおり（null）になる', (value) => {
