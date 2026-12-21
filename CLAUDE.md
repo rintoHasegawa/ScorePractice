@@ -4,11 +4,6 @@ PDF の楽譜を表示し，MusicXML による再生（片手再生・テンポ�
 Android タブレット（Lenovo Idea Tab Pro）で使い，Windows で開発する．ストアには公開しない．
 TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMusicDisplay（MusicXML の表示）・Tone.js（再生）・IndexedDB（保存）を使う．開発モードは solo．
 
-## 開発進捗
-
-最新: 楽譜の変換の検証役（別のサブエージェントが全小節を元の楽譜と見比べる）を残りの 7 曲にもかけ，5 曲を直して手元とドライブに反映した（愛は勝つ・イケナイ太陽は直す所なし）．聴いて決める所は各曲の修正の記録に書いた
-※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
-
 ## 必須ルール（コード実装時）
 
 ### コードの規約
@@ -24,14 +19,15 @@ TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMus
 ### Git 運用
 
 - ブランチ名・コミットメッセージの書式は `.claude/rules/git-conventions.md` に従う（常時ロードされる）
+- 直近の流れは `git log` と `gh pr list --state merged` で見る（進捗をファイルに書かない．動機・設計判断・教訓・次にやることの記録先は GUIDE_02「作業記録の残し方」）
 - コミットは `/commit` を使用する（push・PR 作成は `/commit push`，マージ・プルまで行う場合は `/commit merge`）
-- **`/commit` はユーザーが明示的に指示した時のみ実行する．Claude が自発的に `/commit` や `git commit` を呼んではならない**（`/implement` 完了後も，案内するだけで自分ではコミットしない．`/commit` skill は `disable-model-invocation` によりユーザー起動限定として強制されている）
+- **`/commit` はユーザーが明示的に指示した時のみ実行する．Claude が自発的に `/commit` や `git commit` を呼んではならない**（`/commit` 自発実行禁止）（`/implement` 完了後も，案内するだけで自分ではコミットしない．`/commit` skill は `disable-model-invocation` によりユーザー起動限定として強制されている．`/loop` で回す `/deps-update`・`/auto-refactor`・`/auto-audit` には付けられない（付けると `/loop` の定期実行で起動されなくなる）ため，各手順書の規則でユーザー起動限定を守る）
   - **例外**: 以下（無人運転ループ）はユーザー承認済みの例外として専用ブランチに自律コミットする．いずれも push・PR・マージ・`main` への操作はしない（取り込みは人間が `/commit push` 等で行う）
     - `/auto-refactor`（リファクタ／ドキュメント整理ループ）→ `refactor/` 専用ブランチ
     - `/auto-audit`（バグ／脆弱性の巡回監査ループ）→ `fix/` 専用ブランチ
   - **例外（`main` へのマージ）**: `/deps-update` は，Dependabot が作成した依存更新 PR に限り，ゲート（メジャー更新でない・競合なし・CI 緑またはローカル検証緑）を満たすものを `gh pr merge` で `main` に取り込む（ユーザーが明示的に起動した時のみ．メジャー更新・CI 赤・PR が付かない alert は報告して人間が判断する）
 - **別の作業が進行中の作業ディレクトリでは，ブランチの切り替えもファイルの変更もせず，ワークツリー（`git worktree`）を作ってそこで作業する**（Claude Code を別ターミナルで複数立ち上げたときに，互いの変更が混ざるのを防ぐ）．変更を始める前に `git status` と現在のブランチを確認し，このセッションのものではない未コミットの変更がある，または今回のタスクと無関係な作業ブランチにいる場合が該当する．条件・作り方・片付けは `.claude/rules/git-conventions.md` の「ワークツリー」に従う
-- **ops-runner によるマージは承認済みの定常操作**: `/commit merge` および `/deps-update` では，ユーザーが明示的に起動したことを受けて，ops-runner サブエージェント（軽量モデル）が手順書に従い `git push` → `gh pr create` → `gh pr merge --merge --delete-branch` で自リポジトリの PR を `main` にマージする．force push・`--admin`・`main` への直接 push は行わない（権限設定は `docs/01_GUIDE/GUIDE_01` の「Claude Code の権限設定」）
+- **ops-runner によるマージは承認済みの定常操作**: `/commit merge` と `/deps-update` では，ユーザーが明示的に起動したことを受けて，ops-runner サブエージェント（軽量モデル）が手順書に従い自リポジトリの PR を `main` にマージする．`/commit merge` は自分の作業ブランチを `git push` → `gh pr create` → `gh pr merge --merge --delete-branch` でマージする．`/deps-update` は Dependabot が作成した既存の PR を `gh pr merge` でマージするだけで，push・PR 作成はしない（コード修正が要る更新は影響分析を付けて報告し，人が `/implement` → `/commit push` で対応する）．いずれも force push・`--admin`・`main` への直接 push は行わない（権限設定は `docs/01_GUIDE/GUIDE_01` の「Claude Code の権限設定」）
 
 ### テンプレート同期
 
@@ -40,13 +36,17 @@ TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMus
 
 ### タスク管理（任意）
 
-- やるべきことを GitHub Issues で管理してよい（必須ではない．小さい変更や試験的作業は Issue 無しで進めてよい）．`/task-create`（起票・事前計画）→ `/task-start <Issue番号>`（着手準備）→ `/task-handoff`（中断時の引継ぎメモ投稿）を使う
+- やるべきことを GitHub Issues で管理してよい（必須ではない．小さい変更や試験的作業は Issue 無しで進めてよい）．`/task-create`（起票・事前計画）→ `/task-start <Issue番号>`（着手準備）→ `/task-handoff`（中断時の進捗メモ投稿）を使う
 
 ### エージェントチーム（GUIDE_02 準拠）
 
 - 実装は `/implement <タスク>` で開始する（コーディング → テスト →（指定時のみ）リファクタリング → ドキュメント更新．手順の正本は `.claude/skills/implement/SKILL.md`，原則は GUIDE_02）
 - テストをスキップしない．リファクタリングは既定では実行しない（実行する条件は GUIDE_02）
-- Phase 1 の後は人間の動作確認を待つ．検証プロファイル（`.claude/verify-profile.md`）があるプロジェクトでは，その前に Phase 1b（verifier による動作確認．単独実行は `/verify`）が入るが，**verifier の OK は人間の動作確認の代わりにならない**
+- Phase 1 の後は，人間の確認が要る変更（見た目・操作感が変わる，仕様にない振る舞いを Claude が決めた等）のときだけ人間の動作確認を待つ．それ以外（内部ロジック・設定・ドキュメント等，テストで検証できる変更）はメインが判断して確認を省き，理由を 1 行示してテストに進む（迷ったら待つ．止まる条件の正本は `/implement` の「人間の確認ゲート」）．検証プロファイル（`.claude/verify-profile.md`）があるプロジェクトでは，その前に Phase 1b（verifier による動作確認．単独実行は `/verify`）が入るが，**verifier の OK は人間の動作確認の代わりにならない**
+
+### ユーザーへの確認
+
+- ユーザーの判断が要る**選択**（ほかの案がある判断．方針の選択，不明点の確認等）は `AskUserQuestion` で聞く（推奨案を先頭に置き，選択肢で表せない補足は「Other」の自由入力で受ける．サブエージェントからは使えないため，メインが聞く）．規約・既存ドキュメントで決まっていることや，妥当な既定値をすぐ決められることは聞かずに進め，採用した前提を報告に書く．一方，**合図**（`/implement` の Phase 1 後の動作確認の OK，作業後の `/commit`）はダイアログにせず，Claude は案内だけして人間が打つ（動作確認には時間がかかりダイアログで待たせたくないため．`/commit` はユーザー起動限定のため）
 
 ### 開発コマンド
 
@@ -58,12 +58,12 @@ TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMus
 以下は実装完了後にユーザーへ報告し，確認・実施を依頼すること．
 
 - 外部サービスの設定（コンソール操作，セキュリティルール変更等）
-  - 例外: `gh` CLI で操作できる GitHub リポジトリ設定（Dependabot alerts / security updates の有効化）は Claude が `gh api` で行う（手順は `.claude/skills/setup/reference.md`，背景は GUIDE_01「環境構築」）
+  - 例外: `gh` CLI で操作できる GitHub リポジトリ設定（Dependabot alerts / security updates の有効化，マージコミットのメッセージに PR のタイトルと本文を使う設定）は Claude が `gh api` で行う（手順は `.claude/skills/setup/reference.md`，背景は GUIDE_01「環境構築」）
 - リポジトリ外のファイルの削除・上書き（既存ファイルの移動を含む）
   - フックが検出できない書き方であっても Claude は自分で実行しない（変数・スクリプトファイル・`python -c` 等による迂回も禁止）．必要な操作であれば，実行するコマンドをそのまま提示し，ユーザーにプロンプトで `! <コマンド>` として実行するよう依頼する
   - 例外: 今のプロジェクトの Claude メモのフォルダ（`~/.claude/projects/<プロジェクト>/memory/`）の配下は Claude が修正・削除してよい．他のプロジェクトのメモ，`memory` フォルダ自体，会話の記録，`~/.claude` のその他のファイル（`settings.json` 等）は対象外
   - 例外: `.claude/repo-access.json` の `allow_write` に書いたディレクトリの配下は Claude が修正・削除してよい（指定したディレクトリ自体の削除・移動は対象外．書き方と無視される指定は GUIDE_01「リポジトリ外アクセス制限フック」）
-- 実機・ブラウザでの動作確認（`verifier` による自動検証は前段であり，これを置き換えない）
+- 実機・ブラウザでの動作確認（人間の確認が要る変更の場合．要るかの判定は `/implement` の「人間の確認ゲート」．`verifier` による自動検証は前段であり，これを置き換えない）
 - ストアへのアップロード・リリース作業
 
 ## ドキュメント

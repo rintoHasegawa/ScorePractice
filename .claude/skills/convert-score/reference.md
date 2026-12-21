@@ -1,6 +1,6 @@
 # 楽譜の変換: 確認項目と MusicXML の書き方 (Score Conversion Reference)
 
-Audiveris の出力を直すサブエージェントが読む資料．手持ちの 5 曲を直した結果（`docs/PROGRESS.md`「ステップ 0」）をもとにしている．
+Audiveris の出力を直すサブエージェントが読む資料．手持ちの 5 曲を直した結果（`SKILL.md`「背景」）をもとにしている．
 
 ## 前提 (Assumptions)
 
