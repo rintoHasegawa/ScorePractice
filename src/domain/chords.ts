@@ -1,6 +1,6 @@
 // コード名（MusicXML の <harmony>）を鳴らすための計算（SPEC_01「コード」，SPEC_02「コードの再生」）．
 // コードの種類から鳴らす音（MIDI ノート番号）を決め，鳴らし直す位置と長さ，途中から始めるときに鳴らすコードを求める純粋な関数．
-import { BEAT_EPSILON, isSameBeat } from './beats.ts'
+import { BEAT_EPSILON, isSameBeat, lastIndexAtOrBefore } from './beats.ts'
 import type { ChordEvent, ChordKind, PlaybackScore } from './playback-score.ts'
 import { scoreEndTime } from './playback-timeline.ts'
 
@@ -108,12 +108,7 @@ export function hasPlayableChords(score: PlaybackScore): boolean {
  * @param time 位置（拍数）
  */
 export function chordIndexAt(chords: readonly ChordEvent[], time: number): number | null {
-  let found: number | null = null
-  for (const [index, chord] of chords.entries()) {
-    if (chord.time > time + BEAT_EPSILON) break
-    found = index
-  }
-  return found
+  return lastIndexAtOrBefore(chords, time, (chord) => chord.time)
 }
 
 /** コードを鳴らす 1 回（鳴らし直しも 1 回と数える） */

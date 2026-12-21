@@ -1,7 +1,7 @@
 // スウィング（MusicXML の <sound><swing>）の計算．効いている区間で，拍の裏で始まる・終わる位置を first:second の比の位置へ遅らせる．
 // 位置は小節の頭から数える．弱起の小節は，メトロノームと同じく小節の終わりから数える（SPEC_01「奏法の再生」）．
 // 遅らせると同じ組の中の別の音を追い越す・音の長さが無くなる組は動かさない．
-import { BEAT_EPSILON, isSameBeat } from './beats.ts'
+import { BEAT_EPSILON, isSameBeat, lastIndexAtOrBefore } from './beats.ts'
 import { hasValidTimeSignature, isPickupMeasure, nominalMeasureDuration } from './metronome.ts'
 import type { MeasureInfo } from './playback-score.ts'
 
@@ -75,12 +75,8 @@ export function swingOffset(offsetBeats: number, swing: Swing | null): number {
  * @param segments 位置の順に並べた切り替わり．最初の切り替わりより前はスウィングしない
  */
 export function swingAt(segments: readonly SwingSegment[], time: number): Swing | null {
-  let swing: Swing | null = null
-  for (const segment of segments) {
-    if (segment.time > time + BEAT_EPSILON) break
-    swing = segment.swing
-  }
-  return swing
+  const index = lastIndexAtOrBefore(segments, time, (segment) => segment.time)
+  return index === null ? null : (segments[index]?.swing ?? null)
 }
 
 /**
