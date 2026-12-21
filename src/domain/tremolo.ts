@@ -100,6 +100,19 @@ export function deterministicJitter(index: number, salt: number): number {
 }
 
 /**
+ * 各値に，添字ごとに決まった ±jitter の割合の揺らぎを掛ける（値 × (1 + jitter × deterministicJitter(添字, salt))）
+ * @param jitter 揺らぎの幅（値に対する割合）
+ * @param salt 揺らぎの種（整数）
+ */
+export function applyDeterministicJitter(
+  values: readonly number[],
+  jitter: number,
+  salt: number,
+): number[] {
+  return values.map((value, index) => value * (1 + jitter * deterministicJitter(index, salt)))
+}
+
+/**
  * 揺らぎを付ける前の，各打の長さ（拍数）．
  * 斜線 1・2 本は書かれた刻み（8 分・16 分）で頭から打ち，最後の 1 打は音の終わりまでとする．
  * 書かれた刻みが実時間で TREMOLO_MIN_INTERVAL_SEC より短いときと，斜線 3 本以上のときは，
@@ -148,10 +161,7 @@ function repeatVelocity(index: number, count: number, salt: number): number {
 export function planTremolo(spec: TremoloSpec): TremoloStrike[] {
   const lengths = tremoloStrikeLengths(spec.duration, spec.strokes, spec.bpm)
   const count = lengths.length
-  const jittered = lengths.map(
-    (length, index) =>
-      length * (1 + TREMOLO_INTERVAL_JITTER * deterministicJitter(index, spec.salt)),
-  )
+  const jittered = applyDeterministicJitter(lengths, TREMOLO_INTERVAL_JITTER, spec.salt)
   const scale = spec.duration / jittered.reduce((sum, length) => sum + length, 0)
   const isAlternating = spec.isAlternating && count > 1
   const strikes: TremoloStrike[] = []

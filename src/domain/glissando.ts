@@ -1,6 +1,6 @@
 // グリッサンドの計算．始まりの音を伸ばした後，終わりの直前に途中の白鍵を素早く滑らせる（ピアノのグリッサンド．SPEC_01「奏法の再生」）．
 import { BEAT_EPSILON, SECONDS_PER_MINUTE } from './beats.ts'
-import { JITTER_SALT_PER_BEAT, deterministicJitter } from './tremolo.ts'
+import { JITTER_SALT_PER_BEAT, applyDeterministicJitter, deterministicJitter } from './tremolo.ts'
 
 /** 白鍵 1 つあたりの滑らせる時間の目安（秒） */
 export const GLISSANDO_KEY_SEC = 0.022
@@ -249,8 +249,10 @@ export function planGlissando(spec: GlissandoSpec): GlissandoPlan | null {
   if (midis.length === 0) return { startDuration: windowBeats, glide: [] }
   const glideBeats = glideSec / secPerBeat
   const salt = Math.round(spec.startTime * JITTER_SALT_PER_BEAT) + spec.startMidi
-  const jittered = glideIntervalRatios(midis.length).map(
-    (ratio, index) => ratio * (1 + GLISSANDO_INTERVAL_JITTER * deterministicJitter(index, salt)),
+  const jittered = applyDeterministicJitter(
+    glideIntervalRatios(midis.length),
+    GLISSANDO_INTERVAL_JITTER,
+    salt,
   )
   const ratioSum = jittered.reduce((sum, ratio) => sum + ratio, 0)
   const onsets: number[] = []
