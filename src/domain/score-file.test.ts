@@ -133,20 +133,20 @@ describe('assertScoreFileOpenable', () => {
     expect(error.message).toContain('MusicXML')
   })
 
-  test('拡張子が無いファイルは file-unsupported の AppError になる', () => {
-    const error = errorFrom('song', 100, 'pdf') as AppError
-    expect(error).toBeInstanceOf(AppError)
-    expect(error.kind).toBe('file-unsupported')
-  })
-
-  test('「MusicXML を開く」で .pdf を選ぶと file-unsupported の AppError になる', () => {
-    const error = errorFrom('song.pdf', 100, 'musicxml') as AppError
-    expect(error).toBeInstanceOf(AppError)
-    expect(error.kind).toBe('file-unsupported')
-  })
-
-  test('「PDF を開く」で .musicxml を選ぶと file-unsupported の AppError になる', () => {
-    const error = errorFrom('song.musicxml', 100, 'pdf') as AppError
+  test.each<[name: string, fileName: string, expectedKind: 'pdf' | 'musicxml']>([
+    ['拡張子が無いファイルは file-unsupported の AppError になる', 'song', 'pdf'],
+    [
+      '「MusicXML を開く」で .pdf を選ぶと file-unsupported の AppError になる',
+      'song.pdf',
+      'musicxml',
+    ],
+    [
+      '「PDF を開く」で .musicxml を選ぶと file-unsupported の AppError になる',
+      'song.musicxml',
+      'pdf',
+    ],
+  ])('%s', (_name, fileName, expectedKind) => {
+    const error = errorFrom(fileName, 100, expectedKind) as AppError
     expect(error).toBeInstanceOf(AppError)
     expect(error.kind).toBe('file-unsupported')
   })
@@ -297,7 +297,7 @@ describe('scoreFileProblemOf', () => {
   })
 
   test('拡張子が無いファイルは取り込めない', () => {
-    expect(scoreFileProblemOf('song', 100, null)).not.toBeNull()
+    expect(scoreFileProblemOf('song', 100, null)).toContain('song')
   })
 
   test('中身が空のファイルは，ファイル名を含む理由が返る', () => {
@@ -323,10 +323,10 @@ describe('scoreFileProblemOf', () => {
   })
 
   test('種類を求めるときでも，対応外の種類のファイルは取り込めない', () => {
-    expect(scoreFileProblemOf('memo.txt', 100, 'pdf')).not.toBeNull()
+    expect(scoreFileProblemOf('memo.txt', 100, 'pdf')).toContain('memo.txt')
   })
 
   test('種類違いで中身も空のときも，取り込めない', () => {
-    expect(scoreFileProblemOf('empty.pdf', 0, 'musicxml')).not.toBeNull()
+    expect(scoreFileProblemOf('empty.pdf', 0, 'musicxml')).toContain('empty.pdf')
   })
 })
