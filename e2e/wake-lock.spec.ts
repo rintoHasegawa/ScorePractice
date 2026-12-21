@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { addAndOpen, backToHome, expectHomeScreen, fixtureAs } from './helpers/library.ts'
 import { fixturePath } from './helpers/notation.ts'
+import { TAP_INTERVAL_MS, tapAt, viewer } from './helpers/pdf-viewer.ts'
 import { practiceParts } from './helpers/playback.ts'
-import { boxOf } from './helpers/touch.ts'
 
 // 楽譜画面を開いている間の画面の点灯（SPEC_01「楽譜画面の共通部分」，SPEC_02「画面の点灯」）を確かめる．
 // ヘッドレスの Chromium では本物の Screen Wake Lock API が断られるため，navigator.wakeLock を
@@ -31,9 +31,6 @@ declare global {
     }
   }
 }
-
-/** ダブルタップと見なされないよう，続けてタップするときにあける時間（ミリ秒） */
-const TAP_INTERVAL_MS = 450
 
 /** navigator.wakeLock を，取得を許す偽物に差し替える（ページを読み込む前に呼ぶ） */
 async function installGrantingWakeLock(page: Page): Promise<void> {
@@ -136,15 +133,6 @@ function scoreScreen(page: Page): Locator {
   return page.getByTestId('score-screen')
 }
 
-/** 見るだけモードの各部品 */
-function viewer(page: Page): { surface: Locator; indicator: Locator } {
-  const region = page.getByRole('region', { name: '見るだけモード' })
-  return {
-    surface: region.getByTestId('pdf-viewer-surface'),
-    indicator: region.getByTestId('pdf-page-indicator'),
-  }
-}
-
 /** 4 ページの PDF を（縦向きで）開き，1 ページ目が出るまで待つ */
 async function openFourPages(page: Page): Promise<void> {
   await addAndOpen(page, fixturePath('four-pages.pdf'))
@@ -153,9 +141,7 @@ async function openFourPages(page: Page): Promise<void> {
 
 /** 見るだけモードの右端をタップする */
 async function tapRightEdge(page: Page): Promise<void> {
-  const box = await boxOf(viewer(page).surface)
-  await page.touchscreen.tap(box.x + box.width * 0.95, box.y + box.height / 2)
-  await page.waitForTimeout(TAP_INTERVAL_MS)
+  await tapAt(page, 0.95, { pauseAfter: true })
 }
 
 /** モードの切り替えボタン */

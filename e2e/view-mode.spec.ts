@@ -1,8 +1,20 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { addAndOpen, expectHomeScreen } from './helpers/library.ts'
+import {
+  TAP_INTERVAL_MS,
+  canvasDataUrl,
+  currentZoom,
+  nonWhiteRatio,
+  pointInSurface,
+  swipeToNext,
+  swipeToPrevious,
+  tapAt,
+  viewer,
+  zoomIn,
+} from './helpers/pdf-viewer.ts'
 import { boxOf, openTouchSession, pinch, swipe } from './helpers/touch.ts'
 
 // 見るだけモード（SPEC_01「見るだけモード」の優先度 A，SPEC_02「PDF 表示」「エラーの扱い」）を確かめる．
@@ -15,28 +27,9 @@ const FIXTURE_DIR = path.resolve(
 const FOUR_PAGES_PDF = path.join(FIXTURE_DIR, 'four-pages.pdf')
 const BROKEN_PDF = path.join(FIXTURE_DIR, 'broken.pdf')
 
-/** ダブルタップと見なされないよう，続けてタップするときにあける時間（ミリ秒．判定は 300 ms 以内） */
-const TAP_INTERVAL_MS = 450
-
 /** 「楽譜を追加」で PDF を加え，一覧から開く */
 async function openPdf(page: Page, filePath: string): Promise<void> {
   await addAndOpen(page, filePath)
-}
-
-/** 見るだけモードの各部品 */
-function viewer(page: Page): {
-  region: Locator
-  surface: Locator
-  pageContainer: Locator
-  indicator: Locator
-} {
-  const region = page.getByRole('region', { name: '見るだけモード' })
-  return {
-    region,
-    surface: region.getByTestId('pdf-viewer-surface'),
-    pageContainer: region.getByTestId('pdf-page'),
-    indicator: region.getByTestId('pdf-page-indicator'),
-  }
 }
 
 /** 4 ページの PDF を開き，1 ページ目が描かれるまで待つ */
@@ -51,67 +44,6 @@ async function expectShowingPage(page: Page, pageNumber: number): Promise<void> 
   await expect(indicator).toHaveText(`${pageNumber} / 4`)
   await expect(pageContainer).toHaveAttribute('data-rendered-page', String(pageNumber))
   await expect(page.getByRole('img', { name: `楽譜の ${pageNumber} ページ目` })).toBeVisible()
-}
-
-/** 表示領域の中で，横方向の割合 ratioX・縦の中央の点（ビューポート基準） */
-async function pointInSurface(page: Page, ratioX: number): Promise<{ x: number; y: number }> {
-  const box = await boxOf(viewer(page).surface)
-  return { x: box.x + box.width * ratioX, y: box.y + box.height / 2 }
-}
-
-/** 表示領域の横方向の割合 ratioX の位置をタップする */
-async function tapAt(page: Page, ratioX: number): Promise<void> {
-  const point = await pointInSurface(page, ratioX)
-  await page.touchscreen.tap(point.x, point.y)
-}
-
-/** 指を右から左へ動かす（次のページへのスワイプ） */
-async function swipeToNext(page: Page): Promise<void> {
-  const session = await openTouchSession(page)
-  await swipe(session, await pointInSurface(page, 0.7), await pointInSurface(page, 0.3))
-}
-
-/** 指を左から右へ動かす（前のページへのスワイプ） */
-async function swipeToPrevious(page: Page): Promise<void> {
-  const session = await openTouchSession(page)
-  await swipe(session, await pointInSurface(page, 0.3), await pointInSurface(page, 0.7))
-}
-
-/** 表示領域の中央で指を広げて拡大する（間隔 100 px → 300 px．拡大率は約 3 倍） */
-async function zoomIn(page: Page): Promise<void> {
-  const session = await openTouchSession(page)
-  await pinch(session, await pointInSurface(page, 0.5), 100, 300)
-}
-
-/** 今の拡大率（data-zoom の値） */
-async function currentZoom(page: Page): Promise<number> {
-  const value = await viewer(page).pageContainer.getAttribute('data-zoom')
-  return Number(value)
-}
-
-/** 描かれたページの canvas のうち，白でない画素の割合 */
-async function nonWhiteRatio(canvas: Locator): Promise<number> {
-  return canvas.evaluate((element) => {
-    if (!(element instanceof HTMLCanvasElement)) throw new Error('canvas ではありません')
-    const context = element.getContext('2d')
-    if (context === null) throw new Error('2d の描画面を取れません')
-    const { data } = context.getImageData(0, 0, element.width, element.height)
-    let nonWhite = 0
-    for (let index = 0; index < data.length; index += 4) {
-      const isWhite = data[index] > 240 && data[index + 1] > 240 && data[index + 2] > 240
-      const isOpaque = data[index + 3] > 0
-      if (isOpaque && !isWhite) nonWhite++
-    }
-    return nonWhite / (data.length / 4)
-  })
-}
-
-/** 描かれたページの canvas の画素の中身（ページの違いを比べる用） */
-async function canvasDataUrl(canvas: Locator): Promise<string> {
-  return canvas.evaluate((element) => {
-    if (!(element instanceof HTMLCanvasElement)) throw new Error('canvas ではありません')
-    return element.toDataURL()
-  })
 }
 
 test.beforeEach(async ({ page }) => {
