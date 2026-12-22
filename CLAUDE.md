@@ -10,7 +10,7 @@ TypeScript + Vite + React の PWA で，PDF.js（PDF の表示）・OpenSheetMus
 
 本体は `.claude/rules/` の `coding-style`・`project-structure`・`testing`・`error-handling`（`src/` 等の編集時に自動ロードされる）．要点は次のとおり．
 
-- 作業の区切りとコミットの前に `npm run check`（型チェック・lint・整形の確認・テスト）を通す．画面に関わる変更では `npm run e2e`（ヘッドレスのブラウザでの動作確認）も通す
+- 作業の区切りとコミットの前に `npm run check:changed`（型チェック・lint・整形の確認・テスト）を通す．画面に関わる変更では `npm run e2e:changed`（ヘッドレスのブラウザでの動作確認）も通す．どちらも変更に関係しないものを自動で省略する（全部を動かすのは `npm run check`・`npm run e2e`）
 - 計算は `src/domain/` の純粋な関数に書き，テストを同時に足す．外部ライブラリ（OSMD・Tone.js・PDF.js・idb）は担当の `src/features/` の中だけで使う
 - 楽譜のファイル（PDF・MusicXML）は `samples/` の外に置かない（市販の楽譜を含む．テスト用のデータは自作する）
 - 依存パッケージを増やすときは，先にユーザーに確認する

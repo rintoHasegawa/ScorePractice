@@ -40,7 +40,7 @@
 - 設定は `playwright.config.ts`．画面はタブレットの縦向き相当（800 × 1280，タッチあり）
 - 失敗したときの画面の写しは `e2e-results/` に出る（git の対象外）
 - 別の開発サーバー（`npm run dev`）が同じ作業フォルダで動いていると，e2e 用のサーバーが起動せずに止まる．先にそのサーバーを止めるか，`npm run dev -- --port 5199 --strictPort --bypass-lock` で e2e 用のサーバーを自分で立ててから `npm run e2e` を実行する
-- `npm run check` には含めていない（時間がかかるため）．画面に関わる変更をしたときに実行する
+- `npm run check` には含めていない（時間がかかるため）．画面に関わる変更をしたときは，関係するものだけを動かす `npm run e2e:changed` を実行する（下の「変更に関係するものだけを動かす」）
 - 音が実際に鳴っているか，操作の感触はこのテストでは分からない．タブレット実機で人が確かめる
 
 ## 品質チェック (Quality Checks)
@@ -52,6 +52,29 @@
 | `npm run lint` | lint（oxlint）を実行する |
 | `npm run format` | コードを整形する（Prettier．ファイルを書き換える） |
 | `npm run format:check` | 整形されているかを確認する（書き換えない） |
+
+## 変更に関係するものだけを動かす (Changed Only)
+
+`origin/main` から分かれた後の変更（未コミットの変更と新しいファイルを含む）を見て，関係しないチェックを省略する．ふだんはこちらを使い，すべて動かしたいときだけ `npm run check`・`npm run e2e` を使う．
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run check:changed` | `npm run check` と同じ．ドキュメント等だけの変更なら省略する |
+| `npm run e2e:changed` | 変更に関係する e2e のテストだけを実行する（無ければ省略する） |
+| `TEST_BASE=<ブランチ等> npm run e2e:changed` | 比べる相手を変える（既定は `origin/main`．先に `git fetch` しておく） |
+
+- 範囲の決め方の正本は `scripts/test-scope/select.ts`．画面・機能ごとの対応表と，import の関係（`src/domain/`・`e2e/helpers/`），テスト用の楽譜の名前から選ぶ
+- 判断できない変更（依存の更新・設定・`src/App.tsx`・`src/features/library/` 等）では，e2e をすべて動かす
+- 対応表に載っていない e2e のテストは，画面に関わる変更があれば必ず動く．`e2e/` にファイルを足したら，対応表にも足すと省略の対象になる
+- 単体テストはファイル単位では選ばない（全部で 10 秒ほどのため）
+
+### CI
+
+PR を作ると，GitHub Actions（`.github/workflows/ci.yml`）が同じ決め方で範囲を選び，型・lint・整形・単体テスト・ビルドと e2e を実行する．e2e は最大 6 台に分けて同時に動かす．全体の合否は `ci` という名前のチェックに出る．
+
+- Actions の画面から `ci` を手で起動すると，すべてのチェックを動かす
+- e2e が失敗したときの画面の写しは，実行結果の Artifacts（`e2e-results-<番号>`）に 7 日間残る
+- CI の e2e は失敗すると 1 度だけやり直す．やり直しで通ったものは記録に `flaky` と出る
 
 ## 依存パッケージ (Dependencies)
 

@@ -218,6 +218,6 @@ export default defineConfig({
   },
   test: {
     // テストファイルは対象のファイルの隣に *.test.ts(x) として置く．
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'scripts/test-scope/*.test.ts'],
   },
 })

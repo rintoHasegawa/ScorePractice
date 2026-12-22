@@ -1,0 +1,102 @@
+# プルリクエストの変更を確かめる．変更に関係しないチェックは省略する
+# （範囲の決め方は scripts/test-scope/select.ts．ローカルの npm run check:changed・e2e:changed と同じ）．
+name: ci
+
+on:
+  pull_request:
+  # 手で起動したときは，すべてのチェックを動かす．
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同じ PR に続けて push したら，古い方の実行を止める．
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      check: ${{ steps.manual.outputs.check || steps.changed.outputs.check }}
+      e2e: ${{ steps.manual.outputs.e2e || steps.changed.outputs.e2e }}
+      specs: ${{ steps.changed.outputs.specs }}
+      shards: ${{ steps.manual.outputs.shards || steps.changed.outputs.shards }}
+      shard_total: ${{ steps.manual.outputs.shard_total || steps.changed.outputs.shard_total }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 取り込み先との差分を見るため，履歴も取得する．
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: changed
+        if: github.event_name == 'pull_request'
+        run: node scripts/test-scope/run.ts --github
+        env:
+          TEST_BASE: ${{ github.event.pull_request.base.sha }}
+      - id: manual
+        if: github.event_name != 'pull_request'
+        run: printf 'check=true\ne2e=true\nshards=[1,2,3,4,5,6]\nshard_total=6\n' >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: scope
+    if: needs.scope.outputs.check == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  e2e:
+    needs: scope
+    if: needs.scope.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.scope.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: e2e
+        # SPECS は空白区切りのファイル名（空ならすべて）．値はコマンドに直接埋め込まず，環境変数で渡す．
+        run: |
+          read -ra specs <<< "$SPECS"
+          npm run e2e -- "${specs[@]}" --shard="$SHARD/$SHARD_TOTAL"
+        env:
+          SPECS: ${{ needs.scope.outputs.specs }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ needs.scope.outputs.shard_total }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: e2e-results
+          retention-days: 7
+
+  # 全体の合否を 1 つにまとめる（省略したジョブは合格として扱う）．
+  ci:
+    needs: [scope, check, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 失敗・中断したジョブが無いことを確かめる
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
