@@ -1,0 +1,16 @@
+<!doctype html>
+<!--
+  開発用の比較ページ（PDF から切り出した小節の画像と，変換した MusicXML を小節ごとに見比べる）．
+  npm run dev のときだけ開ける（/compare.html）．ビルドの入口は index.html だけのため，成果物には入らない．
+-->
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ScorePractice 楽譜の見比べ（開発用）</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/screens/compare/compare-main.tsx"></script>
+  </body>
+</html>
