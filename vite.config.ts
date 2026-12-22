@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
@@ -65,11 +65,119 @@ function pdfjsAssets(): Plugin {
   }
 }
 
+/** 比較ページ（compare.html）が samples/ を読むためのパス（base からの相対．src/screens/compare/samples-client.ts と合わせる） */
+const SAMPLES_API_PATH = '__samples/'
+
+/** samples/ から返してよいファイルの拡張子と，その Content-Type */
+const SAMPLE_CONTENT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.mxl': 'application/vnd.recordare.musicxml',
+  '.musicxml': 'application/vnd.recordare.musicxml+xml',
+  '.xml': 'application/xml',
+  '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8',
+}
+
+/** 変換した MusicXML の拡張子 */
+const SCORE_EXTENSIONS = ['.mxl', '.musicxml', '.xml']
+
+/**
+ * 開発用の比較ページ（compare.html．PDF から切り出した小節の画像と MusicXML を見比べる）に，samples/ の一覧とファイルを返す．
+ * 開発サーバーだけで動き，ビルドには何も出さない（楽譜は市販のものを含むため，成果物に入れない）．
+ * samples のフォルダは環境変数 SCORE_SAMPLES_DIR で差し替えられる（ワークツリーから元のリポジトリの samples/ を指すため）．
+ */
+function samplesServer(): Plugin {
+  const samplesDir = path.resolve(
+    process.env.SCORE_SAMPLES_DIR ?? path.resolve(import.meta.dirname, 'samples'),
+  )
+  /** フォルダの中の名前の一覧（フォルダが無ければ空） */
+  const listDir = (dir: string) => (existsSync(dir) ? readdirSync(dir) : [])
+  const isDirectory = (target: string) => existsSync(target) && statSync(target).isDirectory()
+  const buildIndex = () => {
+    const pdfs = listDir(samplesDir)
+      .filter((name) => name.toLowerCase().endsWith('.pdf'))
+      .sort()
+    const scores = listDir(path.join(samplesDir, 'claude'))
+      .filter((name) => SCORE_EXTENSIONS.includes(path.extname(name).toLowerCase()))
+      .sort()
+      .map((name) => `claude/${name}`)
+    const workDir = path.join(samplesDir, 'work')
+    const works = listDir(workDir)
+      .filter((name) => isDirectory(path.join(workDir, name)))
+      .sort()
+      .map((name) => {
+        const cropsDir = path.join(workDir, name, 'crops')
+        return {
+          name,
+          hasCropIndex: existsSync(path.join(cropsDir, 'index.txt')),
+          barImages: listDir(path.join(cropsDir, 'bars'))
+            .filter((file) => file.endsWith('.png'))
+            .sort(),
+        }
+      })
+    return { pdfs, scores, works }
+  }
+  /** samples/ からの相対パスを，samples/ の中の実在するファイルの絶対パスにする．外に出る・無い・対象外の拡張子なら null */
+  const resolveSampleFile = (relativePath: string): string | null => {
+    if (!existsSync(samplesDir)) return null
+    const root = realpathSync(samplesDir)
+    const target = path.resolve(root, relativePath)
+    if (!existsSync(target)) return null
+    // シンボリックリンクも含めて，実体が samples/ の中にあるものだけを返す（../ 等で外を読ませない）
+    const real = realpathSync(target)
+    if (!real.startsWith(root + path.sep)) return null
+    if (!statSync(real).isFile()) return null
+    if (!(path.extname(real).toLowerCase() in SAMPLE_CONTENT_TYPES)) return null
+    return real
+  }
+  return {
+    name: 'samples-server',
+    // 開発サーバーだけで使う（ビルド・プレビューには何も足さない）
+    apply: 'serve',
+    configureServer(server) {
+      const prefix = `${base}${SAMPLES_API_PATH}`
+      server.middlewares.use((req, res, next) => {
+        const urlPath = req.url?.split('?')[0] ?? ''
+        if (!urlPath.startsWith(prefix) || req.method !== 'GET') {
+          next()
+          return
+        }
+        const rest = urlPath.slice(prefix.length)
+        if (rest === 'index.json') {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end(JSON.stringify(buildIndex()))
+          return
+        }
+        let relativePath: string
+        try {
+          relativePath = rest.startsWith('file/')
+            ? decodeURIComponent(rest.slice('file/'.length))
+            : ''
+        } catch {
+          // 壊れた %-エスコープは，見つからないものとして扱う
+          relativePath = ''
+        }
+        const file = relativePath === '' ? null : resolveSampleFile(relativePath)
+        if (file === null) {
+          res.statusCode = 404
+          res.end()
+          return
+        }
+        res.setHeader('Content-Type', SAMPLE_CONTENT_TYPES[path.extname(file).toLowerCase()])
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(readFileSync(file))
+      })
+    },
+  }
+}
+
 export default defineConfig({
   base,
   plugins: [
     react(),
     pdfjsAssets(),
+    samplesServer(),
     // PWA 化: ホーム画面への追加と，オフラインで動かすための Service Worker を生成する．
     VitePWA({
       // 新しい版を公開したら，次回の起動時に自動で入れ替える．

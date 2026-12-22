@@ -82,6 +82,22 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 - アプリでの読み込み確認は，開発サーバーを 5198 番で自動で起動する（`OMR_PORT` で変えられる．`npm run e2e` の 5199 番とは別）
 - ポートは別でも，別の開発サーバー（`npm run dev`・`npm run e2e` が起動したもの）が同じ作業フォルダで動いていると，Vite が同じプロジェクトの 2 つ目の開発サーバーを起動させないため，読み込み確認用のサーバーが起動せずに止まる（逆に読み込み確認の実行中は `npm run e2e` が同じ理由で止まる）．先にそのサーバーを止めるか，`npm run dev -- --port 5198 --strictPort --bypass-lock` で読み込み確認用のサーバーを自分で立ててから実行する
 
+### 変換した楽譜を人が見比べる (Compare Page)
+
+`npm run dev` の開発サーバーで `http://localhost:5173/compare.html` を開くと，PDF から切り出した小節の画像（`crop-bars.py` の出力）と，変換した MusicXML の同じ小節を上下に並べて見比べられる（開発用のページ．`npm run build` の成果物には入らない）．
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run dev` | 開発サーバーを起動し，`http://localhost:5173/compare.html` を開く |
+| `SCORE_SAMPLES_DIR=/workspaces/ScorePractice/samples npm run dev` | samples のフォルダを指定して起動する（ワークツリーは `samples/` を持たないため，元のリポジトリの `samples/` を絶対パスで指す） |
+
+- 上の選択で `samples/claude/` の MusicXML を選ぶ．小節の画像は `samples/work/<名前>/crops/` を，PDF は `samples/<名前>.pdf` を名前で対応付ける（合わなければ横の選択で選ぶ）．小節の画像が無ければ，作るコマンド（`crop-bars.py`）が画面に出る
+- 小節は MusicXML の通し番号（1 始まり．`musicxml-tool.py` と同じ）．「前の小節」「次の小節」か，キーボードの ← → で送る．楽譜の小節をクリックしても移る
+- `crop-bars.py` の画像の通し番号は楽譜の小節とずれることがある．「ずらし量」の −1／+1 で，今の小節から後の対応を直す（途中から別のずらし量にもできる）
+- 見つけた誤りは右のメモに書く．「コピー」「ダウンロード」で「小節 N: メモ」の一覧を書き出し，そのまま Claude に直しを頼める
+- ずらし量・メモ・手で選んだ対応は，曲ごとにブラウザ（localStorage）に保存する
+- 開発サーバーは `samples/` の中のファイル（PDF・MusicXML・PNG・テキスト）だけを `/__samples/` で返す
+
 ## 公開 (Deploy)
 
 公開用のコマンドは無い．`main` に取り込まれると，GitHub Actions（`.github/workflows/deploy.yml`）が自動でビルドして GitHub Pages に公開する．
