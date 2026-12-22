@@ -8,6 +8,8 @@ import type { MeasureBox } from '../../domain/measure-hit.ts'
 import { buildPlaybackScore } from '../../domain/playback-score-builder.ts'
 import type { ScoreWalk } from '../../domain/playback-score-builder.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
+import type { XmlLayoutBreaks } from '../../domain/score-compare.ts'
+import { readLayoutBreaks } from './layout-breaks.ts'
 import { readScoreMarks } from './score-marks.ts'
 import { walkScore } from './score-walk.ts'
 
@@ -41,22 +43,41 @@ export class NotationDocument {
   readonly #osmd: OpenSheetMusicDisplay
   /** 楽譜を描いている要素（カーソルの位置を測る基準） */
   readonly #container: HTMLElement
+  /** OSMD が読んだ MusicXML の文字列（.mxl は展開した後のもの）．取れなかったときは null */
+  readonly #xml: string | null
   /**
    * OSMD のカーソルが今いる位置（steps の添字）．
    * 描き直してもカーソルの位置は OSMD が引き継ぐ（RestoreCursorAfterRerender）ため，描き直しで変わらない．
    */
   #cursorStepIndex = 0
+  /**
+   * 段の改行を指定する前の，OSMD の改行の設定（setSystemBreaks で戻すため）．一度も指定していなければ null
+   * （指定しない限り，OSMD の設定に触れない）
+   */
+  #originalSystemBreaks: { isEnabled: boolean; flags: boolean[] } | null = null
+  /** 今の段の改行の指定（比べるための文字列）．楽譜（OSMD）のとおりなら null */
+  #systemBreaksKey: string | null = null
 
   constructor(
     fileName: string,
     osmd: OpenSheetMusicDisplay,
     container: HTMLElement,
     playbackScore: PlaybackScore,
+    xml: string | null,
   ) {
     this.#fileName = fileName
     this.#osmd = osmd
     this.#container = container
     this.playbackScore = playbackScore
+    this.#xml = xml
+  }
+
+  /**
+   * MusicXML に書かれた段・ページの改行（開発用の比較ページで使う）．呼ばれたときに MusicXML を読む．
+   * MusicXML の文字列が無い・読めないときは null
+   */
+  xmlLayoutBreaks(): XmlLayoutBreaks | null {
+    return this.#xml === null ? null : readLayoutBreaks(this.#xml)
   }
 
   /**
@@ -159,6 +180,42 @@ export class NotationDocument {
   setScale(scale: number): void {
     if (this.#osmd.Zoom === scale) return
     this.#osmd.Zoom = scale
+    try {
+      this.#osmd.render()
+    } catch (error: unknown) {
+      throw renderError(this.#fileName, error)
+    }
+  }
+
+  /**
+   * 段の改行を指定して描き直す．breaks は新しい段を始める小節（楽譜上の小節の通し番号．0 始まり）の一覧で，
+   * それ以外の小節では MusicXML の改行（new-system）を使わない（幅に収まらなければ OSMD が折り返す）．
+   * null なら楽譜（OSMD）のとおりに戻す．前と同じ指定なら何もしない．描けなかったときは AppError を投げる
+   */
+  setSystemBreaks(breaks: readonly number[] | null): void {
+    const key = breaks === null ? null : breaks.join(',')
+    if (key === this.#systemBreaksKey) return
+    this.#systemBreaksKey = key
+    const rules = this.#osmd.EngravingRules
+    const sourceMeasures = this.#osmd.Sheet.SourceMeasures
+    this.#originalSystemBreaks ??= {
+      isEnabled: rules.NewSystemAtXMLNewSystemAttribute,
+      flags: sourceMeasures.map((measure) => measure.printNewSystemXml),
+    }
+    if (breaks === null) {
+      const original = this.#originalSystemBreaks
+      rules.NewSystemAtXMLNewSystemAttribute = original.isEnabled
+      sourceMeasures.forEach((measure, index) => {
+        measure.printNewSystemXml = original.flags[index] ?? false
+      })
+    } else {
+      // MusicXML の <print new-system="yes"/> と同じ印（OSMD が読み込み時に付ける）を，指定した小節だけに付け直す
+      const breakSet = new Set(breaks)
+      rules.NewSystemAtXMLNewSystemAttribute = true
+      sourceMeasures.forEach((measure, index) => {
+        measure.printNewSystemXml = breakSet.has(index)
+      })
+    }
     try {
       this.#osmd.render()
     } catch (error: unknown) {
@@ -294,7 +351,7 @@ export function openNotation(
         throw loadError(file.name, error)
       }
       // ここから先は OSMD に触れない計算のため，失敗はプログラムの誤りとしてそのまま投げる
-      return new NotationDocument(file.name, osmd, container, buildPlaybackScore(walk))
+      return new NotationDocument(file.name, osmd, container, buildPlaybackScore(walk), loadedXml)
     } catch (error: unknown) {
       // 途中で失敗したときは，描きかけの楽譜を片付ける
       osmd?.destroy()

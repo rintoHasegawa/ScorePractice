@@ -1,30 +1,40 @@
-// 開発用の比較ページ．PDF から切り出した小節の画像（scripts/omr/crop-bars.py の出力）と，変換した MusicXML の同じ小節を
-// 上下に並べ，小節ごとに送りながら見比べる．見つけた誤りは「小節 N: メモ」の形で書き出す．
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+// 開発用の比較ページ．左に PDF から切り出した段の画像（scripts/omr/crop-bars.py の出力）を縦に並べ，
+// 右に変換した MusicXML の楽譜を描く．左で見ている段に当たる小節を右で色付けし，そこまでスクロールする．
+// 右の楽譜の段は左の段と同じ小節で改行し，1 段が幅に収まるまで楽譜を小さくする．
+// 音も確かめられるよう，今見ている段から再生できる（再生中は左右とも鳴っている所を追いかける）．
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AppError } from '../../domain/app-error.ts'
 import type { LoopRange } from '../../domain/loop-range.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
 import {
   EMPTY_COMPARE_STATE,
   barCountOf,
-  barImagesByNumber,
+  alignSystems,
+  barOfStep,
   baseNameOf,
-  buildErrorReport,
-  clampBar,
   cropBarsCommand,
   firstStepIndexOfBar,
-  imageNumberForBar,
+  hasUnplannedRowStarts,
   matchByName,
-  offsetAt,
   parseCropIndex,
-  systemOfImage,
-  withNote,
-  withOffsetFrom,
-  withoutOffsetFrom,
+  rowStartSourceIndexes,
+  systemBreakSourceIndexes,
+  systemIndexAtLine,
+  systemIndexOfBar,
 } from '../../domain/score-compare.ts'
-import type { CompareState, SamplesIndex } from '../../domain/score-compare.ts'
+import type { MeasureBox } from '../../domain/measure-hit.ts'
+import type {
+  BarRange,
+  CompareState,
+  SamplesIndex,
+  SystemAlignment,
+  XmlLayoutBreaks,
+} from '../../domain/score-compare.ts'
+import { stepIndexOfSourceMeasure } from '../../domain/start-position.ts'
 import NotationViewer from '../../features/notation/NotationViewer.tsx'
 import type { CursorRevealRequest } from '../../features/notation/NotationViewer.tsx'
+import { playbackEngine } from '../../features/playback/playback-engine.ts'
+import { usePlayback } from '../../features/playback/use-playback.ts'
 import { loadCompareState, saveCompareState } from './compare-storage.ts'
 import {
   fetchSampleFile,
@@ -34,12 +44,18 @@ import {
 } from './samples-client.ts'
 import './CompareScreen.css'
 
-/** MusicXML の楽譜の大きさの倍率 */
-const NOTATION_SCALE = 1
+/** MusicXML の楽譜の大きさの倍率の始めの値（左の PDF の段に近い密度．横幅 1280px で 1 段に 3〜4 小節） */
+const NOTATION_SCALE = 0.5
+/** 1 段が幅に収まらず折り返したときに，倍率に掛けて小さくする割合 */
+const NOTATION_SCALE_STEP = 0.9
+/** これより小さくはしない倍率（読めなくなるため．収まらない段は折り返したままにする） */
+const MIN_NOTATION_SCALE = 0.25
 /** 開いている楽譜を URL に残す問い合わせの名前（再読み込みしても同じ曲を開くため） */
 const SCORE_QUERY_KEY = 'score'
-/** 書き出すファイルの名前の後ろに付ける文字 */
-const REPORT_FILE_SUFFIX = ' 見比べの誤り.txt'
+/** 「今見ている段」を決める基準の線の位置（左のペインの見えている高さに対する，上端からの割合） */
+const CURRENT_SYSTEM_LINE_RATIO = 0.25
+/** 左のペインを段まで送るとき，段の上端を基準の線よりこれだけ上に置く（送った後のスクロールで別の段にならないため） */
+const SYSTEM_SCROLL_MARGIN_PX = 4
 
 /** 読み込み中の楽譜（どの楽譜のものかを持ち，切り替えた後に古い結果を使わない） */
 interface LoadedScore {
@@ -70,23 +86,30 @@ function rememberScorePath(scorePath: string | null): void {
   window.history.replaceState(null, '', url)
 }
 
-/** 文字の入力欄で打っているキーか（小節の送りのキーとして扱わない） */
-function isTypingTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLSelectElement
-  )
-}
-
 /** 選択欄の値．空（未選択）は null */
 function selectedValueOrNull(value: string): string | null {
   return value === '' ? null : value
 }
 
-/** ずらし量の表示（正の数には + を付ける） */
-function formatOffset(offset: number): string {
-  return offset > 0 ? `+${offset}` : `${offset}`
+/**
+ * 段の見出し（当てた小節の範囲と決め方．分からなければその理由）．
+ * MusicXML の段の改行で決めたものはそのまま，小節の画像の枚数から推したものは「推定」と出す
+ */
+function systemCaption(
+  alignment: SystemAlignment | null,
+  isTiles: boolean,
+  isScoreLoaded: boolean,
+): string {
+  if (!isScoreLoaded || alignment === null) return '小節 …'
+  const tileNote = isTiles ? '小節線が見つからなかった段．' : ''
+  const range: BarRange | null = alignment.range
+  if (range === null) return `小節を推せない（${tileNote}右の楽譜では改行しない）`
+  const bars =
+    range.firstBar === range.lastBar
+      ? `小節 ${range.firstBar}`
+      : `小節 ${range.firstBar}〜${range.lastBar}`
+  if (alignment.method === 'xml') return isTiles ? `${bars}（小節線が見つからなかった段）` : bars
+  return `${bars}（${tileNote}推定）`
 }
 
 /**
@@ -121,11 +144,19 @@ function CompareScreen() {
   )
   const [loadedScore, setLoadedScore] = useState<LoadedScore | null>(null)
   const [playbackScore, setPlaybackScore] = useState<PlaybackScore | null>(null)
+  /** 読み込んだ MusicXML に書かれた段・ページの改行（PDF の段と小節の対応づけに使う） */
+  const [xmlLayout, setXmlLayout] = useState<XmlLayoutBreaks | null>(null)
   const [cropIndex, setCropIndex] = useState<LoadedCropIndex | null>(null)
-  const [bar, setBar] = useState(1)
+  const [systemIndex, setSystemIndex] = useState(0)
   const [revealRequest, setRevealRequest] = useState<CursorRevealRequest | null>(null)
-  const [isSystemShown, setIsSystemShown] = useState(false)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  /** 右の楽譜でクリックした（または一時停止した）再生位置．次の再生はここから始める．無ければ今の段の最初から */
+  const [pendingStepIndex, setPendingStepIndex] = useState<number | null>(null)
+  /** 1 段が幅に収まるよう小さくした倍率（どの改行の指定に対してのものか）．無ければ始めの倍率 */
+  const [fittedScale, setFittedScale] = useState<{ breaksKey: string; scale: number } | null>(null)
+  const pdfPaneRef = useRef<HTMLElement | null>(null)
+  const systemElementsRef = useRef<(HTMLButtonElement | null)[]>([])
+  const engineSnapshot = usePlayback()
 
   // 想定していない例外は，描画中に投げ直して React の既定のエラー表示に回す
   const [unexpectedError, setUnexpectedError] = useState<unknown>(null)
@@ -175,7 +206,7 @@ function CompareScreen() {
     )
   }, [work])
 
-  const barImages = useMemo(() => barImagesByNumber(work?.barImages ?? []), [work])
+  const isCropIndexLoaded = cropIndex !== null && cropIndex.workName === workName
   const systems = useMemo(
     () =>
       cropIndex !== null && cropIndex.workName === workName && cropIndex.text !== null
@@ -183,27 +214,96 @@ function CompareScreen() {
         : [],
     [cropIndex, workName],
   )
-  const tileSystems = systems.filter((system) => system.kind === 'tiles')
 
   const currentPlaybackScore = loadedScore?.scorePath === scorePath ? playbackScore : null
   const barCount = currentPlaybackScore === null ? 0 : barCountOf(currentPlaybackScore)
-  const offset = offsetAt(compareState.offsets, bar)
-  const imageNumber = imageNumberForBar(compareState.offsets, bar)
-  const barImage = barImages.get(imageNumber) ?? null
-  const imageSystem = systemOfImage(systems, imageNumber)
-  const cursorStepIndex =
-    currentPlaybackScore === null ? null : firstStepIndexOfBar(currentPlaybackScore, bar)
-  const highlightRange: LoopRange = { start: bar - 1, end: bar - 1 }
-  const note = compareState.notes[bar] ?? ''
-  const report = scorePath === null ? null : buildErrorReport(scorePath, compareState.notes)
-  const hasBarImages = work !== null && work.hasCropIndex && barImages.size > 0
+  const systemAlignments = useMemo(
+    () => alignSystems(systems, currentPlaybackScore === null ? null : xmlLayout, barCount),
+    [systems, currentPlaybackScore, xmlLayout, barCount],
+  )
+  const systemRanges = useMemo(
+    () => systemAlignments.map((alignment) => alignment.range),
+    [systemAlignments],
+  )
+  // 右の楽譜を左の段と同じ小節で改行する．段の一覧が無い（小節も分からない）ときは楽譜のとおり
+  const systemBreaks = useMemo(() => {
+    const breaks = systemBreakSourceIndexes(systemRanges)
+    return breaks.length === 0 ? null : breaks
+  }, [systemRanges])
+  const systemBreaksKey = systemBreaks?.join(',') ?? ''
+  const notationScale =
+    fittedScale !== null && fittedScale.breaksKey === systemBreaksKey
+      ? fittedScale.scale
+      : NOTATION_SCALE
+  // 再生エンジンが別の楽譜（切り替える前の楽譜等）の様子を持っている間は，この楽譜の様子として扱わない
+  const playback =
+    currentPlaybackScore !== null && engineSnapshot.score === currentPlaybackScore
+      ? engineSnapshot
+      : null
+  const isPlaying =
+    playback !== null &&
+    (playback.state === 'loading' || playback.state === 'playing' || playback.state === 'counting')
+  const playingBar =
+    !isPlaying || currentPlaybackScore === null
+      ? null
+      : barOfStep(currentPlaybackScore, playback.stepIndex)
+  // 再生中は，鳴っている小節の段を今の段として見せる（左のスクロールで決めた段より優先する）
+  const playingSystemIndex = playingBar === null ? null : systemIndexOfBar(systemRanges, playingBar)
+  const shownSystemIndex = playingSystemIndex ?? systemIndex
+  const currentRange = systemRanges[shownSystemIndex] ?? null
+  const systemStartStepIndex =
+    currentPlaybackScore === null || currentRange === null
+      ? null
+      : firstStepIndexOfBar(currentPlaybackScore, currentRange.firstBar)
+  const cursorStepIndex = isPlaying
+    ? playback.stepIndex
+    : (pendingStepIndex ?? systemStartStepIndex)
+  const highlightRange: LoopRange | null =
+    currentRange === null
+      ? null
+      : { start: currentRange.firstBar - 1, end: currentRange.lastBar - 1 }
+  const canPlay = currentPlaybackScore !== null && currentPlaybackScore.steps.length > 0
+
+  // 見比べでは楽譜どおりに両手で鳴らし，カウントは入れない（ページを開いたときに 1 度だけ渡す）
+  useEffect(() => {
+    playbackEngine.setHands('both')
+    playbackEngine.setTempo(1, null)
+    playbackEngine.setLoop(null)
+    playbackEngine.setCountInEnabled(false)
+  }, [])
+
+  useEffect(() => {
+    if (currentPlaybackScore === null) return
+    playbackEngine.load(currentPlaybackScore)
+    // 別の楽譜に切り替えるとき・ページを閉じるときは，音を止めて後片付けする
+    return () => playbackEngine.unload()
+  }, [currentPlaybackScore])
+
+  /** 左のペインを，段の上端が基準の線に来るまでスクロールする */
+  const scrollPdfPaneTo = (targetIndex: number) => {
+    const pane = pdfPaneRef.current
+    const element = systemElementsRef.current[targetIndex]
+    if (pane === null || element === null || element === undefined) return
+    pane.scrollTop =
+      element.offsetTop - pane.clientHeight * CURRENT_SYSTEM_LINE_RATIO + SYSTEM_SCROLL_MARGIN_PX
+  }
+
+  // 再生中に鳴っている段が変わったら，左の PDF もその段まで送る
+  useEffect(() => {
+    if (playingSystemIndex !== null) scrollPdfPaneTo(playingSystemIndex)
+  }, [playingSystemIndex])
 
   /** 比較の状態を書き換えて保存する */
   const updateCompareState = (next: CompareState) => {
     setCompareState(next)
     if (scorePath !== null && !saveCompareState(scorePath, next)) {
-      setStatusMessage('ずらし量とメモを保存できませんでした（このページを閉じると消えます）．')
+      setStatusMessage('選んだ対応を保存できませんでした（このページを閉じると消えます）．')
     }
+  }
+
+  /** 右の楽譜を，今の段の最初の小節まで送る */
+  const requestReveal = () => {
+    setRevealRequest((request) => ({ id: (request?.id ?? 0) + 1, isForced: true }))
   }
 
   const selectScore = (nextPath: string | null) => {
@@ -211,74 +311,100 @@ function CompareScreen() {
     rememberScorePath(nextPath)
     setCompareState(nextPath === null ? EMPTY_COMPARE_STATE : loadCompareState(nextPath))
     setPlaybackScore(null)
+    setXmlLayout(null)
     setLoadedScore(null)
-    setBar(1)
+    setSystemIndex(0)
+    setPendingStepIndex(null)
     setErrorMessage(null)
     setStatusMessage(null)
   }
 
-  /** 楽譜の表示を今の小節まで送る */
-  const requestReveal = () => {
-    setRevealRequest((request) => ({ id: (request?.id ?? 0) + 1, isForced: true }))
+  const selectWork = (nextWorkName: string | null) => {
+    updateCompareState({ ...compareState, workName: nextWorkName })
+    setSystemIndex(0)
+    setPendingStepIndex(null)
   }
 
-  const goToBar = (nextBar: number) => {
-    if (barCount === 0) return
-    setBar(clampBar(nextBar, barCount))
+  /** 左の段をクリックしたとき．その段を今の段にして右の楽譜を合わせる．再生中なら，その段の最初から鳴らし直す */
+  const showSystem = (nextIndex: number) => {
+    setSystemIndex(nextIndex)
+    setPendingStepIndex(null)
+    const range = systemRanges[nextIndex] ?? null
+    if (isPlaying && currentPlaybackScore !== null && range !== null) {
+      const stepIndex = firstStepIndexOfBar(currentPlaybackScore, range.firstBar)
+      if (stepIndex !== null) playbackEngine.seek(stepIndex)
+      return
+    }
     requestReveal()
+  }
+
+  /**
+   * 左のペインのスクロールで，基準の線にかかる段を今の段にする（変わったときだけ右を動かす）．
+   * 再生中は右を動かさない（右は鳴っている所を追いかけ，左は再生に合わせて送るため，追いかけ合わない）
+   */
+  const handlePdfScroll = (pane: HTMLElement) => {
+    const tops = systems.map((_, at) => systemElementsRef.current[at]?.offsetTop ?? 0)
+    const linePx = pane.scrollTop + pane.clientHeight * CURRENT_SYSTEM_LINE_RATIO
+    const nextIndex = systemIndexAtLine(tops, linePx)
+    if (nextIndex === null || nextIndex === systemIndex) return
+    setSystemIndex(nextIndex)
+    setPendingStepIndex(null)
+    if (!isPlaying) requestReveal()
+  }
+
+  /** 再生／停止．止めたときは位置を残し，次の再生はそこから続ける．止まっているときは今の段の最初（クリックした小節があればそこ）から鳴らす */
+  const handlePlayToggle = () => {
+    if (playback === null || !canPlay) return
+    if (isPlaying) {
+      playbackEngine.pause()
+      setSystemIndex(shownSystemIndex)
+      setPendingStepIndex(playback.stepIndex)
+      return
+    }
+    playbackEngine.seek(cursorStepIndex ?? 0)
+    setPendingStepIndex(null)
+    requestReveal()
+    playbackEngine.play().catch((error: unknown) => setUnexpectedError(error))
+  }
+
+  /**
+   * 右の楽譜の小節をクリックしたとき．再生中ならその小節から鳴らし直し，止まっているならそこを次の再生の始まりにする
+   * （左もその小節の段に合わせる）
+   */
+  const handleMeasureTap = (sourceIndex: number) => {
+    if (playback === null || currentPlaybackScore === null) return
+    const stepIndex = stepIndexOfSourceMeasure(currentPlaybackScore, sourceIndex)
+    if (stepIndex === null) return
+    if (isPlaying) {
+      playbackEngine.seek(stepIndex)
+      return
+    }
+    const nextIndex = systemIndexOfBar(systemRanges, sourceIndex + 1)
+    if (nextIndex !== null) {
+      setSystemIndex(nextIndex)
+      scrollPdfPaneTo(nextIndex)
+    }
+    setPendingStepIndex(stepIndex)
+  }
+
+  /** 右の楽譜を描き終えたとき．左の段に当たる小節の途中で折り返した段があれば，楽譜を小さくして描き直す */
+  const handleNotationLayout = (boxes: MeasureBox[]) => {
+    if (systemBreaks === null) return
+    if (!hasUnplannedRowStarts(rowStartSourceIndexes(boxes), systemRanges)) return
+    const nextScale = notationScale * NOTATION_SCALE_STEP
+    if (nextScale < MIN_NOTATION_SCALE) return
+    setFittedScale({ breaksKey: systemBreaksKey, scale: nextScale })
   }
 
   const handleNotationLoad = (loaded: PlaybackScore) => {
     setPlaybackScore(loaded)
-    setBar((current) => clampBar(current, barCountOf(loaded)))
     requestReveal()
   }
-
-  /** この小節から後のずらし量を変える */
-  const changeOffset = (nextOffset: number) => {
-    updateCompareState({
-      ...compareState,
-      offsets: withOffsetFrom(compareState.offsets, bar, nextOffset),
-    })
-  }
-
-  const copyReport = () => {
-    if (report === null) return
-    navigator.clipboard.writeText(report).then(
-      () => setStatusMessage('書き出しをコピーしました．'),
-      (error: unknown) => {
-        console.error('書き出しをコピーできませんでした', error)
-        setStatusMessage('コピーできませんでした．下の文面を選んでコピーしてください．')
-      },
-    )
-  }
-
-  const downloadReport = () => {
-    if (report === null) return
-    const url = URL.createObjectURL(new Blob([report], { type: 'text/plain;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${scoreName}${REPORT_FILE_SUFFIX}`
-    link.click()
-    URL.revokeObjectURL(url)
-  }
-
-  const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (isTypingTarget(event.target)) return
-    if (event.key === 'ArrowLeft') goToBar(bar - 1)
-    if (event.key === 'ArrowRight') goToBar(bar + 1)
-  })
-
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => handleKeyDown(event)
-    window.addEventListener('keydown', listener)
-    return () => window.removeEventListener('keydown', listener)
-  }, [])
 
   return (
     <div className="compare-screen">
       <header className="compare-screen__header">
-        <h1 className="compare-screen__title">楽譜の見比べ（開発用）</h1>
+        <h1 className="compare-screen__title">見比べ（開発用）</h1>
         <label className="compare-screen__field">
           MusicXML
           <select
@@ -295,16 +421,14 @@ function CompareScreen() {
         </label>
         {scorePath !== null && (
           <>
+            <button type="button" onClick={handlePlayToggle} disabled={!canPlay}>
+              {playback?.state === 'loading' ? '読み込み中…' : isPlaying ? '停止' : '再生'}
+            </button>
             <label className="compare-screen__field">
-              小節の画像（samples/work/）
+              段の画像（samples/work/）
               <select
                 value={workName ?? ''}
-                onChange={(event) =>
-                  updateCompareState({
-                    ...compareState,
-                    workName: selectedValueOrNull(event.target.value),
-                  })
-                }
+                onChange={(event) => selectWork(selectedValueOrNull(event.target.value))}
               >
                 <option value="">（名前で自動）</option>
                 {workNames.map((name) => (
@@ -335,6 +459,12 @@ function CompareScreen() {
             </label>
           </>
         )}
+        {statusMessage !== null && <span className="compare-screen__status">{statusMessage}</span>}
+        {playback !== null && playback.error !== null && (
+          <span className="compare-screen__status" role="alert">
+            {playback.error.message}
+          </span>
+        )}
       </header>
 
       {errorMessage !== null && (
@@ -349,193 +479,86 @@ function CompareScreen() {
 
       {scorePath !== null && (
         <div className="compare-screen__body">
-          <div className="compare-screen__main">
-            <nav className="compare-screen__nav">
-              <button type="button" onClick={() => goToBar(bar - 1)} disabled={bar <= 1}>
-                ◀ 前の小節
-              </button>
-              <label className="compare-screen__bar-input">
-                小節
-                <input
-                  type="number"
-                  min={1}
-                  max={Math.max(barCount, 1)}
-                  value={bar}
-                  onChange={(event) => goToBar(Number(event.target.value))}
-                />
-                / {barCount === 0 ? '…' : barCount}
-              </label>
-              <button
-                type="button"
-                onClick={() => goToBar(bar + 1)}
-                disabled={barCount === 0 || bar >= barCount}
-              >
-                次の小節 ▶
-              </button>
-              <span className="compare-screen__offset">
-                ずらし量（この小節から後）
-                <button type="button" onClick={() => changeOffset(offset - 1)}>
-                  −1
-                </button>
-                <strong>{formatOffset(offset)}</strong>
-                <button type="button" onClick={() => changeOffset(offset + 1)}>
-                  +1
-                </button>
-              </span>
-              <span>画像の通し番号 {imageNumber}</span>
-            </nav>
-
-            <section className="compare-screen__pdf" aria-label="PDF の小節の画像">
-              {work === null || !work.hasCropIndex ? (
-                <div className="compare-screen__notice">
-                  <p>
-                    小節の画像がありません
-                    {work === null
-                      ? '（samples/work/ に対応するフォルダが見つかりません．上で選ぶか，作ってください）'
-                      : `（samples/work/${work.name}/crops/index.txt がありません）`}
-                    ．リポジトリの直下で次のコマンドを実行してから，ページを再読み込みしてください．
-                  </p>
-                  <code className="compare-screen__command">
-                    {cropBarsCommand(pdfName, workName ?? scoreName)}
-                  </code>
-                </div>
-              ) : barImage === null ? (
-                <p className="compare-screen__notice">
-                  通し番号 {imageNumber} の小節の画像はありません（全 {barImages.size}{' '}
-                  枚）．ずらし量で対応を直してください．
+          <section
+            key={`${scorePath}|${workName ?? ''}`}
+            className="compare-screen__pdf"
+            aria-label="PDF の段の画像"
+            ref={pdfPaneRef}
+            onScroll={(event) => handlePdfScroll(event.currentTarget)}
+          >
+            {work === null || !work.hasCropIndex ? (
+              <div className="compare-screen__notice">
+                <p>
+                  段の画像がありません
+                  {work === null
+                    ? '（samples/work/ に対応するフォルダが見つかりません．上で選ぶか，作ってください）'
+                    : `（samples/work/${work.name}/crops/index.txt がありません）`}
+                  ．リポジトリの直下で次のコマンドを実行してから，ページを再読み込みしてください．
                 </p>
-              ) : (
-                <>
-                  <p className="compare-screen__caption">
-                    {barImage.fileName}（{barImage.page} ページ目の {barImage.system} 段目，
-                    {barImage.barInSystem} 小節目）
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={isSystemShown}
-                        onChange={(event) => setIsSystemShown(event.target.checked)}
-                      />
-                      段全体も表示
-                    </label>
-                  </p>
+                <code className="compare-screen__command">
+                  {cropBarsCommand(pdfName, workName ?? scoreName)}
+                </code>
+              </div>
+            ) : !isCropIndexLoaded ? (
+              <p className="compare-screen__notice">段の一覧を読み込んでいます…</p>
+            ) : systems.length === 0 ? (
+              <p className="compare-screen__notice">
+                samples/work/{work.name}/crops/index.txt に段がありません．crop-bars.py
+                を実行し直してください．
+              </p>
+            ) : (
+              systems.map((system, at) => (
+                <button
+                  type="button"
+                  key={system.systemImage}
+                  ref={(element) => {
+                    systemElementsRef.current[at] = element
+                  }}
+                  className={
+                    at === shownSystemIndex
+                      ? 'compare-screen__system compare-screen__system--current'
+                      : 'compare-screen__system'
+                  }
+                  onClick={() => showSystem(at)}
+                >
+                  <span className="compare-screen__caption">
+                    {system.systemImage}・
+                    {systemCaption(
+                      systemAlignments[at] ?? null,
+                      system.kind === 'tiles',
+                      barCount > 0,
+                    )}
+                  </span>
                   <img
-                    className="compare-screen__bar-image"
-                    src={sampleFileUrl(`work/${work.name}/crops/bars/${barImage.fileName}`)}
-                    alt={`PDF の小節の画像（通し番号 ${imageNumber}）`}
+                    className="compare-screen__system-image"
+                    src={sampleFileUrl(`work/${work.name}/crops/${system.systemImage}`)}
+                    alt={`PDF の段の画像（${system.systemImage}）`}
                   />
-                  {isSystemShown && imageSystem !== null && (
-                    <img
-                      className="compare-screen__system-image"
-                      src={sampleFileUrl(`work/${work.name}/crops/${imageSystem.systemImage}`)}
-                      alt="PDF の段全体の画像"
-                    />
-                  )}
-                </>
-              )}
-              {hasBarImages && tileSystems.length > 0 && (
-                <details className="compare-screen__tiles">
-                  <summary>
-                    小節線が見つからなかった段（{tileSystems.length} 段．通し番号に入っていない）
-                  </summary>
-                  <ul>
-                    {tileSystems.map((system) => (
-                      <li key={system.systemImage}>
-                        <a
-                          href={sampleFileUrl(`work/${work.name}/crops/${system.systemImage}`)}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {system.systemImage}
-                        </a>
-                        {system.kind === 'tiles' &&
-                          system.tileImages.map((tile) => (
-                            <a
-                              key={tile}
-                              href={sampleFileUrl(`work/${work.name}/crops/${tile}`)}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {tile}
-                            </a>
-                          ))}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </section>
-
-            <section className="compare-screen__notation" aria-label="MusicXML の楽譜">
-              {loadedScore !== null && loadedScore.scorePath === scorePath ? (
-                <NotationViewer
-                  file={loadedScore.file}
-                  scale={NOTATION_SCALE}
-                  onLoad={handleNotationLoad}
-                  onError={showError}
-                  cursorStepIndex={cursorStepIndex}
-                  cursorRevealRequest={revealRequest}
-                  highlightRange={highlightRange}
-                  onMeasureTap={(sourceIndex) => goToBar(sourceIndex + 1)}
-                />
-              ) : (
-                <p>MusicXML を読み込んでいます…</p>
-              )}
-            </section>
-          </div>
-
-          <aside className="compare-screen__side">
-            <label className="compare-screen__note">
-              小節 {bar} のメモ（誤りの内容）
-              <textarea
-                value={note}
-                rows={4}
-                onChange={(event) =>
-                  updateCompareState({
-                    ...compareState,
-                    notes: withNote(compareState.notes, bar, event.target.value),
-                  })
-                }
-              />
-            </label>
-
-            {compareState.offsets.length > 0 && (
-              <div>
-                <h2 className="compare-screen__heading">ずらし量の指定</h2>
-                <ul className="compare-screen__offset-list">
-                  {compareState.offsets.map((entry) => (
-                    <li key={entry.fromBar}>
-                      小節 {entry.fromBar} から {formatOffset(entry.offset)}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateCompareState({
-                            ...compareState,
-                            offsets: withoutOffsetFrom(compareState.offsets, entry.fromBar),
-                          })
-                        }
-                      >
-                        解除
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                </button>
+              ))
             )}
+          </section>
 
-            <div>
-              <h2 className="compare-screen__heading">書き出し</h2>
-              <div className="compare-screen__actions">
-                <button type="button" onClick={copyReport} disabled={report === null}>
-                  コピー
-                </button>
-                <button type="button" onClick={downloadReport} disabled={report === null}>
-                  ダウンロード
-                </button>
-              </div>
-              {statusMessage !== null && <p className="compare-screen__status">{statusMessage}</p>}
-              <pre className="compare-screen__report">{report ?? 'メモはまだありません．'}</pre>
-            </div>
-          </aside>
+          <section className="compare-screen__notation" aria-label="MusicXML の楽譜">
+            {loadedScore !== null && loadedScore.scorePath === scorePath ? (
+              <NotationViewer
+                file={loadedScore.file}
+                scale={notationScale}
+                onLoad={handleNotationLoad}
+                onError={showError}
+                cursorStepIndex={cursorStepIndex}
+                cursorRevealRequest={revealRequest}
+                highlightRange={highlightRange}
+                isAutoScrollEnabled={isPlaying}
+                onMeasureTap={handleMeasureTap}
+                systemBreaks={systemBreaks}
+                onLayout={handleNotationLayout}
+                onXmlLayoutBreaks={setXmlLayout}
+              />
+            ) : (
+              <p>MusicXML を読み込んでいます…</p>
+            )}
+          </section>
         </div>
       )}
     </div>

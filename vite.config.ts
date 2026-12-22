@@ -82,7 +82,7 @@ const SAMPLE_CONTENT_TYPES: Record<string, string> = {
 const SCORE_EXTENSIONS = ['.mxl', '.musicxml', '.xml']
 
 /**
- * 開発用の比較ページ（compare.html．PDF から切り出した小節の画像と MusicXML を見比べる）に，samples/ の一覧とファイルを返す．
+ * 開発用の比較ページ（compare.html．PDF から切り出した段の画像と MusicXML を見比べる）に，samples/ の一覧とファイルを返す．
  * 開発サーバーだけで動き，ビルドには何も出さない（楽譜は市販のものを含むため，成果物に入れない）．
  * samples のフォルダは環境変数 SCORE_SAMPLES_DIR で差し替えられる（ワークツリーから元のリポジトリの samples/ を指すため）．
  */
@@ -105,16 +105,10 @@ function samplesServer(): Plugin {
     const works = listDir(workDir)
       .filter((name) => isDirectory(path.join(workDir, name)))
       .sort()
-      .map((name) => {
-        const cropsDir = path.join(workDir, name, 'crops')
-        return {
-          name,
-          hasCropIndex: existsSync(path.join(cropsDir, 'index.txt')),
-          barImages: listDir(path.join(cropsDir, 'bars'))
-            .filter((file) => file.endsWith('.png'))
-            .sort(),
-        }
-      })
+      .map((name) => ({
+        name,
+        hasCropIndex: existsSync(path.join(workDir, name, 'crops', 'index.txt')),
+      }))
     return { pdfs, scores, works }
   }
   /** samples/ からの相対パスを，samples/ の中の実在するファイルの絶対パスにする．外に出る・無い・対象外の拡張子なら null */
