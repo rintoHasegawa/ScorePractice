@@ -328,6 +328,15 @@ export function parseSamplesIndex(value: unknown): SamplesIndex | null {
   return { pdfs: value.pdfs, scores: value.scores, works }
 }
 
+/**
+ * ホーム画面の「samples から追加」（開発サーバーだけ）で取り込むファイルの，samples/ からの相対パス．
+ * samples/ 直下の PDF と，変換した MusicXML（samples/claude/）を，PDF → MusicXML の順に並べる
+ * （曲名はファイル名で決まるため，「きらり.pdf」と「claude/きらり.mxl」は 1 曲にまとまる）
+ */
+export function samplesLibraryPaths(index: SamplesIndex): string[] {
+  return [...index.pdfs, ...index.scores]
+}
+
 /** 保存しておいた比較の状態を読む．壊れた項目は既定の値にする */
 export function parseCompareState(value: unknown): CompareState {
   if (!isRecord(value)) return EMPTY_COMPARE_STATE
