@@ -3,6 +3,7 @@
 // 再生位置のカーソルを表示し，カーソルが次の段に移ったら自動でスクロールする．
 // 小節のタップ（指を動かさずに離したもの．スクロールとは区別する）を受け付け，どの小節かを知らせる．
 // ループの範囲の小節に，半透明の四角形を重ねて色を付ける．
+// 段の改行を指定できる（開発用の比較ページ用．指定しなければ OSMD のとおり）．
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AppError } from '../../domain/app-error.ts'
@@ -14,6 +15,7 @@ import type { HighlightRect, LoopRange } from '../../domain/loop-range.ts'
 import { measureAtPoint } from '../../domain/measure-hit.ts'
 import type { MeasureBox } from '../../domain/measure-hit.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
+import type { XmlLayoutBreaks } from '../../domain/score-compare.ts'
 import { classifyStroke } from '../../domain/touch-gesture.ts'
 import { openNotation } from './notation-document.ts'
 import type { NotationDocument } from './notation-document.ts'
@@ -50,6 +52,18 @@ interface NotationViewerProps {
   onMeasureTap?: (sourceIndex: number) => void
   /** 色を付ける小節の範囲（ループの範囲・設定中に選んだ開始の小節）．null または省略なら色を付けない */
   highlightRange?: LoopRange | null
+  /**
+   * 新しい段を始める小節（楽譜上の小節の通し番号．0 始まり）の一覧（開発用の比較ページで，PDF の段とそろえるため）．
+   * null または省略なら楽譜（OSMD）のとおりに段を分ける
+   */
+  systemBreaks?: readonly number[] | null
+  /** 楽譜を描き終えるたびに，小節ごとの表示位置を渡して呼ばれる（開発用の比較ページで，段の折り返しを調べるため） */
+  onLayout?: (boxes: MeasureBox[]) => void
+  /**
+   * 読み込んだとき（onLoad の前）に，MusicXML に書かれた段・ページの改行を渡して呼ばれる（開発用の比較ページで，
+   * PDF の段と小節を対応づけるため）．読めなければ null
+   */
+  onXmlLayoutBreaks?: (breaks: XmlLayoutBreaks | null) => void
 }
 
 /** 小節の表示位置を調べる，開発時だけの入口（e2e のテストと動作確認で，タップする座標を求めるために使う） */
@@ -101,6 +115,9 @@ function NotationViewer({
   cursorRevealRequest = null,
   onMeasureTap,
   highlightRange = null,
+  systemBreaks = null,
+  onLayout,
+  onXmlLayoutBreaks,
 }: NotationViewerProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
@@ -129,8 +146,9 @@ function NotationViewer({
   })
 
   const handleLoad = useEffectEvent((document: NotationDocument) => {
-    // 読み込みの途中で倍率が変わっていたら，今の倍率で描き直す
+    // 読み込みの途中で倍率・段の改行の指定が変わっていたら，今の指定で描き直す
     try {
+      if (systemBreaks !== null) document.setSystemBreaks(systemBreaks)
       document.setScale(scale)
     } catch (error: unknown) {
       if (!(error instanceof AppError)) throw error
@@ -138,6 +156,7 @@ function NotationViewer({
       return
     }
     setLoadedDocument(document)
+    onXmlLayoutBreaks?.(document.xmlLayoutBreaks())
     onLoad(document.playbackScore)
   })
   const handleError = useEffectEvent((error: AppError) => onError(error))
@@ -192,6 +211,15 @@ function NotationViewer({
     }
   }, [scale])
 
+  useEffect(() => {
+    try {
+      documentRef.current?.setSystemBreaks(systemBreaks)
+    } catch (error: unknown) {
+      if (!(error instanceof AppError)) throw error
+      handleError(error)
+    }
+  }, [systemBreaks])
+
   /** カーソルの段が上から 3 分の 1 あたりに来るよう自動でスクロールする．isForced でなければ，表示範囲から外れているときだけ */
   const scrollToCursor = useEffectEvent((isForced: boolean) => {
     const range = loadedDocument?.cursorRange() ?? null
@@ -244,6 +272,18 @@ function NotationViewer({
     measureBoxesRef.current = { document: loadedDocument, renderCount, boxes }
     return boxes
   })
+
+  const notifyLayout = useEffectEvent(() => {
+    if (onLayout !== undefined) onLayout(currentMeasureBoxes())
+  })
+
+  // 描き終えるたびに，小節の表示位置を知らせる（指定されたときだけ）
+  useEffect(() => {
+    if (loadedDocument === null) return
+    // renderCount は描き直しのたびに知らせるための依存（値そのものは使わない）
+    void renderCount
+    notifyLayout()
+  }, [loadedDocument, renderCount])
 
   // 色を付ける四角形．OSMD は描き終えてから renderCount を増やすため，描画時に読む小節の位置は描いた後のもの
   const highlightRects = useMemo((): HighlightRect[] => {

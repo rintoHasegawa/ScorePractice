@@ -73,8 +73,8 @@ describe('samplesServer の一覧', () => {
       pdfs: ['Song.pdf'],
       scores: ['claude/Song.musicxml', 'claude/Song.mxl'],
       works: [
-        { name: 'NoCrops', hasCropIndex: false, barImages: [] },
-        { name: 'Song', hasCropIndex: true, barImages: ['n001-p1-s1-b1.png'] },
+        { name: 'NoCrops', hasCropIndex: false },
+        { name: 'Song', hasCropIndex: true },
       ],
     })
   })
