@@ -12,7 +12,7 @@ TypeScript・React のコードを書くときは本ルールに従うこと．
 - 書式（インデント・引用符・セミコロン・行の長さ）は Prettier に任せ，手で整えない．設定は `.prettierrc.json`（セミコロンなし・シングルクォート・1 行 100 文字）
 - lint は oxlint（`.oxlintrc.json`）．警告も残さない
 - 警告を消すための無効化コメント（`// oxlint-disable` 等）や `@ts-expect-error` は，理由をコメントで添えた場合に限り使う
-- 作業の区切りで `npm run check` を通す（コマンドは `docs/02_ENV/ENV_04_開発コマンド.md`）
+- 作業の区切りで `npm run check:changed` を通す（コマンドは `docs/02_ENV/ENV_04_開発コマンド.md`）
 
 ## 命名 (Naming)
 

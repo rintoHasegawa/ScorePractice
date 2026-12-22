@@ -15,6 +15,59 @@
 - ポートを変えるとき: `npm run dev -- --port 5199`
 - 開発サーバーでは Service Worker は動かない（PWA の動作は `npm run build` → `npm run preview` で確かめる）
 
+## 人間の動作確認用の開発サーバー (Dev Server for Human Review)
+
+人間がブラウザで動作確認するとき，開発サーバーは **Claude が起動し，開く URL を伝える**（人間にコマンドを頼まない）．`/implement` で動作確認を依頼するとき（`.claude/skills/implement/SKILL.md`「動作確認用サーバーの起動」）のほか，「サーバーを立てて」と頼まれたときもこの手順に従う．
+
+### 人間がすること (For the Reviewer)
+
+1. Claude が伝えた URL（例: `http://localhost:5174/`）を Windows のブラウザで開く
+2. 動作を確かめ，結果（OK か，問題点）を Claude に伝える．コードの修正は，開いている画面に自動で反映される
+
+- サーバーが動いていないとき・URL が分からないときは，Claude に「動作確認用のサーバーを立てて」と頼む
+- 楽譜の一覧が空に見えることがある．取り込んだ楽譜と設定は，ブラウザに URL のホスト名とポートの組ごとに保存されるため（`localhost:5173` と `localhost:5174` は別）．「楽譜を追加」で入れ直す
+- 音の鳴り方・タッチの感触・PWA としてのインストールは，タブレットの実機で確かめる（[ENV_02](ENV_02_環境構築手順.md)「タブレットでの確認」）
+
+### 起動の手順 (Steps for Claude)
+
+1. 確認する変更がある作業ディレクトリ（ワークツリーならその中）で作業する．`node_modules` が無ければ `npm ci` を実行する
+2. 使用中のポートを `ss -ltn | grep ':517'` で確かめ，下の表から空いている番号を選ぶ．同じ作業ディレクトリのサーバーが既に動いていれば，それを使い回す
+3. Bash のバックグラウンド実行で起動する
+
+   ```bash
+   # 元の作業ディレクトリ
+   npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+
+   # ワークツリー（samples/ が無いため，比較ページ用に元のリポジトリのものを指す）
+   SCORE_SAMPLES_DIR=/workspaces/ScorePractice/samples npm run dev -- --host 127.0.0.1 --port 5174 --strictPort
+   ```
+
+4. `curl -s -o /dev/null -w '%{http_code}' --max-time 60 http://127.0.0.1:<ポート>/` が 200 を返すことを確かめる
+5. `"$BROWSER" http://localhost:<ポート>/` を実行し，Windows のブラウザで開く（Dev Container のとき．VS Code のポート転送もこのとき作られる．自動の転送を待つと，開けないことがある）
+6. 人間に，URL（`http://localhost:<ポート>/`．比較ページなら末尾に `compare.html`）・作業ディレクトリ・確認してほしい点を伝える
+
+| ポート | 用途 |
+| --- | --- |
+| 5173 | 元の作業ディレクトリ．「ドライブと同期」の確認（Google に登録した生成元が `http://localhost:5173` のため，ほかのポートではログインできない） |
+| 5174〜5179 | ワークツリー，または 5173 が使用中のとき |
+| 4173（使用中なら 4174〜4179） | PWA・オフライン動作の確認．`npm run build` の後，`npm run preview -- --host 127.0.0.1 --port 4173 --strictPort` で起動する（修正は自動で反映されないので，ビルドし直す） |
+
+- 他のセッションが起動したサーバーは止めない．使いたいポートが使用中なら，別の番号を選ぶか人間に相談する
+- 確認用のサーバーを動かしたまま e2e を実行するときは，`E2E_PORT=<確認用のポート> npm run e2e` で使い回す（同じ作業ディレクトリでは 2 つ目の開発サーバーを起動できないため）
+  - `.env.local` でクライアント ID を組み込んだサーバーは使い回せない（ドライブの設定の e2e が失敗する）．下の「テスト」のとおり，`VITE_GOOGLE_CLIENT_ID=` と `--bypass-lock` を付けて e2e 用のサーバーを別に立てる
+
+### 止めるとき (Stopping)
+
+- ワークツリーのサーバーは，`/commit merge` の後の片付けで Claude が止める（`.claude/skills/commit/SKILL.md`「ワークツリーの片付け」）
+- 元の作業ディレクトリのサーバーは，起動したセッションの Claude が，確認が済んで不要になったときに止める
+- すぐ止めたいときは，Claude に「サーバーを止めて」と頼む
+
+### 開けないとき (Troubleshooting)
+
+- 手順 4 の `curl` は 200 を返すのに，ブラウザで「接続が拒否されました」（`ERR_CONNECTION_REFUSED`）と出るときは，VS Code のポート転送がまだ無い．Claude が手順 5 の `"$BROWSER"` で開き直す（2026-12-22，5176 番で発生し，この方法で接続が届いた）．直らなければ，VS Code の「ポート」タブで番号を追加するか，Claude が空いている別のポートで起動し直して URL を伝え直す
+- `Found another Vite dev process for this project` で起動に失敗したときは，同じ作業ディレクトリで別の開発サーバーが動いている．表示された URL のサーバーを使い回す
+- `Port <番号> is already in use` で失敗したときは，別の番号で起動し直す
+
 ## テスト (Test)
 
 | コマンド | 内容 |
@@ -39,8 +92,9 @@
 - ポートは環境変数 `E2E_PORT` で変えられる（例: `E2E_PORT=5299 npm run e2e`．ワークツリーで別の作業のサーバーと同時に動かすとき．既に動いているサーバーを再利用するため，同じポートだと別のブランチのサーバーに対してテストしてしまう）
 - 設定は `playwright.config.ts`．画面はタブレットの縦向き相当（800 × 1280，タッチあり）
 - 失敗したときの画面の写しは `e2e-results/` に出る（git の対象外）
-- 別の開発サーバー（`npm run dev`）が同じ作業フォルダで動いていると，e2e 用のサーバーが起動せずに止まる．先にそのサーバーを止めるか，`npm run dev -- --port 5199 --strictPort --bypass-lock` で e2e 用のサーバーを自分で立ててから `npm run e2e` を実行する
-- `npm run check` には含めていない（時間がかかるため）．画面に関わる変更をしたときに実行する
+- 別の開発サーバー（`npm run dev`）が同じ作業フォルダで動いていると，e2e 用のサーバーが起動せずに止まる．先にそのサーバーを止めるか，`VITE_GOOGLE_CLIENT_ID= npm run dev -- --port 5199 --strictPort --bypass-lock` で e2e 用のサーバーを自分で立ててから `npm run e2e` を実行する
+- e2e 用のサーバーは，クライアント ID の組み込みなし（`VITE_GOOGLE_CLIENT_ID` が空）で起動する．手元の `.env.local` の値は使われない（サーバーを自分で立てるときは，上のコマンドのように空にして起動する）
+- `npm run check` には含めていない（時間がかかるため）．画面に関わる変更をしたときは，関係するものだけを動かす `npm run e2e:changed` を実行する（下の「変更に関係するものだけを動かす」）
 - 音が実際に鳴っているか，操作の感触はこのテストでは分からない．タブレット実機で人が確かめる
 
 ## 品質チェック (Quality Checks)
@@ -52,6 +106,29 @@
 | `npm run lint` | lint（oxlint）を実行する |
 | `npm run format` | コードを整形する（Prettier．ファイルを書き換える） |
 | `npm run format:check` | 整形されているかを確認する（書き換えない） |
+
+## 変更に関係するものだけを動かす (Changed Only)
+
+`origin/main` から分かれた後の変更（未コミットの変更と新しいファイルを含む）を見て，関係しないチェックを省略する．ふだんはこちらを使い，すべて動かしたいときだけ `npm run check`・`npm run e2e` を使う．
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run check:changed` | `npm run check` と同じ．ドキュメント等だけの変更なら省略する |
+| `npm run e2e:changed` | 変更に関係する e2e のテストだけを実行する（無ければ省略する） |
+| `TEST_BASE=<ブランチ等> npm run e2e:changed` | 比べる相手を変える（既定は `origin/main`．先に `git fetch` しておく） |
+
+- 範囲の決め方の正本は `scripts/test-scope/select.ts`．画面・機能ごとの対応表と，import の関係（`src/domain/`・`e2e/helpers/`），テスト用の楽譜の名前から選ぶ
+- 判断できない変更（依存の更新・設定・`src/App.tsx`・`src/features/library/` 等）では，e2e をすべて動かす
+- 対応表に載っていない e2e のテストは，画面に関わる変更があれば必ず動く．`e2e/` にファイルを足したら，対応表にも足すと省略の対象になる
+- 単体テストはファイル単位では選ばない（全部で 10 秒ほどのため）
+
+### CI
+
+PR を作ると，GitHub Actions（`.github/workflows/ci.yml`）が同じ決め方で範囲を選び，型・lint・整形・単体テスト・ビルドと e2e を実行する．e2e は最大 6 台に分けて同時に動かす．全体の合否は `ci` という名前のチェックに出る．
+
+- Actions の画面から `ci` を手で起動すると，すべてのチェックを動かす
+- e2e が失敗したときの画面の写しは，実行結果の Artifacts（`e2e-results-<番号>`）に 7 日間残る
+- CI の e2e は失敗すると 1 度だけやり直す．やり直しで通ったものは記録に `flaky` と出る
 
 ## 依存パッケージ (Dependencies)
 
@@ -105,6 +182,13 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 - 手で選んだ対応は，曲ごとにブラウザ（localStorage）に保存する．見つけた誤りは Claude に直接伝える
 - 開発サーバーは `samples/` の中のファイル（PDF・MusicXML・PNG・テキスト）だけを `/__samples/` で返す
 
+### samples の楽譜をアプリに取り込む (Samples Import)
+
+開発サーバーで開いたアプリのホーム画面には「samples から追加」ボタンが出る（`npm run build` の成果物には出ない）．押すと `samples/` 直下の PDF と `samples/claude/` の MusicXML をまとめて取り込む（同じ名前の PDF と MusicXML は 1 曲になる）．
+
+- 取り込んだ楽譜・設定はブラウザに，開いたアドレスの生成元（`http://localhost:5173` と `http://127.0.0.1:5174` は別もの）ごとに保存される．ポートやホスト名を変えて開くとライブラリが空に見えるので，そのときにこのボタンで戻す
+- ワークツリーで動かすときは，比較ページと同じく `SCORE_SAMPLES_DIR` で元のリポジトリの `samples/` を指す
+
 ## 公開 (Deploy)
 
 公開用のコマンドは無い．`main` に取り込まれると，GitHub Actions（`.github/workflows/deploy.yml`）が自動でビルドして GitHub Pages に公開する．
@@ -112,6 +196,8 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 | コマンド | 内容 |
 | --- | --- |
 | `BASE_PATH=/ScorePractice/ npm run build` | 公開時と同じ配信パスでビルドできるかを手元で確かめる |
+
+- Google ドライブとの同期の OAuth クライアント ID は，環境変数 `VITE_GOOGLE_CLIENT_ID` でビルドに組み込む（手元は `.env.local`，公開用は GitHub の Variables．[ENV_02](ENV_02_環境構築手順.md)「Google ドライブとの同期の設定」）
 
 ## その他 (Miscellaneous)
 

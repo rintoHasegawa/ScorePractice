@@ -15,6 +15,8 @@
     "test:quiet": "vitest run --reporter=dot",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "check:changed": "node scripts/test-scope/run.ts --check",
+    "e2e:changed": "node scripts/test-scope/run.ts --e2e",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
   },
   "dependencies": {

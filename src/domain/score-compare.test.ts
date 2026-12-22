@@ -17,6 +17,7 @@ import {
   parseCropIndex,
   parseSamplesIndex,
   rowStartSourceIndexes,
+  samplesLibraryPaths,
   systemBreakSourceIndexes,
   systemIndexAtLine,
   systemIndexOfBar,
@@ -725,5 +726,20 @@ describe('systemIndexAtLine', () => {
 
   test('段が無ければ null', () => {
     expect(systemIndexAtLine([], 100)).toBeNull()
+  })
+})
+
+describe('samplesLibraryPaths', () => {
+  test('samples/ 直下の PDF と変換した MusicXML を，PDF → MusicXML の順に返す', () => {
+    const index = {
+      pdfs: ['きらり.pdf', 'Prema.pdf'],
+      scores: ['claude/きらり.mxl'],
+      works: [{ name: 'きらり', hasCropIndex: true }],
+    }
+    expect(samplesLibraryPaths(index)).toEqual(['きらり.pdf', 'Prema.pdf', 'claude/きらり.mxl'])
+  })
+
+  test('楽譜が 1 つも無ければ空', () => {
+    expect(samplesLibraryPaths({ pdfs: [], scores: [], works: [] })).toEqual([])
   })
 })

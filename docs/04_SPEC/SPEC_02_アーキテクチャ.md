@@ -367,7 +367,7 @@ interface ScoreSettings {
 - 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`chords`・`melody`・`loop`・`view`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
 - `files` の値は `{ scoreId, kind, name, type, blob, sizeBytes?, sha256? }`（`name` は取り込んだときのファイル名，`type` は MIME タイプ，`sizeBytes` は大きさ（バイト），`sha256` は中身の SHA-256（16 進の小文字））．読み出すときは `File` に戻して表示の部品に渡す
   - `sizeBytes`・`sha256` は，取り込み時に同じファイルかを比べるために，保存するとき（`createScore`・`saveScoreFile`）に記録する（`crypto.subtle.digest`．`src/features/library/file-hash.ts`）．後から足した項目のため，それより前に保存されたファイルには無い．無いときは `sizeBytes` は `blob.size` を使い，`sha256` は比べるとき（`compareWithStoredFile`）に保存してある中身から計算して書き足す（移行の処理は別に走らせない．構造の版は上げない）
-- `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`，`driveSync`: Google ドライブとの同期の設定 `{ clientId, folderId }`（`DriveSyncSettings`．`src/domain/drive-sync.ts`．読み出すときに `parseDriveSyncSettings` で形を確かめ，壊れていれば設定していないものとして扱う））
+- `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`，`driveSync`: Google ドライブとの同期の設定 `{ clientId, folderId }`（`DriveSyncSettings`．`src/domain/drive-sync.ts`．読み出すときに `parseDriveSyncSettings` で形を確かめ，壊れていれば設定していないものとして扱う．クライアント ID がアプリに組み込まれていれば，保存されている `clientId` は見ずに組み込みのものに置き換える））
 - 保存されていた値は形を確かめてから使う（`parseScoreRecord`・`normalizeScoreSettings`・`normalizeAppSettings`）．欠かせない項目の壊れた曲は一覧に出さず，設定の壊れた項目は既定値に直す
 - 保存先の読み書きは `src/features/library/score-library-store.ts` だけが行い（`idb` を使ってよいのはここだけ），受け付けた順に 1 つずつ行う（楽譜画面を離れるときの設定の書き込みと，ホーム画面の一覧の読み出しが入れ替わらないように）
 - 曲ごとの設定は，変わるたびに `ScoreSettingsSaver`（`src/features/library/score-settings-saver.ts`）に渡す．少し（0.4 秒）待って最後の値だけを書き，楽譜画面を離れるとき・`pagehide`・画面が隠れたときは待たずに書く
@@ -393,7 +393,7 @@ interface ScoreSettings {
 | --- | --- | --- |
 | ログイン | `src/features/drive-sync/google-identity.ts` | Google Identity Services（GIS）のトークン方式．`https://accounts.google.com/gsi/client` を使う時点で script 要素で読み込み，`google.accounts.oauth2.initTokenClient`（スコープは `https://www.googleapis.com/auth/drive.readonly` だけ）→ `requestAccessToken({ prompt: '' })` でアクセストークンを取る．トークンはモジュールの変数（メモリ）にだけ持ち，期限の 5 分前を過ぎたら取り直す．GIS に触れるのはこのファイルだけ |
 | Drive API | `src/features/drive-sync/drive-api.ts` | Drive API v3 を `fetch` で呼ぶ（`Authorization: Bearer`）．`files.get`（`fields=id, name, mimeType`）で楽譜のフォルダがあり，フォルダであることを確かめ，`files.list`（`q='<ID>' in parents and trashed = false`，`fields=nextPageToken, files(id, name, mimeType, size, sha256Checksum, modifiedTime)`，`pageSize=1000`，`nextPageToken` でページ送り）でサブフォルダを全階層たどる．ダウンロードは `files.get?alt=media` |
-| 計算 | `src/domain/drive-sync.ts` | フォルダの URL から ID を取り出す（`parseDriveFolderId`），設定の検査，MIME タイプでの振り分け（フォルダ・ファイル・無視），`size`・`sha256Checksum` の検査，一覧から取り込みの計画を作る（`planDriveSync`．`selectFolderScoreFiles` → `planScoreImport`） |
+| 計算 | `src/domain/drive-sync.ts` | フォルダの URL から ID を取り出す（`parseDriveFolderId`），組み込みのクライアント ID を決める（`embeddedDriveClientIdOf`），設定の検査，MIME タイプでの振り分け（フォルダ・ファイル・無視），`size`・`sha256Checksum` の検査，一覧から取り込みの計画を作る（`planDriveSync`．`selectFolderScoreFiles` → `planScoreImport`） |
 | 流れ | `src/screens/home/drive-sync-flow.ts` | 一覧（drive-sync）と保存済みのもの（library）をつなぐ．比べる対象は `compareFingerprintWithStoredFile`（`score-library-store.ts`．ドライブの大きさ・ハッシュと保存済みの記録を比べる．保存済み側にハッシュの記録が無ければ計算して書き足す）で比べ，ドライブがハッシュを返さないものだけダウンロードして `compareWithStoredFile` で比べる．確認の後，`importFileIndicesOf` で要るものだけダウンロードし，失敗したものを `excludeImportFiles` で除いて `importPlanned`（`src/screens/home/import-flow.ts`．「楽譜を追加」「フォルダから追加」と共通）で保存する |
 
 - `requestAccessToken` は，ポップアップがブロックされないよう，ボタンを押した操作の中で（保存等を待たずに）呼び始める．GIS の読み込みが初回の押下の中で済まず，ポップアップを開けなかったときは，もう一度押すよう知らせる
@@ -402,18 +402,23 @@ interface ScoreSettings {
 - フォルダ・ファイルの名前に含まれる「/」「\」は，相対パスの区切りと紛れないよう，全角の「／」「＼」に置き換える（`driveRelativePathOf`）．名前が `.` で始まるフォルダの中はたどらない
 - `sha256Checksum` は 16 進の小文字 64 文字にそろえて比べる．形が違えば，返らなかったものとして扱う（ダウンロードして比べる）
 - Service Worker（`vite-plugin-pwa` が生成）は，保存したアプリのファイルと同じオリジンの画面の移動しか扱わず，`runtimeCaching` も無いため，`accounts.google.com`・`www.googleapis.com` への通信には手を出さない（`vite.config.ts` に注記）
-- クライアント ID・フォルダ ID はソースコード・ドキュメントに書かない（公開リポジトリのため．利用者が設定のダイアログで入れる）
+- クライアント ID は，ビルド時の環境変数 `VITE_GOOGLE_CLIENT_ID` でアプリに組み込む（公開用のビルドでは，GitHub の Variables の `GOOGLE_CLIENT_ID` を `deploy.yml` が渡す）．値は `HomeScreen` が `embeddedDriveClientIdOf` に通し，設定の読み出し（`loadDriveSyncSettings`）と設定のダイアログに渡す
+  - 前後の空白を除く．未設定・空文字と，クライアント ID の形（`.apps.googleusercontent.com` で終わり，空白を含まない）でない値は「組み込みなし」とし，設定のダイアログで利用者が入れる（値を誤っても，アプリのほかの機能は使えるように）
+  - 組み込みありのときに設定を保存すると，`driveSync` の `clientId` には組み込みの ID が入る（保存の形は変えないため，構造の版は上げない）
+- クライアント ID・フォルダ ID は，ソースコード・ドキュメント・設定ファイルに書かない（リポジトリに入れない）．組み込んだクライアント ID はビルド結果（配信する JavaScript）から見えるが，秘密の情報ではない（使える場所は Google Cloud の「承認済みの JavaScript 生成元」で，ログインできる人はテストユーザーで制限する）．フォルダ ID は組み込まず，利用者が設定のダイアログで入れる
 
 ### e2e のテストのための口（ドライブとの同期） (E2E Test Hooks: Drive Sync)
 
 - ボタンは `data-testid="drive-sync-button"`（「ドライブと同期」）と `data-testid="drive-settings-button"`（「ドライブの設定」）
-- 設定のダイアログは `data-testid="drive-settings-dialog"`．入力は `drive-settings-client-id`・`drive-settings-folder`，検査のメッセージは `drive-settings-client-id-error`・`drive-settings-folder-error`，ボタンは `drive-settings-save`（「保存して同期」または「保存」）・`drive-settings-cancel`
+- 設定のダイアログは `data-testid="drive-settings-dialog"`．入力は `drive-settings-client-id`（クライアント ID が組み込まれているときは出ない）・`drive-settings-folder`，検査のメッセージは `drive-settings-client-id-error`・`drive-settings-folder-error`，ボタンは `drive-settings-save`（「保存して同期」または「保存」）・`drive-settings-cancel`
 - 進み具合は `data-testid="drive-sync-progress"`（`data-phase`: `signing-in`・`listing`・`comparing`・`downloading`）
 - 確認の一覧・結果のメッセージ・`data-import-count` は「フォルダから追加」と同じ（下の「e2e のテストのための口（ライブラリ）」）
+- e2e 用の開発サーバーは，`playwright.config.ts` が `VITE_GOOGLE_CLIENT_ID` を空にして起動する（手元の `.env.local` に値があっても，組み込みなしで動かす）
 - Google への通信は Playwright の `page.route` で差し替える．`https://accounts.google.com/gsi/client` に，`window.google.accounts.oauth2`（`initTokenClient(config)` が `requestAccessToken()` を持つものを返し，`config.callback({ access_token, expires_in, scope })` か `config.error_callback({ type })` を呼ぶ．`hasGrantedAllScopes(response, scope)`）を置く JavaScript を返す．`https://www.googleapis.com/drive/v3/files**` に Drive API の応答（JSON・ファイルの中身）を返す
 
 ### e2e のテストのための口（ライブラリ） (E2E Test Hooks: Library)
 
+- 「samples から追加」（開発サーバーだけ）のボタンは `data-testid="add-samples-button"`．開発サーバーの `/__samples/`（`index.json` とファイル）を Playwright の `page.route` で差し替え，`src/test-fixtures/` の自作の楽譜を返す（`e2e/samples-import.spec.ts`）．取り込めなかったときも `data-import-count` を増やす
 - 「フォルダから追加」のボタンは `data-testid="add-folder-button"`，フォルダを選ぶ入力欄（隠れている `<input type="file" webkitdirectory>`）は `data-testid="add-folder-input"`（Playwright の `setInputFiles` にフォルダのパスを渡す）
 - 取り込みの確認の一覧は `data-testid="import-review-dialog"`．区分ごとに `data-testid="import-review-section-<区分>"` と件数 `data-testid="import-review-count-<区分>"`（`data-count`）を置く（区分は `new`・`changed`・`unchanged`・`duplicate`）
 - 一覧の各行は `data-testid="import-review-item"`（`data-status`: 区分，`data-title`: 曲名，`data-kind`: `pdf`／`musicxml`）．「変更あり」の上書きのチェックは `data-testid="import-review-overwrite"`（名前は「「曲名」の MusicXML を上書きする」）

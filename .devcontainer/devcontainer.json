@@ -22,7 +22,8 @@
     "source=scorepractice-gh-config,target=/home/node/.config/gh,type=volume"
   ],
   // コンテナの作成時に，保存用の領域の持ち主を直してから依存パッケージを入れる．
-  "postCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.config && npm ci && npx playwright install --with-deps chromium",
+  // Claude Code の本体は feature が root で入れるため，持ち主を node に直して自動更新が効くようにする．
+  "postCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.config && sudo chown -R node:npm /usr/local/share/npm-global/lib/node_modules/@anthropic-ai && npm ci && npx playwright install --with-deps chromium",
   "remoteUser": "node",
   "customizations": {
     "vscode": {

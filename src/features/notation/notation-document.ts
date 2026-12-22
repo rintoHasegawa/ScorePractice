@@ -318,6 +318,11 @@ export function openNotation(
         },
       })
       osmd.Zoom = options.scale
+      // OSMD は既定で，コード名どうしが横に重ならないよう小節全体を最大 2.5 倍まで引き伸ばす．
+      // コード名の多い楽譜では，音の少ない小節（例: きらりの 66 小節）が 1 段を占めてしまうため，
+      // 引き伸ばしを止め，小節の幅は音符だけで決める（重なるコード名は OSMD が上下にずらして避ける）．
+      // この値は歌詞の引き伸ばしの上限も兼ねるが，このアプリの楽譜は歌詞を表示しない
+      osmd.EngravingRules.MaximumLyricsElongationFactor = 1
       try {
         await osmd.load(file, file.name)
       } catch (error: unknown) {

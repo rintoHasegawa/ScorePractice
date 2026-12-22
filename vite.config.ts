@@ -209,9 +209,19 @@ export default defineConfig({
     // OSMD と Tone.js は練習モードを開いたときに動的 import で読み込むため，開発サーバーが起動時に見つけられず，
     // 初めて開いたときに依存の変換をやり直してページを再読み込みする（e2e のテストが不安定になる）．先に変換しておく．
     include: ['opensheetmusicdisplay', 'tone'],
+    // 依存を探す入口は，このアプリの HTML だけにする（既定ではリポジトリの中の HTML をすべて探し，
+    // .claude/worktrees/ の別の作業の HTML まで拾う）
+    entries: ['index.html', 'compare.html'],
+  },
+  server: {
+    watch: {
+      // .claude/worktrees/ の別の作業（別のセッション）の変更を監視しない．tsconfig.json の変更を拾うと，
+      // 開発サーバーが依存の変換をやり直し，開いている画面で OSMD 等の動的 import が失敗する
+      ignored: ['**/.claude/worktrees/**'],
+    },
   },
   test: {
     // テストファイルは対象のファイルの隣に *.test.ts(x) として置く．
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'scripts/test-scope/*.test.ts'],
   },
 })

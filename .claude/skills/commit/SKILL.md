@@ -53,10 +53,41 @@ ops-runner エージェントを起動し，プロンプトに以下を含める
 `merge` をワークツリーで実行し，ops-runner が「片付け待ち」を報告した場合のみ行う．ワークツリーの削除は中にいるセッション自身の作業ディレクトリを消すため，ops-runner ではなく司令塔が行う（冒頭の「git 操作を自分では行わない」原則の**例外**）．
 
 1. `ExitWorktree`（`action: "keep"`）で元の作業ディレクトリに戻る（`EnterWorktree` で入っていない場合は不要）
-2. `.claude/skills/commit/push-merge.md` の「ワークツリーで作業した場合」の片付けコマンド（`git worktree remove` → マージ済みの確認 → ローカルのブランチ削除）を実行する
-3. 拒否された場合は `--force` を付けずにユーザーへ報告する
+2. **ワークツリーで動いている開発サーバーを止める**（確認なしで行う．`/implement` で起動した動作確認用のサーバー等．動いたままだと，ディレクトリを消した後も残ってポートを塞ぐ）．作業ディレクトリ（cwd）がそのワークツリーの中にある Vite だけを対象にし，他のワークツリー・元の作業ディレクトリのものには触れない:
+
+   ```bash
+   WT="/workspaces/ScorePractice/.claude/worktrees/new-function"   # 片付けるワークツリーの絶対パス
+   for p in /proc/[0-9]*; do
+     c=$(readlink "$p/cwd" 2>/dev/null) || continue
+     case "$c" in "$WT"|"$WT"/*) ;; *) continue;; esac
+     if tr '\0' ' ' <"$p/cmdline" 2>/dev/null | grep -q '^[^ ]*node [^ ]*/\.bin/vite '; then
+       kill "${p#/proc/}" && echo "stopped ${p#/proc/} ($c)"
+     fi
+   done
+   ```
+
+   - バックグラウンドのタスクとして起動していた場合，「失敗」の通知が届くことがあるが，止めたことによるもので問題ない
+3. `.claude/skills/commit/push-merge.md` の「ワークツリーで作業した場合」の片付けコマンド（`git worktree remove` → マージ済みの確認 → ローカルのブランチ削除）を実行する
+4. 拒否された場合は `--force` を付けずにユーザーへ報告する
 
 `merge` を伴わない（コミットのみ・`push` のみ）場合は，ワークツリーを残す．
+
+## 複数ブランチをまとめて取り込む場合 (Merging Multiple Branches)
+
+複数のブランチ（ワークツリー）の `merge` を一度に頼まれた場合は，1 ブランチにつき 1 体の ops-runner に委譲する．CI が必須のリポジトリで 1 本ずつマージすると CI の待ち時間が積み上がるため，互いに影響しないブランチは並行で進める．委譲の前に，各ブランチの変更ファイルを `git diff --name-only origin/main...[ブランチ名]` と，ワークツリーの未コミットの変更（`git -C [パス] status --short`）で確認し，次のように分ける（この確認は，冒頭の「git 操作を自分では行わない」原則の**例外**とする）．
+
+- **直列にする**（前のマージの完了を待って次を委譲する）
+  - DB マイグレーションなど適用順（版）に依存するファイルを含むブランチどうし: 版の順に 1 本ずつマージする（後の版を先にマージすると，前の版が `main` の最新より古くなり，版の順序を検査する CI で落ちる）
+  - 同じファイルを触るブランチどうし
+- **並行にする**: 上のどちらにも当たらず，それぞれ別のワークツリーにあるブランチ．ops-runner を同時に起動する（1 つの作業ディレクトリを複数の ops-runner に使わせない）
+
+ops-runner への指示には，ステップ 2 の内容に加えて次を明示する:
+
+- 他のブランチのマージで `main` が進んでいる可能性がある．必要なら取り込むこと．push 前なら `git fetch origin` の後に `git rebase origin/main`，push 済みなら `git merge origin/main` を使う（push 済みのブランチを rebase すると force push が必要になるため）
+- コンフリクトが出たら自分で解消せず，`git rebase --abort`（または `git merge --abort`）で元に戻し，停止して報告すること
+- 以上の 2 点は，`push-merge.md` の「コンフリクトが発生した場合」の手順（AI による解消，rebase 後の force push）より優先すること．force push はしない
+
+ワークツリーの片付けは，各 ops-runner の完了報告を受けるたびに，司令塔が「ワークツリーの片付け」の手順で 1 本ずつ行う（まとめて行わない）．
 
 ## 注意事項 (Notes)
 
