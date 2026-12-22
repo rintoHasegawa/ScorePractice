@@ -15,6 +15,58 @@
 - ポートを変えるとき: `npm run dev -- --port 5199`
 - 開発サーバーでは Service Worker は動かない（PWA の動作は `npm run build` → `npm run preview` で確かめる）
 
+## 人間の動作確認用の開発サーバー (Dev Server for Human Review)
+
+人間がブラウザで動作確認するとき，開発サーバーは **Claude が起動し，開く URL を伝える**（人間にコマンドを頼まない）．`/implement` で動作確認を依頼するとき（`.claude/skills/implement/SKILL.md`「動作確認用サーバーの起動」）のほか，「サーバーを立てて」と頼まれたときもこの手順に従う．
+
+### 人間がすること (For the Reviewer)
+
+1. Claude が伝えた URL（例: `http://localhost:5174/`）を Windows のブラウザで開く
+2. 動作を確かめ，結果（OK か，問題点）を Claude に伝える．コードの修正は，開いている画面に自動で反映される
+
+- サーバーが動いていないとき・URL が分からないときは，Claude に「動作確認用のサーバーを立てて」と頼む
+- 楽譜の一覧が空に見えることがある．取り込んだ楽譜と設定は，ブラウザに URL のホスト名とポートの組ごとに保存されるため（`localhost:5173` と `localhost:5174` は別）．「楽譜を追加」で入れ直す
+- 音の鳴り方・タッチの感触・PWA としてのインストールは，タブレットの実機で確かめる（[ENV_02](ENV_02_環境構築手順.md)「タブレットでの確認」）
+
+### 起動の手順 (Steps for Claude)
+
+1. 確認する変更がある作業ディレクトリ（ワークツリーならその中）で作業する．`node_modules` が無ければ `npm ci` を実行する
+2. 使用中のポートを `ss -ltn | grep ':517'` で確かめ，下の表から空いている番号を選ぶ．同じ作業ディレクトリのサーバーが既に動いていれば，それを使い回す
+3. Bash のバックグラウンド実行で起動する
+
+   ```bash
+   # 元の作業ディレクトリ
+   npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+
+   # ワークツリー（samples/ が無いため，比較ページ用に元のリポジトリのものを指す）
+   SCORE_SAMPLES_DIR=/workspaces/ScorePractice/samples npm run dev -- --host 127.0.0.1 --port 5174 --strictPort
+   ```
+
+4. `curl -s -o /dev/null -w '%{http_code}' --max-time 60 http://127.0.0.1:<ポート>/` が 200 を返すことを確かめる
+5. `"$BROWSER" http://localhost:<ポート>/` を実行し，Windows のブラウザで開く（Dev Container のとき．VS Code のポート転送もこのとき作られる．自動の転送を待つと，開けないことがある）
+6. 人間に，URL（`http://localhost:<ポート>/`．比較ページなら末尾に `compare.html`）・作業ディレクトリ・確認してほしい点を伝える
+
+| ポート | 用途 |
+| --- | --- |
+| 5173 | 元の作業ディレクトリ．「ドライブと同期」の確認（Google に登録した生成元が `http://localhost:5173` のため，ほかのポートではログインできない） |
+| 5174〜5179 | ワークツリー，または 5173 が使用中のとき |
+| 4173（使用中なら 4174〜4179） | PWA・オフライン動作の確認．`npm run build` の後，`npm run preview -- --host 127.0.0.1 --port 4173 --strictPort` で起動する（修正は自動で反映されないので，ビルドし直す） |
+
+- 他のセッションが起動したサーバーは止めない．使いたいポートが使用中なら，別の番号を選ぶか人間に相談する
+- 確認用のサーバーを動かしたまま e2e を実行するときは，`E2E_PORT=<確認用のポート> npm run e2e` で使い回す（同じ作業ディレクトリでは 2 つ目の開発サーバーを起動できないため）
+
+### 止めるとき (Stopping)
+
+- ワークツリーのサーバーは，`/commit merge` の後の片付けで Claude が止める（`.claude/skills/commit/SKILL.md`「ワークツリーの片付け」）
+- 元の作業ディレクトリのサーバーは，起動したセッションの Claude が，確認が済んで不要になったときに止める
+- すぐ止めたいときは，Claude に「サーバーを止めて」と頼む
+
+### 開けないとき (Troubleshooting)
+
+- 手順 4 の `curl` は 200 を返すのに，ブラウザで「接続が拒否されました」（`ERR_CONNECTION_REFUSED`）と出るときは，VS Code のポート転送がまだ無い．Claude が手順 5 の `"$BROWSER"` で開き直す（2026-12-22，5176 番で発生し，この方法で接続が届いた）．直らなければ，VS Code の「ポート」タブで番号を追加するか，Claude が空いている別のポートで起動し直して URL を伝え直す
+- `Found another Vite dev process for this project` で起動に失敗したときは，同じ作業ディレクトリで別の開発サーバーが動いている．表示された URL のサーバーを使い回す
+- `Port <番号> is already in use` で失敗したときは，別の番号で起動し直す
+
 ## テスト (Test)
 
 | コマンド | 内容 |
