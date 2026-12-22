@@ -46,6 +46,7 @@ const E2E_AREAS: readonly (readonly [prefix: string, specs: readonly string[]])[
     'src/screens/home/',
     [
       'drive-sync',
+      'drive-sync-embedded',
       'error-boundary',
       'folder-import',
       'library',
@@ -55,7 +56,7 @@ const E2E_AREAS: readonly (readonly [prefix: string, specs: readonly string[]])[
       'smoke',
     ],
   ],
-  ['src/features/drive-sync/', ['drive-sync']],
+  ['src/features/drive-sync/', ['drive-sync', 'drive-sync-embedded']],
   [
     'src/features/pdf-view/',
     ['library', 'navigation', 'settings-persistence', 'spread', 'view-mode', 'wake-lock'],

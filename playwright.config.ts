@@ -32,6 +32,8 @@ export default defineConfig({
   webServer: {
     command: `npm run dev -- --port ${PORT} --strictPort`,
     port: PORT,
+    // 手元の .env.local に値があっても，クライアント ID の組み込みなしで動かす（実行時の環境変数は .env のファイルより優先される）
+    env: { VITE_GOOGLE_CLIENT_ID: '' },
     reuseExistingServer: true,
   },
 })

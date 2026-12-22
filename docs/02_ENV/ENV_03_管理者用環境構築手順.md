@@ -92,6 +92,7 @@ PWA のインストールとオフライン動作には HTTPS での配信が必
 
 - `.github/workflows/deploy.yml` が，`main` に取り込まれるたびに `npm run check` → `npm run build` を実行し，通ったものだけを公開する（`docs/`・`.claude/`・Markdown だけの変更では動かない）
 - 配信パス（`/<リポジトリ名>/`）は，ワークフローが環境変数 `BASE_PATH` でビルドに渡す（`vite.config.ts` の `base`）．手元の開発では `/` のまま
+- Google ドライブとの同期の OAuth クライアント ID は，リポジトリの Variables の `GOOGLE_CLIENT_ID` をワークフローがビルドに渡す（設定の手順は [ENV_02](ENV_02_環境構築手順.md)「Google ドライブとの同期の設定」）
 
 ### GitHub 側の有効化 (Enabling on GitHub)
 

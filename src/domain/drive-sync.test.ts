@@ -6,6 +6,7 @@ import {
   driveFingerprintOf,
   driveItemKindOf,
   driveRelativePathOf,
+  embeddedDriveClientIdOf,
   normalizeDriveSha256,
   parseDriveFolderId,
   parseDriveSizeBytes,
@@ -24,6 +25,9 @@ const FOLDER_ID = 'fakeFolderId_0123-abc'
 
 /** 仮の OAuth クライアント ID */
 const CLIENT_ID = '000000000000-example.apps.googleusercontent.com'
+
+/** アプリに組み込まれた，仮の OAuth クライアント ID（CLIENT_ID とは別の値） */
+const EMBEDDED_CLIENT_ID = '111111111111-embedded.apps.googleusercontent.com'
 
 /** ドライブのファイル 1 つ（相対パスの最後の部分をファイルの名前にする） */
 function driveFile(relativePath: string, overrides: Partial<DriveFileEntry> = {}): DriveFileEntry {
@@ -169,6 +173,27 @@ describe('checkDriveSyncSettingsInput', () => {
   })
 })
 
+describe('embeddedDriveClientIdOf', () => {
+  test('クライアント ID の形の値は，そのまま組み込みの ID になる', () => {
+    expect(embeddedDriveClientIdOf(EMBEDDED_CLIENT_ID)).toBe(EMBEDDED_CLIENT_ID)
+  })
+
+  test('前後の空白は除く', () => {
+    expect(embeddedDriveClientIdOf(`  ${EMBEDDED_CLIENT_ID}\n`)).toBe(EMBEDDED_CLIENT_ID)
+  })
+
+  test.each([
+    ['未定義', undefined],
+    ['空文字', ''],
+    ['空白だけ', ' \t\n'],
+    ['「.apps.googleusercontent.com」で終わらない値', '111111111111-embedded'],
+    ['末尾の後に余分な文字がある値', `${EMBEDDED_CLIENT_ID}/`],
+    ['途中に空白がある値', '111111111111 -embedded.apps.googleusercontent.com'],
+  ])('%sなら，組み込みなし（null）になる', (_, envValue) => {
+    expect(embeddedDriveClientIdOf(envValue)).toBeNull()
+  })
+})
+
 describe('parseDriveSyncSettings', () => {
   test('保存した形の設定は，そのまま読める', () => {
     expect(parseDriveSyncSettings({ clientId: CLIENT_ID, folderId: FOLDER_ID })).toEqual({
@@ -199,6 +224,42 @@ describe('parseDriveSyncSettings', () => {
 
   test('フォルダの ID の形が正しくなければ null', () => {
     expect(parseDriveSyncSettings({ clientId: CLIENT_ID, folderId: 'x' })).toBeNull()
+  })
+})
+
+describe('parseDriveSyncSettings（クライアント ID が組み込まれているとき）', () => {
+  test.each([
+    ['別の ID が保存されていても', { clientId: CLIENT_ID, folderId: FOLDER_ID }],
+    ['ID が保存されていなくても', { folderId: FOLDER_ID }],
+    ['保存された ID の形が正しくなくても', { clientId: 'abc', folderId: FOLDER_ID }],
+    ['保存された ID の型が違っても', { clientId: 123, folderId: FOLDER_ID }],
+  ])('%s，組み込みの ID と保存済みのフォルダの設定になる', (_, value) => {
+    expect(parseDriveSyncSettings(value, EMBEDDED_CLIENT_ID)).toEqual({
+      clientId: EMBEDDED_CLIENT_ID,
+      folderId: FOLDER_ID,
+    })
+  })
+
+  test.each([
+    ['何も保存されていなければ', undefined],
+    ['フォルダが保存されていなければ', { clientId: CLIENT_ID }],
+    ['フォルダの ID の形が正しくなければ', { clientId: CLIENT_ID, folderId: 'x' }],
+    ['フォルダの ID の型が違えば', { clientId: CLIENT_ID, folderId: 12345678901 }],
+  ])('%s，設定していないもの（null）とする', (_, value) => {
+    expect(parseDriveSyncSettings(value, EMBEDDED_CLIENT_ID)).toBeNull()
+  })
+})
+
+describe('parseDriveSyncSettings（組み込みなしを null で渡したとき）', () => {
+  test('保存済みの ID を使う', () => {
+    expect(parseDriveSyncSettings({ clientId: CLIENT_ID, folderId: FOLDER_ID }, null)).toEqual({
+      clientId: CLIENT_ID,
+      folderId: FOLDER_ID,
+    })
+  })
+
+  test('保存済みの ID が無ければ null', () => {
+    expect(parseDriveSyncSettings({ folderId: FOLDER_ID }, null)).toBeNull()
   })
 })
 
