@@ -50,6 +50,7 @@ const E2E_AREAS: readonly (readonly [prefix: string, specs: readonly string[]])[
       'folder-import',
       'library',
       'navigation',
+      'samples-import',
       'settings-persistence',
       'smoke',
     ],
