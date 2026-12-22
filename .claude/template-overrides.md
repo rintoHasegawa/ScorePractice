@@ -19,6 +19,8 @@
 | ファイル | 方針 | 理由 | 記録日 |
 | --- | --- | --- | --- |
 | `.claude/rules/error-handling.md` | merge | 「ログ」の節に「秘密の値（アクセストークン等）は cause に入れない」を足した（GIS のトークン応答を cause に入れ，console.error に出ていた件の再発防止） | 2026-12-21 |
+| `.claude/skills/implement/SKILL.md` | merge | 並行作業中に人間が開発サーバーを起動するのは現実的でないため，「動作確認用サーバーの起動」節を追加し，動作確認を依頼する前に Claude が ENV_04 の手順で起動して URL を提示するようにした（KarutaMatcher と同じ運用） | 2026-12-22 |
+| `.claude/skills/commit/SKILL.md` | merge | 「ワークツリーの片付け」に，ワークツリーを削除する前にそこで動いている開発サーバーを止める手順を追加した | 2026-12-22 |
 
 ## 記入例 (Example)
 
