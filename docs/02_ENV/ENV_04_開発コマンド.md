@@ -98,6 +98,13 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 - ずらし量・メモ・手で選んだ対応は，曲ごとにブラウザ（localStorage）に保存する
 - 開発サーバーは `samples/` の中のファイル（PDF・MusicXML・PNG・テキスト）だけを `/__samples/` で返す
 
+### samples の楽譜をアプリに取り込む (Samples Import)
+
+開発サーバーで開いたアプリのホーム画面には「samples から追加」ボタンが出る（`npm run build` の成果物には出ない）．押すと `samples/` 直下の PDF と `samples/claude/` の MusicXML をまとめて取り込む（同じ名前の PDF と MusicXML は 1 曲になる）．
+
+- 取り込んだ楽譜・設定はブラウザに，開いたアドレスの生成元（`http://localhost:5173` と `http://127.0.0.1:5174` は別もの）ごとに保存される．ポートやホスト名を変えて開くとライブラリが空に見えるので，そのときにこのボタンで戻す
+- ワークツリーで動かすときは，比較ページと同じく `SCORE_SAMPLES_DIR` で元のリポジトリの `samples/` を指す
+
 ## 公開 (Deploy)
 
 公開用のコマンドは無い．`main` に取り込まれると，GitHub Actions（`.github/workflows/deploy.yml`）が自動でビルドして GitHub Pages に公開する．

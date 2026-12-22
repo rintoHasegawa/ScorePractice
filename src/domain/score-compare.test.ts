@@ -16,6 +16,7 @@ import {
   parseCompareState,
   parseCropIndex,
   parseSamplesIndex,
+  samplesLibraryPaths,
   systemOfImage,
   withNote,
   withOffsetFrom,
@@ -691,5 +692,20 @@ describe('parseCompareState', () => {
   test('オブジェクトでなければ既定の値', () => {
     expect(parseCompareState('broken')).toEqual(EMPTY_COMPARE_STATE)
     expect(parseCompareState([1, 2])).toEqual(EMPTY_COMPARE_STATE)
+  })
+})
+
+describe('samplesLibraryPaths', () => {
+  test('samples/ 直下の PDF と変換した MusicXML を，PDF → MusicXML の順に返す', () => {
+    const index = {
+      pdfs: ['きらり.pdf', 'Prema.pdf'],
+      scores: ['claude/きらり.mxl'],
+      works: [{ name: 'きらり', hasCropIndex: true, barImages: ['n1-p1-s1-b1.png'] }],
+    }
+    expect(samplesLibraryPaths(index)).toEqual(['きらり.pdf', 'Prema.pdf', 'claude/きらり.mxl'])
+  })
+
+  test('楽譜が 1 つも無ければ空', () => {
+    expect(samplesLibraryPaths({ pdfs: [], scores: [], works: [] })).toEqual([])
   })
 })

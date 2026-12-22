@@ -15,6 +15,7 @@ import {
   selectFolderScoreFiles,
 } from '../../domain/score-import.ts'
 import type { ImportDuplicate, ImportSource, ScoreImportReview } from '../../domain/score-import.ts'
+import { samplesLibraryPaths } from '../../domain/score-compare.ts'
 import { planScoreImport, sortScoresByLastOpened } from '../../domain/score-library.ts'
 import type { ExistingScoreFilePlan, ScoreRecord } from '../../domain/score-library.ts'
 import {
@@ -30,6 +31,7 @@ import {
   saveDriveSyncSettings,
   saveScoreFile,
 } from '../../features/library/score-library-store.ts'
+import { fetchSampleFile, fetchSamplesIndex } from '../compare/samples-client.ts'
 import ConfirmDialog from './ConfirmDialog.tsx'
 import DriveSettingsDialog from './DriveSettingsDialog.tsx'
 import { importDriveSync, prepareDriveSync } from './drive-sync-flow.ts'
@@ -84,6 +86,10 @@ const UP_TO_DATE_NOTICE = 'すべて最新です（選んだ楽譜のファイ�
 
 /** 楽譜のフォルダの中に，取り込める楽譜のファイルが無かったときの知らせ */
 const NO_SCORE_FILES_NOTICE = '選んだフォルダには，取り込める楽譜のファイルがありませんでした．'
+
+/** 「samples から追加」で，samples/ に取り込める楽譜が無かったときの知らせ */
+const NO_SAMPLES_NOTICE =
+  'samples/ に楽譜がありませんでした（samples/ 直下の PDF と samples/claude/ の MusicXML を取り込みます）．'
 
 /** ドライブの楽譜のフォルダの直下に目印のファイルが無いときのメッセージ */
 const DRIVE_NOT_SCORE_FOLDER_MESSAGE =
@@ -282,38 +288,66 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
    */
   const startImport = (selected: File[], source: ImportSource) => {
     startMessages()
-    runTask(async () => {
-      const messages: string[] = []
-      let summary: ImportSummary | null = null
-      try {
-        const prepared = await prepareImport(selected, source)
-        if (prepared.kind === 'not-score-folder') {
-          messages.push(NOT_SCORE_FOLDER_MESSAGE)
+    runTask(() => runImport(selected, source))
+  }
+
+  /** 取り込みの計画を作り，確認の一覧を出すか，そのまま取り込む（startImport の中身．runTask の中で呼ぶ） */
+  const runImport = async (selected: File[], source: ImportSource) => {
+    const messages: string[] = []
+    let summary: ImportSummary | null = null
+    try {
+      const prepared = await prepareImport(selected, source)
+      if (prepared.kind === 'not-score-folder') {
+        messages.push(NOT_SCORE_FOLDER_MESSAGE)
+      } else {
+        const { files, review } = prepared
+        messages.push(...prepared.messages)
+        const step = importNextStepOf(review, source)
+        if (step === 'confirm') {
+          setDialog({ kind: 'import-review', files, review })
         } else {
-          const { files, review } = prepared
-          messages.push(...prepared.messages)
-          const step = importNextStepOf(review, source)
-          if (step === 'confirm') {
-            setDialog({ kind: 'import-review', files, review })
-          } else {
-            messages.push(...review.duplicates.map(duplicateMessageOf))
-            if (step === 'import') {
-              summary = await importPlanned(selectedFileSourceOf(files), review, [])
-              messages.push(...summary.messages)
-            } else if (step === 'up-to-date') {
-              setNotice(UP_TO_DATE_NOTICE)
-            } else if (source === 'folder' && review.duplicates.length === 0) {
-              setNotice(NO_SCORE_FILES_NOTICE)
-            }
+          messages.push(...review.duplicates.map(duplicateMessageOf))
+          if (step === 'import') {
+            summary = await importPlanned(selectedFileSourceOf(files), review, [])
+            messages.push(...summary.messages)
+          } else if (step === 'up-to-date') {
+            setNotice(UP_TO_DATE_NOTICE)
+          } else if (source === 'folder' && review.duplicates.length === 0) {
+            setNotice(NO_SCORE_FILES_NOTICE)
           }
         }
-      } catch (error: unknown) {
-        messages.push(storageFailureMessage([], error))
       }
-      await reload()
-      setErrors(messages)
-      if (summary !== null) setNotice(importedNoticeOf(summary))
-      setImportCount((count) => count + 1)
+    } catch (error: unknown) {
+      messages.push(storageFailureMessage([], error))
+    }
+    await reload()
+    setErrors(messages)
+    if (summary !== null) setNotice(importedNoticeOf(summary))
+    setImportCount((count) => count + 1)
+  }
+
+  /**
+   * 開発サーバーだけの「samples から追加」．samples/ の PDF と変換した MusicXML を開発サーバーから読み，
+   * 「楽譜を追加」と同じ流れで取り込む（開くアドレスが変わるとライブラリが空に見えるため，確かめる楽譜をすぐ戻せるように）
+   */
+  const startSamplesImport = () => {
+    startMessages()
+    runTask(async () => {
+      let files: File[]
+      try {
+        const paths = samplesLibraryPaths(await fetchSamplesIndex())
+        files = await Promise.all(paths.map((path) => fetchSampleFile(path)))
+      } catch (error: unknown) {
+        setErrors([storageFailureMessage([], error)])
+        setImportCount((count) => count + 1)
+        return
+      }
+      if (files.length === 0) {
+        setNotice(NO_SAMPLES_NOTICE)
+        setImportCount((count) => count + 1)
+        return
+      }
+      await runImport(files, 'files')
     })
   }
 
@@ -559,6 +593,18 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
           >
             ドライブの設定
           </button>
+          {/* 開発サーバーだけ（本番のビルドでは import.meta.env.DEV が false になり，ボタンごと消える） */}
+          {import.meta.env.DEV && (
+            <button
+              type="button"
+              className="home-screen__add-button home-screen__add-button--secondary"
+              disabled={isBusy}
+              data-testid="add-samples-button"
+              onClick={startSamplesImport}
+            >
+              samples から追加
+            </button>
+          )}
         </div>
       </header>
       {driveProgress !== null && (

@@ -414,6 +414,7 @@ interface ScoreSettings {
 
 ### e2e のテストのための口（ライブラリ） (E2E Test Hooks: Library)
 
+- 「samples から追加」（開発サーバーだけ）のボタンは `data-testid="add-samples-button"`．開発サーバーの `/__samples/`（`index.json` とファイル）を Playwright の `page.route` で差し替え，`src/test-fixtures/` の自作の楽譜を返す（`e2e/samples-import.spec.ts`）．取り込めなかったときも `data-import-count` を増やす
 - 「フォルダから追加」のボタンは `data-testid="add-folder-button"`，フォルダを選ぶ入力欄（隠れている `<input type="file" webkitdirectory>`）は `data-testid="add-folder-input"`（Playwright の `setInputFiles` にフォルダのパスを渡す）
 - 取り込みの確認の一覧は `data-testid="import-review-dialog"`．区分ごとに `data-testid="import-review-section-<区分>"` と件数 `data-testid="import-review-count-<区分>"`（`data-count`）を置く（区分は `new`・`changed`・`unchanged`・`duplicate`）
 - 一覧の各行は `data-testid="import-review-item"`（`data-status`: 区分，`data-title`: 曲名，`data-kind`: `pdf`／`musicxml`）．「変更あり」の上書きのチェックは `data-testid="import-review-overwrite"`（名前は「「曲名」の MusicXML を上書きする」）
