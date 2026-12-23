@@ -14,6 +14,7 @@ import { readLayoutBreaks } from './layout-breaks.ts'
 import { readScoreMarks } from './score-marks.ts'
 import type { ScoreMarks } from './score-marks.ts'
 import { walkScore } from './score-walk.ts'
+import { withSoundTempos } from './written-tempos.ts'
 
 /** 楽譜を開くときの指定 */
 export interface NotationOptions {
@@ -323,10 +324,11 @@ export function openNotation(
           }
           options.onRender()
         },
-        // OSMD は読み込んだ XML（.mxl は展開後）をここに渡してから読む．書き換えずに控えだけ取る
+        // OSMD は読み込んだ XML（.mxl は展開後）をここに渡してから読む．控えは元のまま取り，OSMD には
+        // 速度の数字に再生用のテンポを書き足したものを読ませる（標語と並ぶ数字を捨てさせないため）
         onXMLRead: (xml: string) => {
           loadedXml = xml
-          return xml
+          return withSoundTempos(xml)
         },
       })
       osmd.Zoom = options.scale

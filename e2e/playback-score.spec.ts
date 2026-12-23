@@ -395,6 +395,27 @@ test.describe('拍子とテンポの変化（time-and-tempo-change.musicxml）',
   })
 })
 
+test.describe('速度標語と数字が同じ位置にある楽譜（tempo-words-and-number.musicxml）', () => {
+  test('再生用の <sound tempo> が無ければ，書かれた数字を 4 分音符あたりに直したテンポになる（繰り返しの 2 回目も同じ）', async ({
+    page,
+  }) => {
+    const score = await load(page, 'tempo-words-and-number.musicxml')
+    expect(temposOf(score).filter(([time]) => time < 24)).toEqual([
+      [0, 132],
+      [4, 60],
+      [8, 99],
+      [12, 60],
+      [16, 99],
+      [22, 54],
+    ])
+  })
+
+  test('同じ位置の標語に <sound tempo> があれば，数字よりそのテンポを使う', async ({ page }) => {
+    const score = await load(page, 'tempo-words-and-number.musicxml')
+    expect(temposOf(score).filter(([time]) => time >= 24)).toEqual([[24, 170]])
+  })
+})
+
 test.describe('テンポの書かれていない楽譜（no-tempo.musicxml）', () => {
   test('テンポは曲頭の ♩=120 だけになる', async ({ page }) => {
     const score = await load(page, 'no-tempo.musicxml')
@@ -663,6 +684,7 @@ test.describe('全体の整合性', () => {
     'pickup.musicxml',
     'ties.musicxml',
     'time-and-tempo-change.musicxml',
+    'tempo-words-and-number.musicxml',
     'no-tempo.musicxml',
     'tempo-zero-tremolo.musicxml',
     'single-staff.musicxml',

@@ -10,6 +10,7 @@ import {
   displayedBpmAt,
   effectiveBaseBpm,
   normalizeTempoRate,
+  quarterBpmOf,
   scoreBaseBpm,
   stepTempoRate,
   tempoFactor,
@@ -314,5 +315,29 @@ describe('writtenBpmOrDefault', () => {
     expect(
       [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY].map(writtenBpmOrDefault),
     ).toEqual([120, 120, 120])
+  })
+})
+
+describe('quarterBpmOf', () => {
+  test.each([
+    ['quarter', 0, 60, 60],
+    ['half', 0, 60, 120],
+    ['eighth', 0, 120, 60],
+    ['quarter', 1, 60, 90],
+    ['quarter', 2, 80, 140],
+    ['half', 1, 40, 120],
+  ])('%s（付点 %d 個）= %d は，4 分音符で毎分 %d になる', (beatUnit, dotCount, perMinute, bpm) => {
+    expect(quarterBpmOf(beatUnit, dotCount, perMinute)).toBeCloseTo(bpm)
+  })
+
+  test.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    '数字が %d なら null になる',
+    (value) => {
+      expect(quarterBpmOf('quarter', 0, value)).toBeNull()
+    },
+  )
+
+  test('知らない拍の単位なら null になる', () => {
+    expect(quarterBpmOf('unknown', 0, 60)).toBeNull()
   })
 })

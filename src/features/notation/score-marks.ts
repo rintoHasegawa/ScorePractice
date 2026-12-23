@@ -48,7 +48,7 @@ export interface ScoreMarks {
 }
 
 /** 全音符の拍数（<divisions> は 4 分音符 1 つの分割数） */
-const QUARTERS_PER_WHOLE_NOTE = 4
+export const QUARTERS_PER_WHOLE_NOTE = 4
 
 /** 宙で終わるグリッサンドの終わりの高さを書く <other-notation> の文字の頭（このプロジェクトで決めた書き方） */
 const GLISSANDO_END_PREFIX = 'gliss-end:'
@@ -206,12 +206,12 @@ function glissandoMarkOf(
 }
 
 /** 直下の子要素のうち，名前が一致するもの */
-function childElements(parent: Element, name: string): Element[] {
+export function childElements(parent: Element, name: string): Element[] {
   return Array.from(parent.children).filter((child) => child.nodeName === name)
 }
 
 /** 要素の文字を数として読む．要素が無い・数でなければ null */
-function numberOf(element: Element | undefined): number | null {
+export function numberOf(element: Element | undefined): number | null {
   const text = element?.textContent?.trim()
   if (text === undefined || text === '') return null
   const value = Number(text)

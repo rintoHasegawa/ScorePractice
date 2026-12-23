@@ -64,6 +64,33 @@ export function writtenBpmOrDefault(bpm: number | null): number {
   return bpm
 }
 
+/** MusicXML の拍の単位（<beat-unit>）の，4 分音符を 1 とした長さ */
+const BEAT_UNIT_QUARTERS: ReadonlyMap<string, number> = new Map([
+  ['long', 16],
+  ['breve', 8],
+  ['whole', 4],
+  ['half', 2],
+  ['quarter', 1],
+  ['eighth', 1 / 2],
+  ['16th', 1 / 4],
+  ['32nd', 1 / 8],
+  ['64th', 1 / 16],
+])
+
+/**
+ * 楽譜に書かれた速度の数字（付点 4 分音符 = 60 等）を，4 分音符 / 分に直す．
+ * @param beatUnit 拍の単位（MusicXML の <beat-unit>．'quarter' 等）
+ * @param dotCount 拍の単位の付点の数
+ * @param perMinute 1 分あたりの拍の数
+ * @returns 4 分音符 / 分．知らない単位・0 以下・有限でない数字は null
+ */
+export function quarterBpmOf(beatUnit: string, dotCount: number, perMinute: number): number | null {
+  const quarters = BEAT_UNIT_QUARTERS.get(beatUnit)
+  if (quarters === undefined || !Number.isFinite(perMinute) || perMinute <= 0) return null
+  // 付点 1 つで 1.5 倍，2 つで 1.75 倍になる
+  return perMinute * quarters * (2 - 0.5 ** dotCount)
+}
+
 /** 楽譜に書かれた基準テンポ（曲の最初のテンポ．MusicXML に無ければ再生用データに 120 が入っている） */
 export function scoreBaseBpm(tempos: readonly TempoMark[]): number {
   return tempoAt(tempos, 0)
