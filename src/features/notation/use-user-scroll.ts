@@ -9,13 +9,6 @@ const USER_INPUT_WINDOW_MS = 1000
 /** 手で動かすときに起きる操作（スクロールバーのドラッグ・キー操作を含む） */
 const USER_INPUT_EVENTS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const
 
-/** 自動スクロールの指定 */
-interface AutoScrollTarget {
-  topPx: number
-  /** 指定した時刻（performance.now()） */
-  startedAt: number
-}
-
 /** useUserScroll の戻り値 */
 export interface UserScrollControls {
   /** 自動スクロールで，スクロール位置を topPx にする（なめらかに動かす） */
@@ -32,8 +25,11 @@ export function useUserScroll(
   onUserScroll: () => void,
 ): UserScrollControls {
   const lastUserInputAtRef = useRef(Number.NEGATIVE_INFINITY)
+  /** 最後に指を離した時刻．離した後の慣性を見分けるためだけに使い，手で動かす操作には数えない */
+  const lastTouchEndAtRef = useRef(Number.NEGATIVE_INFINITY)
   const isTouchingRef = useRef(false)
-  const autoScrollRef = useRef<AutoScrollTarget | null>(null)
+  /** 最後に自動スクロールを始めた時刻 */
+  const lastAutoScrollAtRef = useRef(Number.NEGATIVE_INFINITY)
   const handleUserScroll = useEffectEvent(() => onUserScroll())
 
   useEffect(() => {
@@ -46,50 +42,47 @@ export function useUserScroll(
       isTouchingRef.current = true
       handleInput()
     }
+    // 小節のタップは pointerup で自動スクロールを始め，その直後に touchend が届く．
+    // これを自動スクロールの後の手の操作に数えると，タップで再開した自動スクロールがすぐ止まってしまう
     const handleTouchEnd = () => {
+      isTouchingRef.current = false
+      lastTouchEndAtRef.current = performance.now()
+    }
+    const handleTouchCancel = () => {
       isTouchingRef.current = false
       handleInput()
     }
     const handleScroll = () => {
       const now = performance.now()
-      const autoScroll = autoScrollRef.current
-      if (autoScroll !== null && Math.abs(element.scrollTop - autoScroll.topPx) < 1) {
-        autoScrollRef.current = null
-      }
-      const isUserInputActive =
-        isTouchingRef.current || now - lastUserInputAtRef.current < USER_INPUT_WINDOW_MS
-      // 自動スクロールの途中でも，その後に手の操作があれば手で動かしたものとみなす（ブラウザは自動スクロールを打ち切る）
-      const isAutoScrolling =
-        autoScroll !== null && lastUserInputAtRef.current < autoScroll.startedAt
+      const lastActiveAt = Math.max(lastUserInputAtRef.current, lastTouchEndAtRef.current)
+      const isUserInputActive = isTouchingRef.current || now - lastActiveAt < USER_INPUT_WINDOW_MS
+      // 自動スクロールの途中でも，その後に手の操作があれば手で動かしたものとみなす（ブラウザは自動スクロールを打ち切る）．
+      // 目標の位置に着いたかでは見分けない（目標の手前 1 px 未満に来た後にも，残りの端数のスクロールが届く）
+      const isAutoScrolling = lastUserInputAtRef.current < lastAutoScrollAtRef.current
       if (isUserInputActive && !isAutoScrolling) handleUserScroll()
-    }
-    const handleScrollEnd = () => {
-      autoScrollRef.current = null
     }
     for (const type of USER_INPUT_EVENTS) {
       element.addEventListener(type, handleInput, { passive: true })
     }
     element.addEventListener('touchstart', handleTouchStart, { passive: true })
     element.addEventListener('touchend', handleTouchEnd, { passive: true })
-    element.addEventListener('touchcancel', handleTouchEnd, { passive: true })
+    element.addEventListener('touchcancel', handleTouchCancel, { passive: true })
     element.addEventListener('scroll', handleScroll, { passive: true })
-    element.addEventListener('scrollend', handleScrollEnd)
     return () => {
       for (const type of USER_INPUT_EVENTS) element.removeEventListener(type, handleInput)
       element.removeEventListener('touchstart', handleTouchStart)
       element.removeEventListener('touchend', handleTouchEnd)
-      element.removeEventListener('touchcancel', handleTouchEnd)
+      element.removeEventListener('touchcancel', handleTouchCancel)
       element.removeEventListener('scroll', handleScroll)
-      element.removeEventListener('scrollend', handleScrollEnd)
     }
   }, [elementRef])
 
   const autoScrollTo = (topPx: number) => {
     const element = elementRef.current
     if (element === null) return
-    // スクロールが起きない（今の位置と同じ）ときは，終わりの知らせが来ないため記録しない
+    // 今の位置と同じときは，スクロールが起きないため何もしない
     if (Math.abs(element.scrollTop - topPx) < 1) return
-    autoScrollRef.current = { topPx, startedAt: performance.now() }
+    lastAutoScrollAtRef.current = performance.now()
     element.scrollTo({ top: topPx, behavior: 'smooth' })
   }
 

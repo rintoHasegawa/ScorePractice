@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { CDPSession, Page } from '@playwright/test'
 import {
   clickPatternOf,
   configure,
@@ -10,6 +11,7 @@ import {
 } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPractice, requireRecord, stepIndexOf } from './helpers/playback.ts'
+import type { PracticeParts } from './helpers/playback.ts'
 import {
   measureCenterOf,
   play,
@@ -52,6 +54,42 @@ const TIME_TOLERANCE_SEC = 0.005
 
 /** スクロールの惰性が残っている間のタップは無視されるため，スクロールが止まってから待つ時間（ミリ秒） */
 const SCROLL_INERTIA_WAIT_MS = 2_500
+
+/** 再生中にホイールで楽譜を動かして自動スクロールを止め，次のタップが受け付けられるまで待つ */
+async function stopFollowingByWheel(
+  page: Page,
+  parts: PracticeParts,
+  deltaY: number,
+): Promise<void> {
+  await expect(parts.mode).toHaveAttribute('data-following', 'true')
+  const viewerBox = await parts.viewer.boundingBox()
+  if (viewerBox === null) throw new Error('楽譜が表示されていません')
+  await page.mouse.move(viewerBox.x + viewerBox.width / 2, viewerBox.y + viewerBox.height / 2)
+  await page.mouse.wheel(0, deltaY)
+  await expect(parts.mode).toHaveAttribute('data-following', 'false')
+  await expect(parts.followButton).toBeVisible()
+  await waitForScrollToSettle(page, parts.viewer)
+  await page.waitForTimeout(SCROLL_INERTIA_WAIT_MS)
+}
+
+/**
+ * 小節をタップし，その小節に移って，タップで始まった自動スクロールが終わるまで待つ．
+ * タップの直後は，すぐ止まってしまう不具合があっても一瞬だけ再開した表示になるため，終わってから確かめられるようにする
+ */
+async function tapMeasureAndWaitForAutoScroll(
+  page: Page,
+  session: CDPSession,
+  parts: PracticeParts,
+  sourceIndex: number,
+): Promise<void> {
+  const scrollTopOf = () => parts.viewer.evaluate((element) => element.scrollTop)
+  const before = await scrollTopOf()
+  await tapMeasure(page, session, parts.viewer, sourceIndex)
+  await expect(parts.mode).toHaveAttribute('data-source-measure', String(sourceIndex))
+  // 動き出す前に「止まっている」と判定しないよう，動いたことを先に確かめる
+  await expect.poll(scrollTopOf).not.toBe(before)
+  await waitForScrollToSettle(page, parts.viewer)
+}
 
 test.describe('止まっている間に小節をタップする', () => {
   test('停止中に小節をタップすると，再生位置とカーソルがその小節の頭に移り，一時停止の状態になる', async ({
@@ -264,24 +302,31 @@ test.describe('再生中のタップ', () => {
     const parts = await openPractice(page, 'long-score.musicxml')
     const session = await openTouchSession(page)
     await play(parts)
-    await expect(parts.mode).toHaveAttribute('data-following', 'true')
-    const viewerBox = await parts.viewer.boundingBox()
-    if (viewerBox === null) throw new Error('楽譜が表示されていません')
-    await page.mouse.move(viewerBox.x + viewerBox.width / 2, viewerBox.y + viewerBox.height / 2)
-    await page.mouse.wheel(0, 3000)
-    await expect(parts.mode).toHaveAttribute('data-following', 'false')
-    await expect(parts.followButton).toBeVisible()
-    await waitForScrollToSettle(page, parts.viewer)
-    // スクロールの惰性が残っている間のタップは無視されるため，止まってから少し待つ
-    await page.waitForTimeout(SCROLL_INERTIA_WAIT_MS)
+    await stopFollowingByWheel(page, parts, 3000)
 
     const visible = await visibleMeasuresOf(page, parts.viewer)
     const target = visible[Math.floor(visible.length / 2)]
     if (target === undefined) throw new Error('表示範囲に小節がありません')
     expect(target).toBeGreaterThan(10)
-    await tapMeasure(page, session, parts.viewer, target)
-    await expect(parts.mode).toHaveAttribute('data-source-measure', String(target))
+    await tapMeasureAndWaitForAutoScroll(page, session, parts, target)
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
+    await expect(parts.mode).toHaveAttribute('data-following', 'true')
+    await expect(parts.followButton).toBeHidden()
+    await parts.stopButton.click()
+  })
+
+  test('自動スクロールが止まった後に表示範囲の一番上の小節をタップすると，上に戻る自動スクロールが終わった後も再開したままになる', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, 'long-score.musicxml')
+    const session = await openTouchSession(page)
+    await play(parts)
+    await stopFollowingByWheel(page, parts, 2000)
+
+    const target = (await visibleMeasuresOf(page, parts.viewer))[0]
+    if (target === undefined) throw new Error('表示範囲に小節がありません')
+    expect(target).toBeGreaterThan(10)
+    await tapMeasureAndWaitForAutoScroll(page, session, parts, target)
     await expect(parts.mode).toHaveAttribute('data-following', 'true')
     await expect(parts.followButton).toBeHidden()
     await parts.stopButton.click()
