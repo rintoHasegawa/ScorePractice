@@ -13,6 +13,8 @@ import {
   viewerScrollOf,
 } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
+import { waitForScrollToSettle } from './helpers/practice.ts'
+import { boxOf, openTouchSession, swipe } from './helpers/touch.ts'
 
 // 練習モードの再生とカーソル（SPEC_01「練習モード > 再生位置の表示と自動スクロール」「再生パネル」の優先度 A，
 // SPEC_02「再生の仕組み」「再生エンジンと画面の関係」「ピアノ音源」「エラーの扱い」）を確かめる．
@@ -398,6 +400,31 @@ test.describe('自動スクロール', () => {
         return s.cursorTop >= 0 && s.cursorTop + s.cursorHeight <= s.clientHeight
       })
       .toBe(true)
+    await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
+  })
+
+  test('自動スクロールで動いている途中に指でスクロールすると，自動スクロールが止まり，指を離した後も止まったままになる', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, 'long-score.musicxml')
+    const session = await openTouchSession(page)
+    const viewerBox = await boxOf(parts.viewer)
+    const from = { x: viewerBox.x + viewerBox.width / 2, y: viewerBox.y + viewerBox.height / 2 }
+    await startPlayback(parts)
+    await wheelDown(page, parts, 3000)
+    await expect(parts.mode).toHaveAttribute('data-following', 'false')
+    await waitForScrollToSettle(page, parts.viewer)
+    const scrollTopOf = async () => (await viewerScrollOf(parts.viewer)).scrollTop
+    const before = await scrollTopOf()
+
+    // 「再生位置へ」で始まる長い自動スクロールが動き出したら，すぐ指で動かす
+    await parts.followButton.click()
+    await expect(parts.mode).toHaveAttribute('data-following', 'true')
+    await expect.poll(scrollTopOf, { intervals: [20] }).toBeLessThan(before)
+    await swipe(session, from, { x: from.x, y: from.y - 300 })
+    await waitForScrollToSettle(page, parts.viewer)
+    await expect(parts.mode).toHaveAttribute('data-following', 'false')
+    await expect(parts.followButton).toBeVisible()
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
   })
 
