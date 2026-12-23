@@ -11,7 +11,9 @@ import {
 } from '../../domain/piano-roll.ts'
 import { audiblePartsOf } from '../../domain/practice-settings.ts'
 import type { HandSelection } from '../../domain/practice-settings.ts'
+import { DEFAULT_BPM } from '../../domain/playback-score.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
+import { effectiveBaseBpm } from '../../domain/tempo.ts'
 import PianoRoll from '../../features/piano-roll/PianoRoll.tsx'
 import { playbackEngine } from '../../features/playback/playback-engine.ts'
 import type { PlaybackSnapshot } from '../../features/playback/playback-engine.ts'
@@ -25,6 +27,8 @@ interface PracticeRollPaneProps {
   hands: HandSelection
   /** メロディを鳴らす設定か（オフならメロディの帯を出さない） */
   isMelodyEnabled: boolean
+  /** 基準テンポの上書き（4 分音符 / 分）．null なら楽譜のとおり（縦の縮尺を決めるのに使う） */
+  baseBpmOverride: number | null
   /** この楽譜の再生の様子 */
   playback: PlaybackSnapshot
   /** ドラッグで再生位置を移したときに呼ばれる（半々の表示で，楽譜をカーソルの位置までスクロールするため） */
@@ -40,6 +44,7 @@ function PracticeRollPane({
   loop,
   hands,
   isMelodyEnabled,
+  baseBpmOverride,
   playback,
   onSeek,
 }: PracticeRollPaneProps) {
@@ -53,6 +58,9 @@ function PracticeRollPane({
     () => keyboardRangeOf(playbackScore?.notes.map((note) => note.midi) ?? []),
     [playbackScore],
   )
+  // 縦の縮尺はループ中も曲全体の最初のテンポで決める（ループ用の再生用データの頭のテンポにしない）
+  const baseBpm =
+    playbackScore === null ? DEFAULT_BPM : effectiveBaseBpm(playbackScore.tempos, baseBpmOverride)
   const isLoaded = playbackScore !== null && playback.score === playbackScore
   const positionBeats =
     timeline === null || playbackScore === null || !isLoaded
@@ -74,6 +82,7 @@ function PracticeRollPane({
         timeline={timeline}
         keyboardRange={keyboardRange}
         positionBeats={positionBeats}
+        baseBpm={baseBpm}
         isPlaying={playback.state === 'playing'}
         getLivePositionBeats={playbackEngine.getPositionBeats}
         audibleHands={audiblePartsOf(hands, isMelodyEnabled)}

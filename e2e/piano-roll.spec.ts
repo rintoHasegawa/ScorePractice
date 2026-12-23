@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { CDPSession, Locator, Page } from '@playwright/test'
 import { keyboardRangeOf } from '../src/domain/piano-keyboard.ts'
-import { isNoteSoundingAt } from '../src/domain/piano-roll.ts'
+import { FALL_SPEED_PX_PER_SECOND, isNoteSoundingAt } from '../src/domain/piano-roll.ts'
 import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
 import type { PlaybackScore } from '../src/domain/playback-score.ts'
 import {
@@ -44,6 +44,12 @@ declare global {
 
 /** 両手の小さな楽譜（4/4・4 小節・♩= 100） */
 const BASIC_XML = 'basic-two-hands.musicxml'
+
+/** 途中でテンポが変わる楽譜（♩= 120 → 100 → 80 → … → 60） */
+const TEMPO_CHANGE_XML = 'time-and-tempo-change.musicxml'
+
+/** ♩= 120 の曲の縦の縮尺（300 × 60 ÷ 120 = 150 px/拍．long-score・time-and-tempo-change の最初のテンポ） */
+const PX_PER_BEAT_AT_120 = 150
 
 /** 長い楽譜（4/4・120 小節・♩= 120．再生を続けたまま操作するときに使う） */
 const LONG_XML = 'long-score.musicxml'
@@ -438,6 +444,39 @@ test.describe('再生中の落ちる音符', () => {
     expect((await snapshotOf(page)).pxPerBeat).toBeCloseTo(before)
   })
 
+  test('縦の縮尺は，基準テンポで 1 秒あたり 300 px 落ちる値になる（♩= 120 なら 150 px/拍）', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'roll')
+    expect((await snapshotOf(page)).pxPerBeat).toBeCloseTo(PX_PER_BEAT_AT_120)
+  })
+
+  test('基準テンポを設定で変えると，縦の縮尺も変わる', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { baseBpm: FAST_BASE_BPM })
+    await selectView(page, parts, 'roll')
+    await waitForFrame(
+      page,
+      (frame) => Math.abs(frame.pxPerBeat - (FALL_SPEED_PX_PER_SECOND * 60) / FAST_BASE_BPM) < 1e-6,
+    )
+  })
+
+  test('「半々」でも，縦の縮尺は「落ちる音符」だけの表示と同じ', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'roll')
+    const roll = await snapshotOf(page)
+    await selectView(page, parts, 'split')
+    await waitForFrame(page, (frame) => frame.heightPx < roll.heightPx)
+    expect((await snapshotOf(page)).pxPerBeat).toBeCloseTo(roll.pxPerBeat)
+  })
+
+  test('途中でテンポが変わる曲は，曲の最初のテンポで縮尺を決める', async ({ page }) => {
+    const parts = await openPractice(page, TEMPO_CHANGE_XML)
+    await selectView(page, parts, 'roll')
+    expect((await snapshotOf(page)).pxPerBeat).toBeCloseTo(PX_PER_BEAT_AT_120)
+  })
+
   test('鳴っている鍵は，予約された楽譜でその位置に鳴っている音と同じ', async ({ page }) => {
     const parts = await openPractice(page, BASIC_XML)
     await configure(page, { isCountInEnabled: false })
@@ -636,6 +675,18 @@ test.describe('ループ中の落ちる音符', () => {
     expect(frame.loopLines.some((line) => Math.abs(line.time) < 1e-6)).toBe(true)
     // 止まっている位置は範囲の頭（範囲の外の曲の頭からは始めない）
     expect(frame.positionBeats).toBe(0)
+  })
+
+  test('ループ中も，縮尺はループの範囲の頭のテンポではなく曲の最初のテンポで決める', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, TEMPO_CHANGE_XML)
+    // 楽譜上の小節 2（♩= 80 に変わる小節）から
+    await setLoop(page, parts, 2, 3)
+    await selectView(page, parts, 'roll')
+    const frame = await snapshotOf(page)
+    expect(frame.loopBounds).not.toBeNull()
+    expect(frame.pxPerBeat).toBeCloseTo(PX_PER_BEAT_AT_120)
   })
 
   test('ループが無いときは，ループの線は描かれない', async ({ page }) => {
@@ -861,6 +912,8 @@ test.describe('指での位置の移動', () => {
 
   test('ループ中は，範囲より先へドラッグしても範囲の最後の小節にとどまる', async ({ page }) => {
     const parts = await openPractice(page, BASIC_XML)
+    // 縮尺は基準テンポで決まり領域の高さに依らないため，基準テンポを上げて 8 拍より長く動かせる縮尺にする
+    await configure(page, { baseBpm: FAST_BASE_BPM })
     await setLoop(page, parts, 1, 2)
     await selectView(page, parts, 'roll')
     const { roll } = rollParts(page)
@@ -894,6 +947,8 @@ test.describe('指での位置の移動', () => {
 
   test('半々の表示でもドラッグで位置が動き，楽譜のカーソルも移る', async ({ page }) => {
     const parts = await openPractice(page, BASIC_XML)
+    // 半々の低い領域でも 4 拍より長く動かせるよう，基準テンポを上げて縮尺を小さくする
+    await configure(page, { baseBpm: FAST_BASE_BPM })
     await selectView(page, parts, 'split')
     const { roll } = rollParts(page)
     const pxPerBeat = (await snapshotOf(page)).pxPerBeat

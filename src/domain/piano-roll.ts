@@ -11,15 +11,18 @@ import type { KeyboardRange, PianoKeyRect } from './piano-keyboard.ts'
 import type { Hand, MeasureInfo, NoteEvent, PlaybackScore } from './playback-score.ts'
 import { scoreEndTime } from './playback-timeline.ts'
 
-/** 画面に見せる小節の数の目安（縦の縮尺は，よく出る長さの小節がこの数だけ見えるように決める） */
-export const VISIBLE_MEASURES = 2.5
+/**
+ * 帯の落ちる速さ（基準テンポ（100%）で 1 秒あたりの px）．領域の高さに依らず一定にする（半々の表示でも帯の長さを変えない）．
+ * 縦向き（800 × 1280）の落ちる音符だけの表示で，帯の落ちる領域（約 890 px）にほぼ 3 秒分が見える値
+ */
+export const FALL_SPEED_PX_PER_SECOND = 300
+
+/** 1 分の秒数（テンポ（4 分音符 / 分）を 1 秒あたりの拍数に直す） */
+const SECONDS_PER_MINUTE = 60
 
 /** 縦の縮尺の下限・上限（1 拍あたりの px） */
 export const MIN_PX_PER_BEAT = 16
 export const MAX_PX_PER_BEAT = 240
-
-/** 小節が無いときに使う小節の長さ（拍数．4/4 拍子） */
-const DEFAULT_MEASURE_BEATS = 4
 
 /** 帯の最小の高さ（px．とても短い音も見えるようにする） */
 const MIN_BAR_HEIGHT_PX = 3
@@ -94,34 +97,17 @@ export function wrapLivePosition(timeline: PianoRollTimeline, beats: number): nu
   return Math.min(end, Math.max(0, beats))
 }
 
-/** よく出る小節の長さ（拍数）．一番多い長さ（同じ数なら長い方）．小節が無ければ 4 */
-export function typicalMeasureBeats(measures: readonly MeasureInfo[]): number {
-  const counts = new Map<number, number>()
-  for (const measure of measures) {
-    if (!(measure.duration > 0)) continue
-    // 小数の誤差で別の長さとして数えないよう，十分細かい刻みにそろえて数える
-    const key = Math.round(measure.duration / BEAT_EPSILON) * BEAT_EPSILON
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  let best = DEFAULT_MEASURE_BEATS
-  let bestCount = 0
-  for (const [beats, count] of counts) {
-    if (count > bestCount || (count === bestCount && beats > best)) {
-      best = beats
-      bestCount = count
-    }
-  }
-  return best
-}
-
 /**
- * 縦の縮尺（1 拍あたりの px）．帯の落ちる領域に，よく出る長さの小節が VISIBLE_MEASURES 個見えるようにする．
- * テンポに依らない（テンポを変えると落ちる速さが変わる）
- * @param rollHeightPx 帯の落ちる領域（鍵盤より上）の高さ
+ * 縦の縮尺（1 拍あたりの px）．基準テンポ（100%）で FALL_SPEED_PX_PER_SECOND の速さで落ちるようにする．
+ * 帯の落ちる領域の高さには依らない（低い領域では見える先が短くなる）．
+ * 途中でテンポが変わっても縮尺は曲全体で一定（拍あたりの px が変わると帯の位置がずれるため）．
+ * テンポの割合には依らない（割合を変えると落ちる速さが変わる）
+ * @param baseBpm 基準テンポ（4 分音符 / 分．曲の最初のテンポ．上書きしていればその値）
  */
-export function pixelsPerBeatOf(measures: readonly MeasureInfo[], rollHeightPx: number): number {
-  const visibleBeats = typicalMeasureBeats(measures) * VISIBLE_MEASURES
-  const pxPerBeat = rollHeightPx / visibleBeats
+export function pixelsPerBeatOf(baseBpm: number): number {
+  if (!(baseBpm > 0) || !Number.isFinite(baseBpm))
+    throw new Error(`基準テンポが不正です: ${baseBpm}`)
+  const pxPerBeat = (FALL_SPEED_PX_PER_SECOND * SECONDS_PER_MINUTE) / baseBpm
   return Math.min(MAX_PX_PER_BEAT, Math.max(MIN_PX_PER_BEAT, pxPerBeat))
 }
 
@@ -274,6 +260,11 @@ export interface PianoRollFrameInput {
   widthPx: number
   heightPx: number
   /**
+   * 縦の縮尺を決める基準テンポ（4 分音符 / 分）．曲全体の最初のテンポ（上書きしていればその値）を渡す
+   * （ループ中も，ループ用の再生用データではなく元の曲のもの）
+   */
+  baseBpm: number
+  /**
    * 再生で鳴らす受け持ち（ほかの手の帯は，自分が弾く側として表示する）．
    * melody を含まないときは，メロディの音の帯を出さず，鍵も光らせない（SPEC_01「落ちる音符の表示」）
    */
@@ -299,7 +290,7 @@ export function pianoRollFrameOf(input: PianoRollFrameInput): PianoRollFrame {
   const whiteWidthPx = widthPx / whiteKeyCountOf(keyboardRange)
   const keyboardHeightPx = keyboardHeightOf(whiteWidthPx, heightPx)
   const keyboardTopPx = heightPx - keyboardHeightPx
-  const pxPerBeat = pixelsPerBeatOf(timeline.score.measures, keyboardTopPx)
+  const pxPerBeat = pixelsPerBeatOf(input.baseBpm)
   const yOf = (time: number) => keyboardTopPx - (time - positionBeats) * pxPerBeat
   // 帯の落ちる領域に入る位置の範囲（拍数）
   const visibleUntil = positionBeats + keyboardTopPx / pxPerBeat

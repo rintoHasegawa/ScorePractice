@@ -391,6 +391,7 @@ function PracticeMode({
           loop={settings.loop}
           hands={settings.hands}
           isMelodyEnabled={isMelodyEnabled}
+          baseBpmOverride={settings.baseBpmOverride}
           playback={playback}
           onSeek={() => followCursor(false)}
         />
