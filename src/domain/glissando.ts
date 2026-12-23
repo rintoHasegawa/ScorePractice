@@ -50,15 +50,6 @@ export const GLISSANDO_LAST_VELOCITY = 0.55
 export const GLISSANDO_FADE_FIRST_VELOCITY = 0.5
 export const GLISSANDO_FADE_LAST_VELOCITY = 0.15
 
-/**
- * 宙で終わる下行で，滑らせ終えてから始まりの音の長さの終わりまで空ける時間（秒）．
- * 最後の音を音の長さの終わりぴったりまで引っ張らず，余韻で自然に消えるようにする
- */
-export const GLISSANDO_FADE_TAIL_SEC = 0.1
-
-/** GLISSANDO_FADE_TAIL_SEC の，使える時間に対する割合の上限 */
-export const GLISSANDO_FADE_TAIL_MAX_RATIO = 0.2
-
 /** 1 オクターブの半音の数 */
 const SEMITONES_PER_OCTAVE = 12
 
@@ -75,6 +66,9 @@ const STEP_SEMITONES: Readonly<Record<string, number>> = {
   A: 9,
   B: 11,
 }
+
+/** 音名の文字を，C から五線の段の順に並べたもの（添字が C からの段の数） */
+const STEP_LETTERS = 'CDEFGAB'
 
 /** 変化記号ごとの半音の数 */
 const ACCIDENTAL_SEMITONES: Readonly<Record<string, number>> = {
@@ -114,6 +108,30 @@ export function pitchToMidi(step: string, alter: number, octave: number): number
     return null
   }
   return (octave + 1) * SEMITONES_PER_OCTAVE + stepSemitones + Math.round(alter)
+}
+
+/**
+ * 音名の文字とオクターブから，五線上の段の位置（線と間を 1 つずつ数える．白鍵の数え方）を求める．
+ * C0 = 0 で，1 段上がるごとに 1 増える（C4 = 28・D4 = 29・C5 = 35）．変化記号は位置を変えない．
+ * 2 つの高さの段の差が，楽譜に書いたときの上下の隔たり（1 段 = 五線の間隔の半分）になる
+ * @param step 音名の文字（C〜B）
+ * @param octave オクターブ（中央のド = 4）
+ * @returns 段の位置．読めない値なら null
+ */
+export function staffStepOf(step: string, octave: number): number | null {
+  const stepIndex = STEP_LETTERS.indexOf(step)
+  if (step.length !== 1 || stepIndex < 0 || !Number.isInteger(octave)) return null
+  return octave * STEP_LETTERS.length + stepIndex
+}
+
+/**
+ * 音名（G3・Bb6・F#5 の形．中央のド = C4）の，五線上の段の位置（staffStepOf）．変化記号は位置を変えない（Bb6 は B6 と同じ）．
+ * @returns 段の位置．読めない書き方なら null（parsePitchName が読めないものと同じ）
+ */
+export function staffStepOfPitchName(name: string): number | null {
+  const match = PITCH_NAME_PATTERN.exec(name.trim())
+  if (match === null || ACCIDENTAL_SEMITONES[match[2] ?? ''] === undefined) return null
+  return staffStepOf(match[1] ?? '', Number(match[3]))
 }
 
 /** 2 つの高さの間（両端を含まない）にある白鍵を，from から to へ向かう順に並べる */
@@ -159,7 +177,10 @@ export interface GlissandoNote {
 
 /** グリッサンドの鳴らし方 */
 export interface GlissandoPlan {
-  /** 始まりの音の長さ（拍数．行き先があるときは途中の音と同じく GLISSANDO_RING_SEC 後まで，宙で終わる下行では滑らせ始めの数音後まで） */
+  /**
+   * 始まりの音の長さ（拍数）．途中の音と同じく，滑らせ終える位置の GLISSANDO_RING_SEC 後まで
+   * （宙で終わるものは始まりの音の長さの終わりまでに限る）．宙で終わる下行では滑らせ始めの数音後まで
+   */
   startDuration: number
   /** 始まりの音の後に順に鳴らす音（位置の順） */
   glide: GlissandoNote[]
@@ -173,7 +194,10 @@ export interface GlissandoSpec {
   startMidi: number
   /** 終わりの高さ（MIDI ノート番号） */
   endMidi: number
-  /** 滑らせ終える位置（拍数）．終わりの音があればその頭，宙で終わるなら始まりの音の終わり */
+  /**
+   * 使える時間の終わり（拍数）．終わりの音があればその頭（ここで滑らせ終える），
+   * 宙で終わるなら始まりの音の終わり（ここまでに滑らせ終え，終わりの高さの音をここまで鳴らす）
+   */
   endTime: number
   /**
    * 終わりの高さの音もグリッサンドとして鳴らすか．
@@ -213,15 +237,16 @@ export function glideIntervalRatios(count: number): number[] {
 
 /**
  * グリッサンドの鳴らし方を決める．
- * 始まりの音を伸ばし，滑らせ終える位置の直前の glideDurationSec の間に，途中の白鍵（宙で終わるときは終わりの高さも）を
- * 後ろほど詰めて並べる．最後の音の次の間隔の終わりが滑らせ終える位置になる（終わりの音があればその頭．
- * 途中の音どうしと同じ流れの間隔で終わりの音につながる）．
+ * glideDurationSec の間に，途中の白鍵（宙で終わるときは終わりの高さも）を後ろほど詰めて並べる．
+ * 終わりの音があるときは，始まりの音を伸ばし，終わりの音の頭の直前に滑らせる（最後の音の次の間隔の終わりが
+ * 終わりの音の頭になり，途中の音どうしと同じ流れの間隔で終わりの音につながる）．
+ * 宙で終わるときは，始まりの音を打ったらすぐ滑らせる（始まりの音の次の間隔の終わりに最初の途中の音を鳴らし，
+ * 最後に終わりの高さの音を鳴らして滑らせ終える）．終わりの高さの音は始まりの音の長さの終わりまで鳴らし，残りは響きが消えるに任せる．
  * 一番短い間隔が実時間で GLISSANDO_MIN_NOTE_SEC より短くなるときだけ，途中の白鍵を等間隔に間引く．
  * 間隔と強さには，音ごとに決定的な揺らぎを付ける（均等に並ぶと機械的に聞こえるため）．
- * 行き先があるときは，各音（始まりの音も）を滑らせ終える位置の GLISSANDO_RING_SEC 後まで鳴らし続け，
+ * 宙で終わる下行のほかは，各音（始まりの音も）を滑らせ終える位置の GLISSANDO_RING_SEC 後まで鳴らし続け，
  * 全部の音を重ねて響かせる．強さは行き先に向かって強くする．
- * 宙で終わる下行は逆にだんだん弱くし，滑らせ終える位置を音の長さの終わりより GLISSANDO_FADE_TAIL_SEC 前にして，
- * 途中の音を GLISSANDO_FADE_SUSTAIN_NOTES 音後までしか伸ばさない（余韻で自然に消える）
+ * 宙で終わる下行は逆にだんだん弱くし，途中の音を GLISSANDO_FADE_SUSTAIN_NOTES 音後までしか伸ばさない（余韻で自然に消える）
  * @returns 鳴らし方．滑らせる幅が無い（終わりが始まり以前・同じ高さ）ときは null
  */
 export function planGlissando(spec: GlissandoSpec): GlissandoPlan | null {
@@ -229,25 +254,21 @@ export function planGlissando(spec: GlissandoSpec): GlissandoPlan | null {
   if (windowBeats <= BEAT_EPSILON || spec.startMidi === spec.endMidi) return null
   if (!(spec.bpm > 0)) throw new Error(`テンポが不正です: ${spec.bpm}`)
   const secPerBeat = SECONDS_PER_MINUTE / spec.bpm
-  const isFading = spec.isEndIncluded && spec.endMidi < spec.startMidi
-  const tailBeats = isFading
-    ? Math.min(GLISSANDO_FADE_TAIL_SEC / secPerBeat, windowBeats * GLISSANDO_FADE_TAIL_MAX_RATIO)
-    : 0
-  const arrivalTime = spec.endTime - tailBeats
+  const isFloating = spec.isEndIncluded
+  const isFading = isFloating && spec.endMidi < spec.startMidi
   const between = whiteKeysBetween(spec.startMidi, spec.endMidi)
-  const endCount = spec.isEndIncluded ? 1 : 0
-  const glideSec = glideDurationSec(
-    between.length + endCount,
-    (windowBeats - tailBeats) * secPerBeat,
-  )
+  const endCount = isFloating ? 1 : 0
+  const glideSec = glideDurationSec(between.length + endCount, windowBeats * secPerBeat)
   // 一番短い間隔（最後）が下限を下回らない数まで減らす
   const maxCount = Math.floor(
     (glideSec * (1 - GLISSANDO_ACCELERATION)) / GLISSANDO_MIN_NOTE_SEC + BEAT_EPSILON,
   )
   const middle = thinEvenly(between, Math.max(0, maxCount - endCount))
-  const midis = spec.isEndIncluded ? [...middle, spec.endMidi] : middle
+  const midis = isFloating ? [...middle, spec.endMidi] : middle
   if (midis.length === 0) return { startDuration: windowBeats, glide: [] }
   const glideBeats = glideSec / secPerBeat
+  // 滑らせ終える位置．宙で終わるものは打ってすぐ滑らせるため，始まりから滑らせる時間の後
+  const arrivalTime = isFloating ? spec.startTime + glideBeats : spec.endTime
   const salt = Math.round(spec.startTime * JITTER_SALT_PER_BEAT) + spec.startMidi
   const jittered = applyDeterministicJitter(
     glideIntervalRatios(midis.length),
@@ -258,16 +279,23 @@ export function planGlissando(spec: GlissandoSpec): GlissandoPlan | null {
   const onsets: number[] = []
   let time = arrivalTime - glideBeats
   for (const ratio of jittered) {
+    // 宙で終わるものは間隔の後に鳴らし（最後の音が滑らせ終える位置に来る），終わりの音があるものは間隔の前に鳴らす
+    // （最後の間隔の終わりが終わりの音の頭に来る）
+    if (isFloating) time += (ratio / ratioSum) * glideBeats
     onsets.push(time)
-    time += (ratio / ratioSum) * glideBeats
+    if (!isFloating) time += (ratio / ratioSum) * glideBeats
   }
-  // 行き先があるときは，途中の音を全部重ねたまま行き先の音の少し後まで響かせる．
-  // 宙で終わる下行は，数音後までで離して余韻で消す
+  // 途中の音を全部重ねたまま，行き先の音（宙で終わるものは終わりの高さの音）の少し後まで響かせる．
+  // 宙で終わる下行は，数音後までで離して余韻で消す．宙で終わるものの終わりの高さの音は，始まりの音の終わりまで鳴らす
   const ringEnd = arrivalTime + GLISSANDO_RING_SEC / secPerBeat
-  const releaseOf = (index: number): number =>
-    isFading
-      ? Math.min(arrivalTime, onsets[index + GLISSANDO_FADE_SUSTAIN_NOTES] ?? arrivalTime)
-      : ringEnd
+  const lastIndex = midis.length - 1
+  const releaseOf = (index: number): number => {
+    if (isFloating && index === lastIndex) return spec.endTime
+    if (isFading) {
+      return Math.min(arrivalTime, onsets[index + GLISSANDO_FADE_SUSTAIN_NOTES] ?? arrivalTime)
+    }
+    return isFloating ? Math.min(ringEnd, spec.endTime) : ringEnd
+  }
   const firstVelocity = isFading ? GLISSANDO_FADE_FIRST_VELOCITY : GLISSANDO_FIRST_VELOCITY
   const lastVelocity = isFading ? GLISSANDO_FADE_LAST_VELOCITY : GLISSANDO_LAST_VELOCITY
   const firstOnset = onsets[0] ?? arrivalTime

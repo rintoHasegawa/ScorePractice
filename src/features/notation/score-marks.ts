@@ -1,7 +1,12 @@
 // MusicXML の文字列を直接読み，OSMD が読まない（または読み落とす）記号を取り出す．
 // スウィング（<sound><swing>）と，グリッサンド（<glissando> と，宙で終わる終わりの高さを書いた <other-notation>）を扱う．
 // 取り出した記号は，小節の添字・段・小節の中の位置（・高さ）で OSMD の音符と対応づける（score-walk.ts）．
-import { parsePitchName, pitchToMidi } from '../../domain/glissando.ts'
+import {
+  parsePitchName,
+  pitchToMidi,
+  staffStepOf,
+  staffStepOfPitchName,
+} from '../../domain/glissando.ts'
 import type { WalkedGlissandoStart } from '../../domain/playback-score-builder.ts'
 import { swingOf } from '../../domain/swing.ts'
 import type { Swing } from '../../domain/swing.ts'
@@ -22,6 +27,10 @@ export interface XmlGlissandoMark {
   offsetWholeNotes: number
   /** 書かれた高さ（MIDI ノート番号．OSMD の音符との対応づけに使う） */
   midi: number
+  /** 書かれた高さの五線上の段の位置（staffStepOf．宙で終わるグリッサンドの波線の終わりの高さを求めるのに使う） */
+  staffStep: number
+  /** この音符から始まる，宙で終わるグリッサンドの終わりの高さの段の位置（波線を描くのに使う．無ければ空） */
+  floatingEndStaffSteps: number[]
   /** この音符から始まるグリッサンド */
   starts: WalkedGlissandoStart[]
   /** この音符で終わるグリッサンドの番号 */
@@ -153,30 +162,47 @@ function glissandoMarkOf(
   if (glissandoElements.length === 0) return null
   const pitch = childElements(note, 'pitch')[0]
   if (pitch === undefined) return null
-  const midi = pitchToMidi(
-    childElements(pitch, 'step')[0]?.textContent?.trim() ?? '',
-    numberOf(childElements(pitch, 'alter')[0]) ?? 0,
-    numberOf(childElements(pitch, 'octave')[0]) ?? Number.NaN,
-  )
-  if (midi === null) return null
+  const step = childElements(pitch, 'step')[0]?.textContent?.trim() ?? ''
+  const octave = numberOf(childElements(pitch, 'octave')[0]) ?? Number.NaN
+  const midi = pitchToMidi(step, numberOf(childElements(pitch, 'alter')[0]) ?? 0, octave)
+  const staffStep = staffStepOf(step, octave)
+  if (midi === null || staffStep === null) return null
   /** 宙で終わるグリッサンドの終わりの高さ（番号ごと） */
   const endMidis = new Map<number, number>()
+  /** 宙で終わるグリッサンドの終わりの高さの段の位置（番号ごと） */
+  const endStaffSteps = new Map<number, number>()
   for (const other of notations.flatMap((element) => childElements(element, 'other-notation'))) {
     const text = other.textContent?.trim() ?? ''
     if (!text.startsWith(GLISSANDO_END_PREFIX)) continue
     const endMidi = parsePitchName(text.slice(GLISSANDO_END_PREFIX.length))
-    if (endMidi !== null) endMidis.set(numberAttributeOf(other), endMidi)
+    const endStaffStep = staffStepOfPitchName(text.slice(GLISSANDO_END_PREFIX.length))
+    if (endMidi === null || endStaffStep === null) continue
+    endMidis.set(numberAttributeOf(other), endMidi)
+    endStaffSteps.set(numberAttributeOf(other), endStaffStep)
   }
   const starts: WalkedGlissandoStart[] = []
+  const floatingEndStaffSteps: number[] = []
   const stopNumbers: number[] = []
   for (const glissando of glissandoElements) {
     const number = numberAttributeOf(glissando)
     const type = glissando.getAttribute('type')
-    if (type === 'start') starts.push({ number, endMidi: endMidis.get(number) ?? null })
+    if (type === 'start') {
+      starts.push({ number, endMidi: endMidis.get(number) ?? null })
+      const endStaffStep = endStaffSteps.get(number)
+      if (endStaffStep !== undefined) floatingEndStaffSteps.push(endStaffStep)
+    }
     if (type === 'stop') stopNumbers.push(number)
   }
   if (starts.length === 0 && stopNumbers.length === 0) return null
-  return { staffIndex, offsetWholeNotes, midi, starts, stopNumbers }
+  return {
+    staffIndex,
+    offsetWholeNotes,
+    midi,
+    staffStep,
+    floatingEndStaffSteps,
+    starts,
+    stopNumbers,
+  }
 }
 
 /** 直下の子要素のうち，名前が一致するもの */

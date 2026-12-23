@@ -4,8 +4,6 @@ import {
   GLISSANDO_FADE_FIRST_VELOCITY,
   GLISSANDO_FADE_LAST_VELOCITY,
   GLISSANDO_FADE_SUSTAIN_NOTES,
-  GLISSANDO_FADE_TAIL_MAX_RATIO,
-  GLISSANDO_FADE_TAIL_SEC,
   GLISSANDO_FIRST_VELOCITY,
   GLISSANDO_KEY_SEC,
   GLISSANDO_LAST_VELOCITY,
@@ -20,18 +18,23 @@ import {
   parsePitchName,
   pitchToMidi,
   planGlissando,
+  staffStepOf,
+  staffStepOfPitchName,
   thinEvenly,
   whiteKeysBetween,
 } from './glissando.ts'
 import type { GlissandoPlan, GlissandoSpec } from './glissando.ts'
 
 // グリッサンド（SPEC_01「奏法の再生」）の計算を確かめる．
-// - 始まりの音を伸ばし，終わりの直前に途中の白鍵を素早く滑らせる
-// - 行き先のあるもの: 途中の最後の音から終わりの音までも同じ流れの間隔で，終わりの音の頭にちょうどつながる．
-//   始まりの音と途中の音を滑らせ終える位置の 0.12 秒後まで鳴らす．強さは 0.3 から 0.55 へ（±12%）
-// - 宙で終わる下行: 始まりの音の長さの終わりより 0.1 秒（2 割まで）前に滑らせ終え，強さは 0.5 から 0.15 へ．
-//   後の 4 音目が鳴り始めるまでで離す
+// - 行き先のあるもの: 始まりの音を伸ばし，終わりの直前に途中の白鍵を素早く滑らせる．途中の最後の音から終わりの音までも
+//   同じ流れの間隔で，終わりの音の頭にちょうどつながる．始まりの音と途中の音を滑らせ終える位置の 0.12 秒後まで鳴らす．
+//   強さは 0.3 から 0.55 へ（±12%）
+// - 宙で終わるもの（上行・下行とも）: 始まりの音を打ったらすぐ滑らせ始め，最後の間隔の終わりで終わりの高さの音を鳴らす．
+//   終わりの高さの音は始まりの音の長さの終わりまで鳴らす
+//   - 上行: 始まりの音と途中の音を，滑らせ終える位置の 0.12 秒後（始まりの音の長さの終わりまでに限る）まで重ねる
+//   - 下行: 強さは 0.5 から 0.15 へ．始まりの音と途中の音は後の 4 音目が鳴り始めるまでで離す
 // - 滑らせる時間: 0.022 秒 × 鍵の数を 0.2〜0.7 秒に収め，使える時間の 9 割以下にする
+//   （使える時間は，行き先のあるものは終わりの音の頭まで，宙で終わるものは始まりの音の長さ）
 // - 一番短い間隔が 0.01 秒より短くなるときだけ，等間隔に間引く
 
 /** 1 分の秒数 */
@@ -124,6 +127,78 @@ describe('pitchToMidi', () => {
   ])('%s は null', (_label, step, alter, octave) => {
     expect(pitchToMidi(step, alter, octave)).toBeNull()
   })
+})
+
+describe('staffStepOf', () => {
+  test('中央のド（C4）は 28，D4 は 29，C5 は 35（1 段上がるごとに 1 増える）', () => {
+    expect([staffStepOf('C', 4), staffStepOf('D', 4), staffStepOf('C', 5)]).toEqual([28, 29, 35])
+  })
+
+  test('B3 と C4 は隣り合う 1 段（オクターブの境目）', () => {
+    expect((staffStepOf('C', 4) ?? 0) - (staffStepOf('B', 3) ?? 0)).toBe(1)
+  })
+
+  test('E と F，B と C の間も 1 段（白鍵の数え方）', () => {
+    expect((staffStepOf('F', 4) ?? 0) - (staffStepOf('E', 4) ?? 0)).toBe(1)
+  })
+
+  test('1 オクターブは 7 段', () => {
+    expect((staffStepOf('G', 5) ?? 0) - (staffStepOf('G', 4) ?? 0)).toBe(7)
+  })
+
+  test('C0 は 0，C-1 は負の段になる', () => {
+    expect([staffStepOf('C', 0), staffStepOf('C', -1)]).toEqual([0, -7])
+  })
+
+  test.each([
+    ['知らない音名', 'H', 4],
+    ['小文字の音名', 'c', 4],
+    ['空の音名', '', 4],
+    ['2 文字の音名', 'CD', 4],
+    ['整数でないオクターブ', 'C', 4.5],
+    ['NaN のオクターブ', 'C', Number.NaN],
+  ])('%s は null', (_label, step, octave) => {
+    expect(staffStepOf(step, octave)).toBeNull()
+  })
+})
+
+describe('staffStepOfPitchName', () => {
+  test.each([
+    ['C4', 28],
+    ['G3', 25],
+    ['E7', 51],
+    ['D6', 43],
+  ])('%s は %s 段', (name, step) => {
+    expect(staffStepOfPitchName(name)).toBe(step)
+  })
+
+  test.each([
+    ['Bb6', 'B6'],
+    ['F#5', 'F5'],
+    ['Cx4', 'C4'],
+    ['Dbb4', 'D4'],
+  ])('変化記号は位置を変えない（%s は %s と同じ段）', (name, natural) => {
+    expect(staffStepOfPitchName(name)).toBe(staffStepOfPitchName(natural))
+  })
+
+  test('B#3 は C4 と同じ高さで鳴るが，段は B3 の位置（C4 の 1 段下）', () => {
+    expect(staffStepOfPitchName('B#3')).toBe(27)
+  })
+
+  test('前後の空白は無視する', () => {
+    expect(staffStepOfPitchName(' G3 ')).toBe(25)
+  })
+
+  test('staffStepOf と同じ値になる', () => {
+    expect(staffStepOfPitchName('A2')).toBe(staffStepOf('A', 2))
+  })
+
+  test.each(['H3', 'c4', 'G', '', 'G3.5', 'G#b3', 'gliss-end:G3'])(
+    '読めない書き方（%s）は null',
+    (name) => {
+      expect(staffStepOfPitchName(name)).toBeNull()
+    },
+  )
 })
 
 describe('whiteKeysBetween', () => {
@@ -329,46 +404,106 @@ describe('planGlissando', () => {
   })
 
   describe('宙で終わる上行（C4 → C5，終わりの高さも鳴らす）', () => {
+    // 始まりの音は 2 拍（1 秒）．7 鍵 × 0.022 秒は下限より短いため，滑らせる時間は 0.2 秒（0.4 拍）
     const floating = { endMidi: 72, endTime: 2, isEndIncluded: true }
+    const glideBeats = GLISSANDO_MIN_GLIDE_SEC / SEC_PER_BEAT_120
 
     test('終わりの高さの音も最後に鳴らす', () => {
       const midis = plan(floating).glide.map((n) => n.midi)
       expect(midis).toEqual([62, 64, 65, 67, 69, 71, 72])
     })
 
-    test('始まりの音の長さの終わりに滑らせ終える', () => {
-      const glideBeats = GLISSANDO_MIN_GLIDE_SEC / SEC_PER_BEAT_120
-      expect(plan(floating).glide[0]?.time).toBeCloseTo(2 - glideBeats)
+    test('打ったらすぐ滑らせ始め，最初の途中の音は始まりの音の頭から 1 つ分の間隔の後に鳴る', () => {
+      const { glide } = plan(floating)
+      const average = glideBeats / glide.length
+      const first = glide[0]?.time ?? Number.NaN
+      expect(first).toBeGreaterThan(0)
+      expect(first).toBeGreaterThan(average * 0.5)
+      expect(first).toBeLessThan(average * 1.5)
+    })
+
+    test('終わりの高さの音は，始まりの音の頭から滑らせる時間（0.2 秒）の後に鳴る', () => {
+      const { glide } = plan(floating)
+      expect(glide[glide.length - 1]?.time).toBeCloseTo(glideBeats)
+    })
+
+    test('途中の音は位置の順に並び，すべて始まりより後，滑らせ終える位置までに鳴る', () => {
+      const times = plan(floating).glide.map((n) => n.time)
+      expect(times.every((time) => time > 0 && time <= glideBeats + 1e-9)).toBe(true)
+      expect(gapsOf(times).every((gap) => gap > 0)).toBe(true)
+    })
+
+    test('始まりの音の位置がずれても，始まりの音の頭から滑らせ始める', () => {
+      const { glide } = plan({ ...floating, startTime: 8, endTime: 10 })
+      expect(glide[glide.length - 1]?.time).toBeCloseTo(8 + glideBeats)
+    })
+
+    test('終わりの高さの音は，始まりの音の長さの終わりまで鳴らす', () => {
+      const { glide } = plan(floating)
+      const last = glide[glide.length - 1]
+      expect(last === undefined ? null : last.time + last.duration).toBeCloseTo(2)
+    })
+
+    test('始まりの音と途中の音は，滑らせ終える位置の 0.12 秒後まで重ねて鳴らす', () => {
+      const ringEnd = glideBeats + GLISSANDO_RING_SEC / SEC_PER_BEAT_120
+      const result = plan(floating)
+      expect(result.startDuration).toBeCloseTo(ringEnd)
+      const middles = result.glide.slice(0, -1)
+      expect(middles.every((n) => Math.abs(n.time + n.duration - ringEnd) < 1e-9)).toBe(true)
+    })
+
+    test('音が短いときは，重ねる音も始まりの音の長さの終わりまでで離す', () => {
+      // ♩= 120 の 0.2 拍（0.1 秒）では，滑らせ終えて 0.12 秒後は音の長さの終わりを超える
+      const result = plan({ ...floating, endTime: 0.2 })
+      expect(result.startDuration).toBeCloseTo(0.2)
+      expect(result.glide.every((n) => n.time + n.duration <= 0.2 + 1e-9)).toBe(true)
+    })
+
+    test('音が短いときは，滑らせる時間を始まりの音の長さの 9 割にする（終わりの高さの音を聞かせる間を 1 割残す）', () => {
+      // 0.2 拍（0.1 秒）の 9 割 = 0.18 拍
+      const { glide } = plan({ ...floating, endTime: 0.2 })
+      expect(glide[glide.length - 1]?.time).toBeCloseTo(0.2 * GLISSANDO_MAX_GLIDE_RATIO)
+    })
+
+    test('鍵が多いときの滑らせる時間は，0.022 秒 × 鍵の数（終わりの高さも数える）になる', () => {
+      // C2 → C6 の途中の白鍵 27 個 + 終わりの高さ = 28 鍵 × 0.022 秒 = 0.616 秒 = 1.232 拍
+      const { glide } = plan({ startMidi: 36, endMidi: 84, endTime: 4, isEndIncluded: true })
+      expect(glide[glide.length - 1]?.time).toBeCloseTo((28 * GLISSANDO_KEY_SEC) / SEC_PER_BEAT_120)
     })
   })
 
   describe('宙で終わる下行（C5 → C4，消えていく）', () => {
     const fading = { startMidi: 72, endMidi: 60, endTime: 2, isEndIncluded: true }
+    const glideBeats = GLISSANDO_MIN_GLIDE_SEC / SEC_PER_BEAT_120
 
     test('途中の白鍵と終わりの高さを，上から順に鳴らす', () => {
       expect(plan(fading).glide.map((n) => n.midi)).toEqual([71, 69, 67, 65, 64, 62, 60])
     })
 
-    test('始まりの音の長さの終わりより 0.1 秒前に滑らせ終える', () => {
-      // 0.1 秒（0.2 拍）前に滑らせ終える．滑らせる時間は 0.2 秒（0.4 拍）
-      const tail = GLISSANDO_FADE_TAIL_SEC / SEC_PER_BEAT_120
-      const glideBeats = GLISSANDO_MIN_GLIDE_SEC / SEC_PER_BEAT_120
-      expect(plan(fading).glide[0]?.time).toBeCloseTo(2 - tail - glideBeats)
+    test('打ったらすぐ滑らせ始め，最初の途中の音は始まりの音の頭から 1 つ分の間隔の後に鳴る', () => {
+      const { glide } = plan(fading)
+      const average = glideBeats / glide.length
+      const first = glide[0]?.time ?? Number.NaN
+      expect(first).toBeGreaterThan(average * 0.5)
+      expect(first).toBeLessThan(average * 1.5)
     })
 
-    test('音が短いときは，滑らせ終えてからの余白を音の長さの 2 割までにする', () => {
-      // ♩= 120 の 0.5 拍（0.25 秒）では，0.1 秒（0.2 拍）より音の長さの 2 割（0.1 拍）が短い
-      const result = plan({ ...fading, endTime: 0.5 })
-      const tail = 0.5 * GLISSANDO_FADE_TAIL_MAX_RATIO
-      const releases = result.glide.map((n) => n.time + n.duration)
-      expect(Math.max(...releases)).toBeCloseTo(0.5 - tail)
+    test('終わりの高さの音は，始まりの音の頭から滑らせる時間（0.2 秒）の後に鳴る', () => {
+      const { glide } = plan(fading)
+      expect(glide[glide.length - 1]?.time).toBeCloseTo(glideBeats)
     })
 
-    test('どの音も，滑らせ終える位置より後には伸ばさない', () => {
-      const arrival = 2 - GLISSANDO_FADE_TAIL_SEC / SEC_PER_BEAT_120
+    test('終わりの高さの音は，始まりの音の長さの終わりまで鳴らす', () => {
+      const { glide } = plan(fading)
+      const last = glide[glide.length - 1]
+      expect(last === undefined ? null : last.time + last.duration).toBeCloseTo(2)
+    })
+
+    test('始まりの音と途中の音は，滑らせ終える位置より後には伸ばさない', () => {
       const result = plan(fading)
-      expect(result.glide.every((n) => n.time + n.duration <= arrival + 1e-9)).toBe(true)
-      expect(result.startDuration).toBeLessThanOrEqual(arrival + 1e-9)
+      const middles = result.glide.slice(0, -1)
+      expect(middles.every((n) => n.time + n.duration <= glideBeats + 1e-9)).toBe(true)
+      expect(result.startDuration).toBeLessThanOrEqual(glideBeats + 1e-9)
     })
 
     test('各音は，後の 4 音目が鳴り始めるまでで離す', () => {
@@ -383,6 +518,11 @@ describe('planGlissando', () => {
     test('始まりの音は，滑らせ始めてから 4 音目が鳴り始めるまでで離す', () => {
       const { glide, startDuration } = plan(fading)
       expect(startDuration).toBeCloseTo(glide[GLISSANDO_FADE_SUSTAIN_NOTES - 1]?.time ?? Number.NaN)
+    })
+
+    test('音が短いときは，滑らせる時間を始まりの音の長さの 9 割にする', () => {
+      const { glide } = plan({ ...fading, endTime: 0.2 })
+      expect(glide[glide.length - 1]?.time).toBeCloseTo(0.2 * GLISSANDO_MAX_GLIDE_RATIO)
     })
 
     test('強さは 0.5 前後から 0.15 前後へだんだん弱くなる', () => {
