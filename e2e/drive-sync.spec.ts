@@ -316,6 +316,31 @@ test.describe('確認と取り込み', () => {
     await expect(homeErrorItems(page).first()).toContainText('楽譜/別れの曲.pdf')
     expect(await listedTitles(page)).toEqual(['月光'])
   })
+
+  test('保存済みのものと比べるためのダウンロードに失敗したら，残りが同じでも「すべて最新です」とは知らせない', async ({
+    page,
+  }) => {
+    const ids = await putMoonlight(drive)
+    await saveFakeDriveSettings(page)
+    await syncAndConfirm(page)
+    drive.failingDownloads.add(ids.pdf)
+    await syncDrive(page)
+    await expect(homeErrorItems(page)).toHaveText([/楽譜\/月光\/月光\.pdf.*比べられなかった/])
+    await expect(notice(page)).toHaveCount(0)
+  })
+
+  test('比べられなかったファイルしか無いとき，取り込める楽譜のファイルが無いとは知らせない', async ({
+    page,
+  }) => {
+    const ids = await putMoonlight(drive)
+    await saveFakeDriveSettings(page)
+    await syncAndConfirm(page)
+    drive.remove(ids.mxl)
+    drive.failingDownloads.add(ids.pdf)
+    await syncDrive(page)
+    await expect(homeErrorItems(page)).toHaveText([/楽譜\/月光\/月光\.pdf.*比べられなかった/])
+    await expect(notice(page)).toHaveCount(0)
+  })
 })
 
 test.describe('進み具合', () => {

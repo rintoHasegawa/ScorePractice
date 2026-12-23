@@ -152,6 +152,8 @@ type PreparedImport =
       review: ScoreImportReview
       /** 取り込まないファイル・比べられなかったファイルのメッセージ */
       messages: string[]
+      /** 保存済みのものと比べられなかったファイルの数 */
+      uncomparedCount: number
     }
 
 /**
@@ -196,6 +198,7 @@ async function prepareImport(selected: File[], source: ImportSource): Promise<Pr
     files,
     review: reviewScoreImport(plan, comparisons, duplicates),
     messages,
+    uncomparedCount: plan.replacements.length - comparisons.size,
   }
 }
 
@@ -306,7 +309,7 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
       } else {
         const { files, review } = prepared
         messages.push(...prepared.messages)
-        const step = importNextStepOf(review, source)
+        const step = importNextStepOf(review, source, prepared.uncomparedCount)
         if (step === 'confirm') {
           setDialog({ kind: 'import-review', files, review })
         } else {
@@ -316,7 +319,7 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
             messages.push(...summary.messages)
           } else if (step === 'up-to-date') {
             setNotice(UP_TO_DATE_NOTICE)
-          } else if (source === 'folder' && review.duplicates.length === 0) {
+          } else if (step === 'nothing' && source === 'folder' && review.duplicates.length === 0) {
             setNotice(NO_SCORE_FILES_NOTICE)
           }
         }
@@ -392,13 +395,14 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
         } else {
           const { session, review } = prepared
           messages.push(...prepared.messages)
-          const step = importNextStepOf(review, 'folder')
+          const step = importNextStepOf(review, 'folder', prepared.uncomparedCount)
           if (step === 'confirm') {
             setDialog({ kind: 'drive-review', session, review })
           } else {
             messages.push(...review.duplicates.map(duplicateMessageOf))
             if (step === 'up-to-date') setNotice(DRIVE_UP_TO_DATE_NOTICE)
-            else if (review.duplicates.length === 0) setNotice(DRIVE_NO_SCORE_FILES_NOTICE)
+            else if (step === 'nothing' && review.duplicates.length === 0)
+              setNotice(DRIVE_NO_SCORE_FILES_NOTICE)
           }
         }
       } catch (error: unknown) {
