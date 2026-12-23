@@ -1,34 +1,31 @@
 import { describe, expect, test } from 'vitest'
 import type { PlaybackScore } from './playback-score.ts'
+import type { MeasureBox } from './measure-hit.ts'
+import type { BarRange, CropSystem, XmlLayoutBreaks } from './score-compare.ts'
 import {
   EMPTY_COMPARE_STATE,
+  alignSystems,
   barCountOf,
-  barImagesByNumber,
+  barOfStep,
   baseNameOf,
-  buildErrorReport,
-  clampBar,
   cropBarsCommand,
   firstStepIndexOfBar,
-  imageNumberForBar,
+  hasUnplannedRowStarts,
   matchByName,
-  offsetAt,
-  parseBarImageName,
+  pageOfSystemImage,
   parseCompareState,
   parseCropIndex,
   parseSamplesIndex,
+  rowStartSourceIndexes,
   samplesLibraryPaths,
-  systemOfImage,
-  withNote,
-  withOffsetFrom,
-  withoutOffsetFrom,
+  systemBreakSourceIndexes,
+  systemIndexAtLine,
+  systemIndexOfBar,
 } from './score-compare.ts'
-import type { BarOffset, CropSystem } from './score-compare.ts'
 
 // 開発用の比較ページ（Issue #20，ENV_04「変換した楽譜を人が見比べる」）の計算を確かめる．
-// - PDF から切り出した小節の画像（crop-bars.py の出力）と，MusicXML の小節を小節番号で突き合わせる
+// - PDF から切り出した段の画像（crop-bars.py の出力）と，MusicXML の小節を突き合わせる（crop-bars の通し番号をそのまま小節番号として扱う）
 // - 小節番号は MusicXML の通し番号（1 始まり）
-// - crop-bars の通し番号とのずれは，ずらし量（この小節から後に効く．途中から別の値にできる）で直す
-// - 見つけた誤りは「小節 N: メモ」形式で書き出す（1 行目に楽譜のファイルと数え方）
 // - 曲の対応は名前で付け，合わなければ手で選ぶ
 
 /** 楽譜上の小節の通し番号（0 始まり）を再生順に並べた再生用データを作る．各小節の頭にカーソルの位置を 1 つ置く */
@@ -46,51 +43,6 @@ function scoreOfOrder(sourceOrder: readonly number[]): PlaybackScore {
     tempos: [{ time: 0, bpm: 120 }],
   }
 }
-
-describe('parseBarImageName', () => {
-  test('crop-bars の小節の画像の名前から，通し番号・ページ・段・段の中の順を読む', () => {
-    expect(parseBarImageName('n012-p2-s3-b4.png')).toEqual({
-      fileName: 'n012-p2-s3-b4.png',
-      imageNumber: 12,
-      page: 2,
-      system: 3,
-      barInSystem: 4,
-    })
-  })
-
-  test('3 桁を超える通し番号も読める', () => {
-    expect(parseBarImageName('n1234-p10-s1-b1.png')?.imageNumber).toBe(1234)
-  })
-
-  test('小節線が見つからない段を横に分けた画像の名前は null', () => {
-    expect(parseBarImageName('p1-s2-t1.png')).toBeNull()
-  })
-
-  test('拡張子が png でない名前は null', () => {
-    expect(parseBarImageName('n001-p1-s1-b1.jpg')).toBeNull()
-  })
-
-  test('前後に余計な文字がある名前は null', () => {
-    expect(parseBarImageName('xn001-p1-s1-b1.png')).toBeNull()
-    expect(parseBarImageName('n001-p1-s1-b1.png.bak')).toBeNull()
-  })
-})
-
-describe('barImagesByNumber', () => {
-  test('通し番号から画像を引ける', () => {
-    const images = barImagesByNumber(['n001-p1-s1-b1.png', 'n002-p1-s1-b2.png'])
-    expect(images.get(2)?.fileName).toBe('n002-p1-s1-b2.png')
-  })
-
-  test('形が違うファイル（横に分けた画像等）は除く', () => {
-    const images = barImagesByNumber(['n001-p1-s1-b1.png', 'p1-s2-t1.png', 'memo.txt'])
-    expect([...images.keys()]).toEqual([1])
-  })
-
-  test('空の一覧では何も引けない', () => {
-    expect(barImagesByNumber([]).size).toBe(0)
-  })
-})
 
 describe('parseCropIndex', () => {
   test('小節の画像がある段の行から，段の画像と通し番号の範囲を読む', () => {
@@ -144,241 +96,6 @@ describe('parseCropIndex', () => {
 
   test('空の文字列では段が無い', () => {
     expect(parseCropIndex('')).toEqual([])
-  })
-})
-
-describe('offsetAt', () => {
-  const offsets: BarOffset[] = [
-    { fromBar: 5, offset: 1 },
-    { fromBar: 10, offset: -1 },
-  ]
-
-  test('指定が無ければ 0', () => {
-    expect(offsetAt([], 3)).toBe(0)
-  })
-
-  test('最初の指定より前の小節は 0', () => {
-    expect(offsetAt(offsets, 4)).toBe(0)
-  })
-
-  test('fromBar ちょうどの小節から，その指定が効く', () => {
-    expect(offsetAt(offsets, 5)).toBe(1)
-  })
-
-  test('次の指定の手前の小節までは，前の指定が効く', () => {
-    expect(offsetAt(offsets, 9)).toBe(1)
-  })
-
-  test('途中から別のずらし量にした小節より後は，後の指定が効く', () => {
-    expect(offsetAt(offsets, 10)).toBe(-1)
-    expect(offsetAt(offsets, 100)).toBe(-1)
-  })
-
-  test('小節番号が 1 未満なら Error', () => {
-    expect(() => offsetAt(offsets, 0)).toThrow(Error)
-  })
-
-  test('小節番号が整数でなければ Error', () => {
-    expect(() => offsetAt(offsets, 1.5)).toThrow(Error)
-    expect(() => offsetAt(offsets, Number.NaN)).toThrow(Error)
-  })
-})
-
-describe('imageNumberForBar', () => {
-  test('ずらし量の指定が無ければ，小節番号と同じ通し番号の画像', () => {
-    expect(imageNumberForBar([], 1)).toBe(1)
-  })
-
-  test('ずらし量を足した通し番号の画像になる', () => {
-    expect(imageNumberForBar([{ fromBar: 3, offset: 2 }], 3)).toBe(5)
-  })
-
-  test('ずらし量が負なら，前の通し番号の画像になる', () => {
-    expect(imageNumberForBar([{ fromBar: 3, offset: -1 }], 8)).toBe(7)
-  })
-
-  test('指定より前の小節には効かない', () => {
-    expect(imageNumberForBar([{ fromBar: 3, offset: 2 }], 2)).toBe(2)
-  })
-})
-
-describe('withOffsetFrom', () => {
-  test('指定が無いところに足すと，その小節から後に効く', () => {
-    const next = withOffsetFrom([], 4, 1)
-    expect(next).toEqual([{ fromBar: 4, offset: 1 }])
-  })
-
-  test('途中の小節に別のずらし量を足すと，そこから後だけが変わる', () => {
-    const next = withOffsetFrom([{ fromBar: 4, offset: 1 }], 10, 2)
-    expect(next).toEqual([
-      { fromBar: 4, offset: 1 },
-      { fromBar: 10, offset: 2 },
-    ])
-  })
-
-  test('前に足しても，後ろの指定はそのまま残る', () => {
-    const next = withOffsetFrom([{ fromBar: 10, offset: 2 }], 4, 1)
-    expect(next).toEqual([
-      { fromBar: 4, offset: 1 },
-      { fromBar: 10, offset: 2 },
-    ])
-  })
-
-  test('同じ小節の指定は置き換わる', () => {
-    const next = withOffsetFrom([{ fromBar: 4, offset: 1 }], 4, 3)
-    expect(next).toEqual([{ fromBar: 4, offset: 3 }])
-  })
-
-  test('前の指定と同じずらし量になる指定は消える', () => {
-    const next = withOffsetFrom([{ fromBar: 4, offset: 1 }], 8, 1)
-    expect(next).toEqual([{ fromBar: 4, offset: 1 }])
-  })
-
-  test('最初の指定を 0 にすると，その指定は消える', () => {
-    expect(withOffsetFrom([{ fromBar: 4, offset: 1 }], 4, 0)).toEqual([])
-  })
-
-  test('前の指定を変えて後ろの指定と同じずらし量になると，後ろの指定が消える', () => {
-    const next = withOffsetFrom(
-      [
-        { fromBar: 4, offset: 1 },
-        { fromBar: 8, offset: 2 },
-      ],
-      4,
-      2,
-    )
-    expect(next).toEqual([{ fromBar: 4, offset: 2 }])
-  })
-
-  test('作った指定は，それ以降の小節の画像の対応に反映される', () => {
-    const next = withOffsetFrom(withOffsetFrom([], 3, -1), 6, 1)
-    expect([2, 3, 5, 6, 9].map((bar) => imageNumberForBar(next, bar))).toEqual([2, 2, 4, 7, 10])
-  })
-
-  test('元の指定を書き換えない', () => {
-    const offsets: BarOffset[] = [{ fromBar: 4, offset: 1 }]
-    withOffsetFrom(offsets, 8, 2)
-    expect(offsets).toEqual([{ fromBar: 4, offset: 1 }])
-  })
-
-  test('小節番号が 1 未満なら Error', () => {
-    expect(() => withOffsetFrom([], 0, 1)).toThrow(Error)
-  })
-
-  test('小節番号が整数でなければ Error', () => {
-    expect(() => withOffsetFrom([], 2.5, 1)).toThrow(Error)
-  })
-
-  test('ずらし量が整数でなければ Error', () => {
-    expect(() => withOffsetFrom([], 2, 0.5)).toThrow(Error)
-  })
-})
-
-describe('withoutOffsetFrom', () => {
-  test('指定を除くと，その小節からは前の指定が効く', () => {
-    const next = withoutOffsetFrom(
-      [
-        { fromBar: 4, offset: 1 },
-        { fromBar: 8, offset: 2 },
-      ],
-      8,
-    )
-    expect(next).toEqual([{ fromBar: 4, offset: 1 }])
-  })
-
-  test('除いた結果，前と同じずらし量になった指定も除く', () => {
-    const next = withoutOffsetFrom(
-      [
-        { fromBar: 4, offset: 1 },
-        { fromBar: 8, offset: 0 },
-        { fromBar: 12, offset: 1 },
-      ],
-      4,
-    )
-    // 8 小節目の 0 は前（指定なし = 0）と同じになるので消え，12 小節目の 1 だけが残る
-    expect(next).toEqual([{ fromBar: 12, offset: 1 }])
-  })
-
-  test('その小節に指定が無ければ変わらない', () => {
-    const offsets: BarOffset[] = [{ fromBar: 4, offset: 1 }]
-    expect(withoutOffsetFrom(offsets, 5)).toEqual(offsets)
-  })
-})
-
-describe('withNote', () => {
-  test('小節のメモを書き足す', () => {
-    expect(withNote({}, 3, '左手の音が違う')).toEqual({ 3: '左手の音が違う' })
-  })
-
-  test('同じ小節のメモは書き換わる', () => {
-    expect(withNote({ 3: 'a' }, 3, 'b')).toEqual({ 3: 'b' })
-  })
-
-  test('空のメモにすると，その小節のメモが消える', () => {
-    expect(withNote({ 3: 'a', 4: 'b' }, 3, '')).toEqual({ 4: 'b' })
-  })
-
-  test('空白だけのメモにすると，その小節のメモが消える', () => {
-    expect(withNote({ 3: 'a' }, 3, '  \n\t ')).toEqual({})
-  })
-
-  test('元のメモを書き換えない', () => {
-    const notes = { 3: 'a' }
-    withNote(notes, 4, 'b')
-    expect(notes).toEqual({ 3: 'a' })
-  })
-
-  test('小節番号が 1 未満なら Error', () => {
-    expect(() => withNote({}, 0, 'a')).toThrow(Error)
-  })
-
-  test('小節番号が整数でなければ Error', () => {
-    expect(() => withNote({}, 1.5, 'a')).toThrow(Error)
-  })
-})
-
-describe('buildErrorReport', () => {
-  test('1 行目に楽譜のファイルと小節番号の数え方を書く', () => {
-    const report = buildErrorReport('claude/Song.mxl', { 2: 'x' })
-    const firstLine = report?.split('\n')[0] ?? ''
-    expect(firstLine).toContain('samples/claude/Song.mxl')
-    expect(firstLine).toContain('MusicXML の通し番号')
-    expect(firstLine).toContain('1 始まり')
-  })
-
-  test('続けて「小節 N: メモ」を並べる', () => {
-    const report = buildErrorReport('claude/Song.mxl', { 2: '右手の C が C# になっている' })
-    expect(report?.split('\n')[1]).toBe('小節 2: 右手の C が C# になっている')
-  })
-
-  test('小節の順に並ぶ（数として比べる）', () => {
-    const report = buildErrorReport('claude/Song.mxl', { 10: 'c', 2: 'a', 9: 'b' })
-    expect(report?.split('\n').slice(1, 4)).toEqual(['小節 2: a', '小節 9: b', '小節 10: c'])
-  })
-
-  test('メモの中の改行は「 / 」になる', () => {
-    const report = buildErrorReport('claude/Song.mxl', {
-      1: '1 拍目が違う\n3 拍目も違う\r\nタイが無い',
-    })
-    expect(report?.split('\n')[1]).toBe('小節 1: 1 拍目が違う / 3 拍目も違う / タイが無い')
-  })
-
-  test('メモの前後の空白は除く', () => {
-    const report = buildErrorReport('claude/Song.mxl', { 1: '  音が違う \n' })
-    expect(report?.split('\n')[1]).toBe('小節 1: 音が違う')
-  })
-
-  test('空白だけのメモは書き出さない', () => {
-    const report = buildErrorReport('claude/Song.mxl', { 1: '   ', 2: 'a' })
-    expect(report?.split('\n').filter((line) => line.startsWith('小節'))).toEqual(['小節 2: a'])
-  })
-
-  test('メモが無ければ null', () => {
-    expect(buildErrorReport('claude/Song.mxl', {})).toBeNull()
-  })
-
-  test('空白だけのメモしか無ければ null', () => {
-    expect(buildErrorReport('claude/Song.mxl', { 1: ' \n ' })).toBeNull()
   })
 })
 
@@ -462,34 +179,6 @@ describe('barCountOf', () => {
   })
 })
 
-describe('clampBar', () => {
-  test('範囲の中の小節番号はそのまま', () => {
-    expect(clampBar(3, 10)).toBe(3)
-  })
-
-  test('1 未満は 1 になる', () => {
-    expect(clampBar(0, 10)).toBe(1)
-    expect(clampBar(-5, 10)).toBe(1)
-  })
-
-  test('小節の数を超えると最後の小節になる', () => {
-    expect(clampBar(11, 10)).toBe(10)
-  })
-
-  test('最初と最後の小節ちょうどはそのまま', () => {
-    expect(clampBar(1, 10)).toBe(1)
-    expect(clampBar(10, 10)).toBe(10)
-  })
-
-  test('整数でなければ整数に丸める', () => {
-    expect(clampBar(2.6, 10)).toBe(3)
-  })
-
-  test('小節が無い楽譜では 1 になる', () => {
-    expect(clampBar(5, 0)).toBe(1)
-  })
-})
-
 describe('firstStepIndexOfBar', () => {
   test('小節（1 始まり）の頭のカーソルの位置を返す', () => {
     expect(firstStepIndexOfBar(scoreOfOrder([0, 1, 2]), 2)).toBe(1)
@@ -527,44 +216,13 @@ describe('firstStepIndexOfBar', () => {
   })
 })
 
-describe('systemOfImage', () => {
-  const systems: CropSystem[] = [
-    { kind: 'bars', systemImage: 'systems/p1-s1.png', firstImageNumber: 1, lastImageNumber: 3 },
-    {
-      kind: 'tiles',
-      systemImage: 'systems/p1-s2.png',
-      tileImages: ['bars/p1-s2-t1.png', 'bars/p1-s2-t2.png', 'bars/p1-s2-t3.png'],
-    },
-    { kind: 'bars', systemImage: 'systems/p1-s3.png', firstImageNumber: 4, lastImageNumber: 6 },
-  ]
-
-  test('通し番号が入っている段を返す', () => {
-    expect(systemOfImage(systems, 5)?.systemImage).toBe('systems/p1-s3.png')
-  })
-
-  test('段の最初と最後の通し番号はその段に入る', () => {
-    expect(systemOfImage(systems, 1)?.systemImage).toBe('systems/p1-s1.png')
-    expect(systemOfImage(systems, 3)?.systemImage).toBe('systems/p1-s1.png')
-    expect(systemOfImage(systems, 4)?.systemImage).toBe('systems/p1-s3.png')
-  })
-
-  test('どの段にも入らない通し番号は null', () => {
-    expect(systemOfImage(systems, 7)).toBeNull()
-    expect(systemOfImage(systems, 0)).toBeNull()
-  })
-
-  test('段が無ければ null', () => {
-    expect(systemOfImage([], 1)).toBeNull()
-  })
-})
-
 describe('parseSamplesIndex', () => {
   /** 正しい形の一覧 */
   function validIndex(): Record<string, unknown> {
     return {
       pdfs: ['Song.pdf'],
       scores: ['claude/Song.mxl'],
-      works: [{ name: 'Song', hasCropIndex: true, barImages: ['n001-p1-s1-b1.png'] }],
+      works: [{ name: 'Song', hasCropIndex: true }],
     }
   }
 
@@ -572,7 +230,7 @@ describe('parseSamplesIndex', () => {
     expect(parseSamplesIndex(validIndex())).toEqual({
       pdfs: ['Song.pdf'],
       scores: ['claude/Song.mxl'],
-      works: [{ name: 'Song', hasCropIndex: true, barImages: ['n001-p1-s1-b1.png'] }],
+      works: [{ name: 'Song', hasCropIndex: true }],
     })
   })
 
@@ -607,7 +265,7 @@ describe('parseSamplesIndex', () => {
     expect(
       parseSamplesIndex({
         ...validIndex(),
-        works: [{ name: 'Song', hasCropIndex: 'yes', barImages: [] }],
+        works: [{ name: 'Song', hasCropIndex: 'yes' }],
       }),
     ).toBeNull()
   })
@@ -616,14 +274,10 @@ describe('parseSamplesIndex', () => {
 describe('parseCompareState', () => {
   test('保存した状態を読む', () => {
     const saved = {
-      offsets: [{ fromBar: 3, offset: 1 }],
-      notes: { 2: '音が違う' },
       workName: 'Song',
       pdfName: 'Song.pdf',
     }
     expect(parseCompareState(saved)).toEqual({
-      offsets: [{ fromBar: 3, offset: 1 }],
-      notes: { 2: '音が違う' },
       workName: 'Song',
       pdfName: 'Song.pdf',
     })
@@ -631,11 +285,6 @@ describe('parseCompareState', () => {
 
   test('保存した JSON を読み直しても同じ状態になる', () => {
     const state = {
-      offsets: [
-        { fromBar: 3, offset: 1 },
-        { fromBar: 9, offset: -1 },
-      ],
-      notes: { 2: 'a', 12: 'b' },
       workName: null,
       pdfName: 'Song.pdf',
     }
@@ -646,42 +295,8 @@ describe('parseCompareState', () => {
     expect(parseCompareState(null)).toEqual(EMPTY_COMPARE_STATE)
   })
 
-  test('既定の値は，ずらし量もメモも無く，対応は名前で自動で付ける', () => {
-    expect(EMPTY_COMPARE_STATE).toEqual({ offsets: [], notes: {}, workName: null, pdfName: null })
-  })
-
-  test('壊れたずらし量の指定は除く', () => {
-    const state = parseCompareState({
-      offsets: [
-        { fromBar: 0, offset: 1 },
-        { fromBar: 2.5, offset: 1 },
-        { fromBar: 3, offset: 0.5 },
-        { fromBar: '4', offset: 1 },
-        null,
-        { fromBar: 5, offset: 2 },
-      ],
-    })
-    expect(state.offsets).toEqual([{ fromBar: 5, offset: 2 }])
-  })
-
-  test('ずらし量の指定が順に並んでいなくても，小節の順に並べ直す', () => {
-    const state = parseCompareState({
-      offsets: [
-        { fromBar: 9, offset: -1 },
-        { fromBar: 3, offset: 1 },
-      ],
-    })
-    expect(state.offsets).toEqual([
-      { fromBar: 3, offset: 1 },
-      { fromBar: 9, offset: -1 },
-    ])
-  })
-
-  test('壊れたメモ（小節番号が不正・文字列でない・空白だけ）は除く', () => {
-    const state = parseCompareState({
-      notes: { 0: 'a', '1.5': 'b', x: 'c', 2: 3, 4: '  ', 5: 'ok' },
-    })
-    expect(state.notes).toEqual({ 5: 'ok' })
+  test('既定の値は，対応を名前で自動で付ける', () => {
+    expect(EMPTY_COMPARE_STATE).toEqual({ workName: null, pdfName: null })
   })
 
   test('対応の名前が文字列でなければ，名前で自動で対応付ける（null）', () => {
@@ -695,12 +310,431 @@ describe('parseCompareState', () => {
   })
 })
 
+describe('parseCompareState（前の版で保存したデータ）', () => {
+  test('メモ・ずらし量を含む古いデータを渡しても落ちず，対応の名前だけを読む', () => {
+    const old = {
+      workName: 'Song',
+      pdfName: 'Song.pdf',
+      notes: { 'systems/p1-s1.png': 'ここがずれている' },
+      offsets: [{ page: 1, offset: 2 }],
+      offset: 3,
+    }
+    expect(parseCompareState(old)).toEqual({ workName: 'Song', pdfName: 'Song.pdf' })
+  })
+
+  test('古い項目だけで対応の名前が無ければ，名前で自動で対応付ける（null）', () => {
+    expect(parseCompareState({ notes: [], offsets: {} })).toEqual(EMPTY_COMPARE_STATE)
+  })
+})
+
+/** 小節の画像がある段（p<ページ>-s<段>．通し番号 first〜last） */
+function barsSystem(page: number, system: number, first: number, last: number): CropSystem {
+  return {
+    kind: 'bars',
+    systemImage: `systems/p${page}-s${system}.png`,
+    firstImageNumber: first,
+    lastImageNumber: last,
+  }
+}
+
+/** 小節線が見つからなかった段 */
+function tilesSystem(page: number, system: number): CropSystem {
+  return {
+    kind: 'tiles',
+    systemImage: `systems/p${page}-s${system}.png`,
+    tileImages: [`bars/p${page}-s${system}-t1.png`, `bars/p${page}-s${system}-t2.png`],
+  }
+}
+
+/** 小節の画像の枚数の並びから，ページごとの段を作る（通し番号は 1 から順に振る．null は小節線が見つからなかった段） */
+function systemsOfPages(pages: readonly (readonly (number | null)[])[]): CropSystem[] {
+  const systems: CropSystem[] = []
+  let nextImage = 1
+  pages.forEach((counts, pageIndex) => {
+    counts.forEach((count, systemIndex) => {
+      if (count === null) {
+        systems.push(tilesSystem(pageIndex + 1, systemIndex + 1))
+      } else {
+        systems.push(barsSystem(pageIndex + 1, systemIndex + 1, nextImage, nextImage + count - 1))
+        nextImage += count
+      }
+    })
+  })
+  return systems
+}
+
+/** MusicXML の改行（小節番号は 1 始まりで指定する） */
+function layoutOf(
+  barCount: number,
+  newSystemBars: readonly number[],
+  newPageBars: readonly number[],
+): XmlLayoutBreaks {
+  return {
+    newSystem: Array.from({ length: barCount }, (_, index) => newSystemBars.includes(index + 1)),
+    newPage: Array.from({ length: barCount }, (_, index) => newPageBars.includes(index + 1)),
+  }
+}
+
+/** 小節の範囲 */
+function range(firstBar: number, lastBar: number): BarRange {
+  return { firstBar, lastBar }
+}
+
+describe('pageOfSystemImage', () => {
+  test('段の画像のパスから PDF のページの番号を読む', () => {
+    expect(pageOfSystemImage('systems/p12-s3.png')).toBe(12)
+  })
+
+  test('フォルダが無くても読む', () => {
+    expect(pageOfSystemImage('p1-s1.png')).toBe(1)
+  })
+
+  test('形が違えば null', () => {
+    expect(pageOfSystemImage('systems/page1.png')).toBeNull()
+  })
+})
+
+describe('alignSystems', () => {
+  test('ページごとの段の数が MusicXML と同じなら，MusicXML の段の改行どおりに当てる（xml）', () => {
+    // 2 ページ．1 ページ目: 1〜2・3〜5，2 ページ目: 6〜7・8〜10
+    const systems = systemsOfPages([
+      [2, 3],
+      [2, 3],
+    ])
+    const layout = layoutOf(10, [3, 8], [6])
+    expect(alignSystems(systems, layout, 10)).toEqual([
+      { range: range(1, 2), method: 'xml' },
+      { range: range(3, 5), method: 'xml' },
+      { range: range(6, 7), method: 'xml' },
+      { range: range(8, 10), method: 'xml' },
+    ])
+  })
+
+  test('段の数が同じなら，小節の画像の枚数が MusicXML と違っても MusicXML の改行を使う', () => {
+    const systems = systemsOfPages([[4, 1]])
+    const layout = layoutOf(5, [3], [])
+    expect(alignSystems(systems, layout, 5).map((alignment) => alignment.range)).toEqual([
+      range(1, 2),
+      range(3, 5),
+    ])
+  })
+
+  test('小節線が見つからない段があっても，段の数が同じページは MusicXML の段で全段決まる（満ちてゆくの形）', () => {
+    // 1 ページ目の 2 段目・2 ページ目の 1 段目で小節線が見つからない
+    const systems = systemsOfPages([
+      [3, null, 2],
+      [null, 3],
+    ])
+    const layout = layoutOf(14, [4, 7, 12], [9])
+    expect(alignSystems(systems, layout, 14)).toEqual([
+      { range: range(1, 3), method: 'xml' },
+      { range: range(4, 6), method: 'xml' },
+      { range: range(7, 8), method: 'xml' },
+      { range: range(9, 11), method: 'xml' },
+      { range: range(12, 14), method: 'xml' },
+    ])
+  })
+
+  test('Coda の前の隙間で 1 枚多く，MusicXML にも余分な段の改行があるページは推定し，ページの最後で切る（Prema の形）', () => {
+    // 1 ページ目: 1〜4・5〜8（一致）
+    // 2 ページ目: 実際は 9〜11・12〜14・15〜17．crop-bars は最後の段（Coda の前の隙間）を 4 枚と数え，
+    //   MusicXML は Coda の前に余分な段の改行（16 小節目）を持つため，段の数が 3 と 4 で合わない
+    // 3 ページ目: 18〜20（一致）
+    const systems = systemsOfPages([[4, 4], [3, 3, 4], [3]])
+    const layout = layoutOf(20, [5, 12, 15, 16], [9, 18])
+    expect(alignSystems(systems, layout, 20)).toEqual([
+      { range: range(1, 4), method: 'xml' },
+      { range: range(5, 8), method: 'xml' },
+      { range: range(9, 11), method: 'estimated' },
+      { range: range(12, 14), method: 'estimated' },
+      { range: range(15, 17), method: 'estimated' },
+      { range: range(18, 20), method: 'xml' },
+    ])
+  })
+
+  test('推定のページで途中の段の枚数が多くても，ずれは次のページへ広がらない', () => {
+    // 1 ページ目: 実際は 1〜3・4〜6・7〜9 だが，2 段目を 4 枚と数えた．MusicXML は段の改行が 1 つ足りない
+    const systems = systemsOfPages([[3, 4, 3], [3]])
+    const layout = layoutOf(12, [4], [10])
+    const alignments = alignSystems(systems, layout, 12)
+    expect(alignments).toEqual([
+      { range: range(1, 3), method: 'estimated' },
+      { range: range(4, 7), method: 'estimated' },
+      { range: range(8, 9), method: 'estimated' },
+      { range: range(10, 12), method: 'xml' },
+    ])
+  })
+
+  test('推定のページで枚数が足りなければ，最後の段をページの最後の小節までにする', () => {
+    const systems = systemsOfPages([[2, 2]])
+    const layout = layoutOf(6, [], [])
+    expect(alignSystems(systems, layout, 6).map((alignment) => alignment.range)).toEqual([
+      range(1, 2),
+      range(3, 6),
+    ])
+  })
+
+  test('推定のページで枚数が多すぎて，ページの小節を使い切った後の段は推せない（null）', () => {
+    const systems = systemsOfPages([[2, 2, 2]])
+    const layout = layoutOf(3, [], [])
+    expect(alignSystems(systems, layout, 3).map((alignment) => alignment.range)).toEqual([
+      range(1, 2),
+      range(3, 3),
+      null,
+    ])
+  })
+
+  test('推定のページで小節線が見つからない段が 1 つなら，前は頭から，後ろは最後から数え，間の小節を当てる', () => {
+    // 1〜3・（4〜7）・8〜10．MusicXML は段の改行が無く，段の数が合わない
+    const systems = systemsOfPages([[3, null, 3]])
+    const layout = layoutOf(10, [], [])
+    expect(alignSystems(systems, layout, 10)).toEqual([
+      { range: range(1, 3), method: 'estimated' },
+      { range: range(4, 7), method: 'estimated' },
+      { range: range(8, 10), method: 'estimated' },
+    ])
+  })
+
+  test('小節線が見つからない段の前で数え違いがあっても，後ろの段はページの最後から数えるためずれない', () => {
+    // 1 段目を 1 枚多く数えた．後ろの段は 8〜10 のまま
+    const systems = systemsOfPages([[4, null, 3]])
+    const layout = layoutOf(10, [], [])
+    expect(alignSystems(systems, layout, 10).map((alignment) => alignment.range)).toEqual([
+      range(1, 4),
+      range(5, 7),
+      range(8, 10),
+    ])
+  })
+
+  test('推定のページで小節線が見つからない段が 2 つ以上なら，その間の段は推せない（null）', () => {
+    const systems = systemsOfPages([[2, null, 2, null, 2]])
+    const layout = layoutOf(12, [], [])
+    expect(alignSystems(systems, layout, 12).map((alignment) => alignment.range)).toEqual([
+      range(1, 2),
+      null,
+      null,
+      null,
+      range(11, 12),
+    ])
+  })
+
+  test('推定のページの最後の段で小節線が見つからなければ，前の段の後ろからページの最後までを当てる', () => {
+    const systems = systemsOfPages([[3, null]])
+    const layout = layoutOf(7, [], [])
+    expect(alignSystems(systems, layout, 7).map((alignment) => alignment.range)).toEqual([
+      range(1, 3),
+      range(4, 7),
+    ])
+  })
+
+  test('ページの数が合わなければ，ページごとなら段の数が合っても楽譜全体を 1 ページとして推定する', () => {
+    // PDF は 2 ページだが MusicXML にはページの改行が無い
+    const systems = systemsOfPages([[3], [3]])
+    const layout = layoutOf(6, [4], [])
+    expect(alignSystems(systems, layout, 6)).toEqual([
+      { range: range(1, 3), method: 'estimated' },
+      { range: range(4, 6), method: 'estimated' },
+    ])
+  })
+
+  test('ページの数が合わず全体を推定するとき，最後の段は楽譜の最後の小節までにする', () => {
+    const systems = systemsOfPages([[2], [2]])
+    const layout = layoutOf(7, [], [3, 5])
+    expect(alignSystems(systems, layout, 7).map((alignment) => alignment.range)).toEqual([
+      range(1, 2),
+      range(3, 7),
+    ])
+  })
+
+  test('小節 1 のページの改行は，ページを増やさない', () => {
+    const systems = systemsOfPages([[2], [2]])
+    const layout = layoutOf(4, [], [1, 3])
+    expect(alignSystems(systems, layout, 4)).toEqual([
+      { range: range(1, 2), method: 'xml' },
+      { range: range(3, 4), method: 'xml' },
+    ])
+  })
+
+  test('MusicXML の改行が読めなかった（null）ときは，楽譜全体を推定する', () => {
+    const systems = systemsOfPages([[2, 2]])
+    expect(alignSystems(systems, null, 4)).toEqual([
+      { range: range(1, 2), method: 'estimated' },
+      { range: range(3, 4), method: 'estimated' },
+    ])
+  })
+
+  test('MusicXML の改行の小節の数が楽譜の小節の数と違えば，楽譜全体を推定する', () => {
+    const systems = systemsOfPages([[2, 2]])
+    const layout = layoutOf(5, [3], [])
+    expect(alignSystems(systems, layout, 4)).toEqual([
+      { range: range(1, 2), method: 'estimated' },
+      { range: range(3, 4), method: 'estimated' },
+    ])
+  })
+
+  test('ページの番号を読めない段の画像があれば，楽譜全体を推定する', () => {
+    const systems: CropSystem[] = [
+      barsSystem(1, 1, 1, 2),
+      { kind: 'bars', systemImage: 'systems/other.png', firstImageNumber: 3, lastImageNumber: 4 },
+    ]
+    const layout = layoutOf(4, [3], [])
+    expect(alignSystems(systems, layout, 4)).toEqual([
+      { range: range(1, 2), method: 'estimated' },
+      { range: range(3, 4), method: 'estimated' },
+    ])
+  })
+
+  test('小節の数が 0 なら，どの段も推せない', () => {
+    const systems = systemsOfPages([[2, 2]])
+    expect(alignSystems(systems, layoutOf(0, [], []), 0).map((a) => a.range)).toEqual([null, null])
+  })
+
+  test('段が無ければ空', () => {
+    expect(alignSystems([], layoutOf(3, [], []), 3)).toEqual([])
+  })
+})
+
+describe('systemBreakSourceIndexes', () => {
+  test('段ごとの範囲の最初の小節を，0 始まりの通し番号にする', () => {
+    expect(systemBreakSourceIndexes([range(1, 3), range(4, 6)])).toEqual([0, 3])
+  })
+
+  test('推せない段（null）では改行しない', () => {
+    expect(systemBreakSourceIndexes([range(1, 3), null, range(8, 9)])).toEqual([0, 7])
+  })
+
+  test('同じ小節で始まる段が重なっても 1 つにし，昇順に並べる', () => {
+    expect(systemBreakSourceIndexes([range(5, 6), range(1, 4), range(5, 5)])).toEqual([0, 4])
+  })
+
+  test('段が無ければ空', () => {
+    expect(systemBreakSourceIndexes([])).toEqual([])
+  })
+})
+
+/** 小節の表示位置（上端だけを指定する） */
+function boxAt(sourceIndex: number, topPx: number): MeasureBox {
+  return { sourceIndex, leftPx: sourceIndex * 10, topPx, widthPx: 10, heightPx: 50 }
+}
+
+describe('rowStartSourceIndexes', () => {
+  test('上端の位置が変わった所を段の始まりとする', () => {
+    const boxes = [boxAt(0, 0), boxAt(1, 0), boxAt(2, 100), boxAt(3, 100), boxAt(4, 200)]
+    expect(rowStartSourceIndexes(boxes)).toEqual([0, 2, 4])
+  })
+
+  test('小節が楽譜の順に並んでいなくても，楽譜の順に並べて調べる', () => {
+    const boxes = [boxAt(2, 100), boxAt(0, 0), boxAt(1, 0)]
+    expect(rowStartSourceIndexes(boxes)).toEqual([0, 2])
+  })
+
+  test('上端の差が 1px 以内なら同じ段とみなす', () => {
+    expect(rowStartSourceIndexes([boxAt(0, 0), boxAt(1, 1)])).toEqual([0])
+  })
+
+  test('上端の差が 1px を超えれば別の段とみなす', () => {
+    expect(rowStartSourceIndexes([boxAt(0, 0), boxAt(1, 1.5)])).toEqual([0, 1])
+  })
+
+  test('小節が無ければ空', () => {
+    expect(rowStartSourceIndexes([])).toEqual([])
+  })
+})
+
+describe('hasUnplannedRowStarts', () => {
+  test('描いた段の始まりがどれも範囲の最初の小節なら，折り返していない', () => {
+    expect(hasUnplannedRowStarts([0, 3], [range(1, 3), range(4, 6)])).toBe(false)
+  })
+
+  test('範囲の途中で段が始まっていれば，折り返している', () => {
+    expect(hasUnplannedRowStarts([0, 1, 3], [range(1, 3), range(4, 6)])).toBe(true)
+  })
+
+  test('範囲の最後の小節で段が始まっていても，折り返している', () => {
+    expect(hasUnplannedRowStarts([0, 2], [range(1, 3)])).toBe(true)
+  })
+
+  test('推せない段（null）の小節での折り返しは数えない', () => {
+    // 4〜7 小節目は推せない段．そこで段が始まっても改行を指定していない
+    expect(hasUnplannedRowStarts([0, 4, 5], [range(1, 3), null, range(8, 9)])).toBe(false)
+  })
+
+  test('最後の段より後の小節での折り返しは数えない', () => {
+    expect(hasUnplannedRowStarts([0, 3, 6], [range(1, 3)])).toBe(false)
+  })
+
+  test('段の始まりが無ければ，折り返していない', () => {
+    expect(hasUnplannedRowStarts([], [range(1, 3)])).toBe(false)
+  })
+})
+
+describe('systemIndexOfBar', () => {
+  test('小節が入っている段の添字を返す', () => {
+    expect(systemIndexOfBar([range(1, 3), range(4, 6)], 5)).toBe(1)
+  })
+
+  test('範囲の最初・最後の小節も，その段に入る', () => {
+    const ranges = [range(1, 3), range(4, 6)]
+    expect([systemIndexOfBar(ranges, 4), systemIndexOfBar(ranges, 3)]).toEqual([1, 0])
+  })
+
+  test('推せない段（null）を飛ばして探す', () => {
+    expect(systemIndexOfBar([null, range(1, 2)], 2)).toBe(1)
+  })
+
+  test('範囲が重なるときは，最初の段を返す', () => {
+    expect(systemIndexOfBar([range(1, 4), range(3, 5)], 3)).toBe(0)
+  })
+
+  test('どの段にも入っていなければ null', () => {
+    expect(systemIndexOfBar([range(1, 3), null], 4)).toBeNull()
+  })
+})
+
+describe('barOfStep', () => {
+  test('再生位置がある小節の番号（1 始まり）を返す', () => {
+    expect(barOfStep(scoreOfOrder([0, 1, 2]), 2)).toBe(3)
+  })
+
+  test('繰り返しで 2 度目に通る位置も，楽譜上の小節の番号を返す', () => {
+    // 再生順: 1 2 1 2 3 小節目
+    expect(barOfStep(scoreOfOrder([0, 1, 0, 1, 2]), 3)).toBe(2)
+  })
+
+  test('範囲外の添字なら null', () => {
+    const score = scoreOfOrder([0, 1])
+    expect([barOfStep(score, 2), barOfStep(score, -1)]).toEqual([null, null])
+  })
+})
+
+describe('systemIndexAtLine', () => {
+  test('上端が線より上にある段のうち，最後のものを返す', () => {
+    expect(systemIndexAtLine([0, 300, 600, 900], 650)).toBe(2)
+  })
+
+  test('上端が線と同じ段は，線にかかっているとみなす', () => {
+    expect(systemIndexAtLine([0, 300, 600], 300)).toBe(1)
+  })
+
+  test('どの段も線より下なら 0', () => {
+    expect(systemIndexAtLine([100, 400], 50)).toBe(0)
+  })
+
+  test('最後の段より下に線があれば，最後の段', () => {
+    expect(systemIndexAtLine([0, 300], 5000)).toBe(1)
+  })
+
+  test('段が無ければ null', () => {
+    expect(systemIndexAtLine([], 100)).toBeNull()
+  })
+})
+
 describe('samplesLibraryPaths', () => {
   test('samples/ 直下の PDF と変換した MusicXML を，PDF → MusicXML の順に返す', () => {
     const index = {
       pdfs: ['きらり.pdf', 'Prema.pdf'],
       scores: ['claude/きらり.mxl'],
-      works: [{ name: 'きらり', hasCropIndex: true, barImages: ['n1-p1-s1-b1.png'] }],
+      works: [{ name: 'きらり', hasCropIndex: true }],
     }
     expect(samplesLibraryPaths(index)).toEqual(['きらり.pdf', 'Prema.pdf', 'claude/きらり.mxl'])
   })

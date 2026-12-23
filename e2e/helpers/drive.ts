@@ -13,6 +13,10 @@ import { fixturePath } from './notation.ts'
 /** 仮の OAuth クライアント ID */
 export const FAKE_CLIENT_ID = '000000000000-fake-for-e2e.apps.googleusercontent.com'
 
+/** アプリに組み込まれていることにする，仮の OAuth クライアント ID（FAKE_CLIENT_ID とは別の値） */
+export const FAKE_EMBEDDED_CLIENT_ID =
+  '111111111111-fake-embedded-for-e2e.apps.googleusercontent.com'
+
 /** 仮の楽譜のフォルダの ID */
 export const FAKE_ROOT_ID = 'fakeRootFolder_e2e_0001'
 
@@ -30,13 +34,14 @@ export type FakeGisMode = 'ok' | 'popup_closed' | 'denied'
 
 /**
  * 偽物の GIS．requestAccessToken が呼ばれると，window.__fakeGisMode に従って callback か error_callback を呼ぶ．
- * 渡すトークンは呼ばれるたびに番号が増える（fake-token-1，fake-token-2…）．呼ばれた数と求められた権限を
- * window.__fakeGisRequests・window.__fakeGisScope に残す
+ * 渡すトークンは呼ばれるたびに番号が増える（fake-token-1，fake-token-2…）．呼ばれた数・求められた権限・
+ * 渡されたクライアント ID を window.__fakeGisRequests・window.__fakeGisScope・window.__fakeGisClientId に残す
  */
 const FAKE_GIS_SCRIPT = `
 window.google = { accounts: { oauth2: {
   initTokenClient(config) {
     window.__fakeGisScope = config.scope
+    window.__fakeGisClientId = config.client_id
     return {
       requestAccessToken() {
         window.__fakeGisRequests = (window.__fakeGisRequests || 0) + 1
@@ -296,6 +301,47 @@ export async function fakeGisScope(page: Page): Promise<string | null> {
     const scope: unknown = Reflect.get(window, '__fakeGisScope')
     return typeof scope === 'string' ? scope : null
   })
+}
+
+/** 偽物の GIS に渡されたクライアント ID */
+export async function fakeGisClientId(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const clientId: unknown = Reflect.get(window, '__fakeGisClientId')
+    return typeof clientId === 'string' ? clientId : null
+  })
+}
+
+/** ホーム画面のモジュール（開発サーバーが配信するもの．更新の時刻等の付いたアドレスも含む） */
+const HOME_SCREEN_MODULE = /\/src\/screens\/home\/HomeScreen\.tsx(\?.*)?$/
+
+/** ホーム画面のモジュールの中で，組み込みのクライアント ID を読んでいるところ */
+const EMBEDDED_CLIENT_ID_EXPRESSION = 'import.meta.env.VITE_GOOGLE_CLIENT_ID'
+
+/**
+ * クライアント ID がアプリに組み込まれている状態にする（この後に読み込む画面から効く．page.goto か reload の前に呼ぶ）．
+ * e2e 用のサーバーは組み込みなしで動くため，配信されたホーム画面のモジュールの，環境変数を読むところだけを
+ * 仮の ID に差し替える（組み込みありのサーバーを別に立てなくて済むように）
+ */
+export async function embedFakeClientId(page: Page): Promise<void> {
+  await page.route(HOME_SCREEN_MODULE, async (route) => {
+    const source = await (await route.fetch()).text()
+    if (!source.includes(EMBEDDED_CLIENT_ID_EXPRESSION)) {
+      throw new Error(`HomeScreen.tsx に ${EMBEDDED_CLIENT_ID_EXPRESSION} がありません`)
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/javascript',
+      body: source.replaceAll(
+        EMBEDDED_CLIENT_ID_EXPRESSION,
+        JSON.stringify(FAKE_EMBEDDED_CLIENT_ID),
+      ),
+    })
+  })
+}
+
+/** embedFakeClientId をやめ，組み込みなしに戻す（この後に読み込む画面から効く） */
+export async function removeEmbeddedClientId(page: Page): Promise<void> {
+  await page.unroute(HOME_SCREEN_MODULE)
 }
 
 /** 「ドライブと同期」ボタン */

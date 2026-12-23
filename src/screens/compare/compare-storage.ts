@@ -1,4 +1,4 @@
-// 比較ページの曲ごとの状態（ずらし量・メモ・手で選んだ対応）を localStorage に保存する．
+// 比較ページの曲ごとの状態（手で選んだ対応）を localStorage に保存する．
 import { parseCompareState } from '../../domain/score-compare.ts'
 import type { CompareState } from '../../domain/score-compare.ts'
 

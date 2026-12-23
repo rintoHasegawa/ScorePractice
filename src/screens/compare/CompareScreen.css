@@ -1,23 +1,25 @@
-/* 開発用の比較ページ（上に PDF の小節の画像，下に MusicXML の楽譜，右にメモと書き出し） */
+/* 開発用の比較ページ（上に細い帯，その下の左に PDF の段の画像，右に MusicXML の楽譜） */
 .compare-screen {
   display: flex;
   flex-direction: column;
   height: 100vh;
   box-sizing: border-box;
-  padding: 8px 12px;
-  gap: 8px;
+  padding: 4px 8px;
+  gap: 4px;
 }
 
 .compare-screen__header {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 4px 12px;
+  font-size: 0.85rem;
 }
 
 .compare-screen__title {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: 0.95rem;
 }
 
 .compare-screen__field {
@@ -26,84 +28,71 @@
   gap: 4px;
 }
 
+.compare-screen__header button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 8px;
+}
+
+.compare-screen__status {
+  color: #b45309;
+}
+
 .compare-screen__error {
   margin: 0;
   color: #b91c1c;
 }
 
+/* 左右を半々に分け，それぞれの中でスクロールする */
 .compare-screen__body {
-  display: flex;
+  display: grid;
   flex: 1;
+  grid-template-columns: 1fr 1fr;
   min-height: 0;
-  gap: 12px;
-}
-
-.compare-screen__main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
   gap: 8px;
 }
 
-.compare-screen__nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.compare-screen__nav button,
-.compare-screen__side button {
-  min-width: 48px;
-  min-height: 48px;
-  padding: 0 12px;
-}
-
-.compare-screen__bar-input input {
-  width: 5em;
-  margin: 0 4px;
-}
-
-.compare-screen__offset {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* 上の段（PDF の画像）．画像が大きくても下の楽譜の場所を残す */
+/* 左（PDF の段の画像）．offsetTop をこの要素から測るため position を付ける */
 .compare-screen__pdf {
-  flex: 0 0 auto;
-  max-height: 45%;
-  overflow: auto;
+  position: relative;
+  min-width: 0;
+  overflow-y: auto;
   border: 1px solid #d0d7de;
-  padding: 4px;
+}
+
+.compare-screen__system {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 2px 4px 6px;
+  border: 0;
+  border-left: 4px solid transparent;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.compare-screen__system--current {
+  border-left-color: #2563eb;
+  background: #eff6ff;
 }
 
 .compare-screen__caption {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 0 0 4px;
-  font-size: 0.85rem;
-  color: #57606a;
-}
-
-.compare-screen__bar-image {
   display: block;
-  max-width: 100%;
-  max-height: 32vh;
-  margin: 0 auto;
+  font-size: 0.8rem;
+  color: #57606a;
 }
 
 .compare-screen__system-image {
   display: block;
   max-width: 100%;
-  margin: 8px auto 0;
+  margin: 0 auto;
 }
 
 .compare-screen__notice {
   margin: 0;
+  padding: 4px;
 }
 
 .compare-screen__command {
@@ -116,70 +105,14 @@
   user-select: all;
 }
 
-.compare-screen__tiles {
-  margin-top: 4px;
-  font-size: 0.85rem;
-}
-
-.compare-screen__tiles a {
-  margin-right: 8px;
-}
-
-/* 下の段（MusicXML の楽譜）．NotationViewer は高さいっぱいに広がり，中でスクロールする */
+/* 右（MusicXML の楽譜）．NotationViewer は高さいっぱいに広がり，中でスクロールする */
 .compare-screen__notation {
-  flex: 1;
+  min-width: 0;
   min-height: 0;
   border: 1px solid #d0d7de;
 }
 
-.compare-screen__side {
-  display: flex;
-  flex: 0 0 320px;
-  flex-direction: column;
-  gap: 12px;
-  overflow-y: auto;
-}
-
-.compare-screen__note {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.compare-screen__note textarea {
-  font: inherit;
-  resize: vertical;
-}
-
-.compare-screen__heading {
-  margin: 0 0 4px;
-  font-size: 1rem;
-}
-
-.compare-screen__offset-list {
-  margin: 0;
-  padding-left: 1.2em;
-}
-
-.compare-screen__offset-list button {
-  margin-left: 8px;
-}
-
-.compare-screen__actions {
-  display: flex;
-  gap: 8px;
-}
-
-.compare-screen__status {
-  margin: 4px 0 0;
-  font-size: 0.85rem;
-}
-
-.compare-screen__report {
-  margin: 4px 0 0;
-  padding: 6px;
-  background: #f6f8fa;
-  font-size: 0.85rem;
-  white-space: pre-wrap;
-  word-break: break-all;
+/* 長い曲名で帯が太らないよう，選択欄の幅を抑える */
+.compare-screen__field select {
+  max-width: 14em;
 }

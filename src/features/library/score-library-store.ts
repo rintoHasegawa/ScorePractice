@@ -571,10 +571,15 @@ export function saveAppSettings(settings: AppSettings): Promise<void> {
   })
 }
 
-/** Google ドライブとの同期の設定を読み出す（まだ設定していない・形が違えば null） */
-export function loadDriveSyncSettings(): Promise<DriveSyncSettings | null> {
+/**
+ * Google ドライブとの同期の設定を読み出す（まだ設定していない・形が違えば null）
+ * @param embeddedClientId アプリに組み込まれたクライアント ID（保存されていた ID より優先する．無ければ null）
+ */
+export function loadDriveSyncSettings(
+  embeddedClientId: string | null,
+): Promise<DriveSyncSettings | null> {
   return run(false, async (db) =>
-    parseDriveSyncSettings(await db.get('appSettings', DRIVE_SYNC_SETTINGS_KEY)),
+    parseDriveSyncSettings(await db.get('appSettings', DRIVE_SYNC_SETTINGS_KEY), embeddedClientId),
   )
 }
 

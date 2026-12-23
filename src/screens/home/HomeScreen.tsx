@@ -5,6 +5,7 @@
 // 各行の右端のメニューボタンから開く．
 import { useEffect, useState } from 'react'
 import { AppError } from '../../domain/app-error.ts'
+import { embeddedDriveClientIdOf } from '../../domain/drive-sync.ts'
 import type { DriveSyncSettings } from '../../domain/drive-sync.ts'
 import { SCORE_FILE_KIND_LABELS, scoreFileProblemOf } from '../../domain/score-file.ts'
 import type { ScoreFileKind } from '../../domain/score-file.ts'
@@ -49,6 +50,9 @@ import ImportReviewDialog from './ImportReviewDialog.tsx'
 import RenameDialog from './RenameDialog.tsx'
 import ScoreActionsDialog from './ScoreActionsDialog.tsx'
 import './HomeScreen.css'
+
+/** アプリに組み込まれた OAuth クライアント ID（組み込まれていなければ null） */
+const EMBEDDED_CLIENT_ID = embeddedDriveClientIdOf(import.meta.env.VITE_GOOGLE_CLIENT_ID)
 
 /** 一覧の読み込みの状態 */
 type ListState =
@@ -254,7 +258,7 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
 
   useEffect(() => {
     let isActive = true
-    loadDriveSyncSettings().then(
+    loadDriveSyncSettings(EMBEDDED_CLIENT_ID).then(
       (settings) => {
         if (isActive) setDriveSettings(settings)
       },
@@ -683,6 +687,7 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
       {dialog?.kind === 'drive-settings' && (
         <DriveSettingsDialog
           current={driveSettings ?? null}
+          embeddedClientId={EMBEDDED_CLIENT_ID}
           submitLabel={dialog.startsSync ? '保存して同期' : '保存'}
           onSave={(settings) => handleDriveSettingsSaved(settings, dialog.startsSync)}
           onCancel={() => setDialog(null)}

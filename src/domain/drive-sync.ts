@@ -16,6 +16,20 @@ export interface DriveSyncSettings {
 /** OAuth クライアント ID の末尾（Google Cloud が発行する ID は必ずこれで終わる） */
 const CLIENT_ID_SUFFIX = '.apps.googleusercontent.com'
 
+/** OAuth クライアント ID の形（末尾が決まっていて，空白を含まない）かを確かめる */
+function isClientId(text: string): boolean {
+  return text.endsWith(CLIENT_ID_SUFFIX) && !/\s/.test(text)
+}
+
+/**
+ * ビルド時の環境変数の値から，アプリに組み込まれた OAuth クライアント ID を決める（前後の空白は除く）．
+ * 未設定・空文字と，クライアント ID の形でない値は null（組み込みなし．利用者が設定のダイアログで入れる）
+ */
+export function embeddedDriveClientIdOf(envValue: string | undefined): string | null {
+  const clientId = envValue?.trim() ?? ''
+  return isClientId(clientId) ? clientId : null
+}
+
 /** ドライブのファイル・フォルダの ID に使われる文字だけの並び（短すぎるものは ID とみなさない） */
 const DRIVE_ID_PATTERN = /^[A-Za-z0-9_-]{10,}$/
 
@@ -58,7 +72,7 @@ export function checkDriveSyncSettingsInput(
   const clientIdMessage =
     clientId.length === 0
       ? 'OAuth クライアント ID を入力してください．'
-      : !clientId.endsWith(CLIENT_ID_SUFFIX) || /\s/.test(clientId)
+      : !isClientId(clientId)
         ? `OAuth クライアント ID は「${CLIENT_ID_SUFFIX}」で終わる文字列です．Google Cloud の「認証情報」からコピーし直してください．`
         : null
   const folderMessage =
@@ -73,11 +87,18 @@ export function checkDriveSyncSettingsInput(
   return { isValid: true, settings: { clientId, folderId } }
 }
 
-/** 保存されていた値を同期の設定として検査する．形が違えば null（設定が済んでいないものとして扱う） */
-export function parseDriveSyncSettings(value: unknown): DriveSyncSettings | null {
+/**
+ * 保存されていた値を同期の設定として検査する．形が違えば null（設定が済んでいないものとして扱う）
+ * @param embeddedClientId アプリに組み込まれたクライアント ID．あれば，保存されていた ID より優先する（保存されていた ID は問わない）
+ */
+export function parseDriveSyncSettings(
+  value: unknown,
+  embeddedClientId: string | null = null,
+): DriveSyncSettings | null {
   if (typeof value !== 'object' || value === null) return null
   const source: Partial<Record<keyof DriveSyncSettings, unknown>> = value
-  const { clientId, folderId } = source
+  const { folderId } = source
+  const clientId = embeddedClientId ?? source.clientId
   if (typeof clientId !== 'string' || typeof folderId !== 'string') return null
   const check = checkDriveSyncSettingsInput(clientId, folderId)
   return check.isValid ? check.settings : null

@@ -59,14 +59,15 @@ const POPUP_FAILED_MESSAGE =
   'Google のログインの画面を開けませんでした．ブラウザがポップアップを止めていないか確かめて，もう一度「ドライブと同期」を押してください．'
 const POPUP_CLOSED_MESSAGE =
   'Google へのログインが終わる前に，ログインの画面が閉じられました．もう一度「ドライブと同期」を押してください．' +
-  'ログインの画面にエラーが出る場合は，「ドライブの設定」の OAuth クライアント ID と，Google Cloud の「承認済みの JavaScript 生成元」を確かめてください．'
+  'ログインの画面にエラーが出る場合は，Google Cloud の設定（使った Google アカウントがテストユーザーに入っているか，' +
+  'OAuth クライアント ID と「承認済みの JavaScript 生成元」が正しいか）を確かめるか，アプリの管理者に知らせてください．'
 const ACCESS_DENIED_MESSAGE =
   'Google ドライブを読む許可が得られませんでした．もう一度「ドライブと同期」を押し，ログインの画面で許可してください．'
 const SCOPE_MISSING_MESSAGE =
   'Google ドライブのファイルを読む許可が付いていませんでした．もう一度「ドライブと同期」を押し，ログインの画面でドライブの読み取りにチェックを入れて許可してください．'
 const CLIENT_ID_MESSAGE =
-  'Google へのログインに失敗しました．「ドライブの設定」の OAuth クライアント ID が正しいか，' +
-  'Google Cloud の「承認済みの JavaScript 生成元」にこのアプリのアドレスが入っているかを確かめてください．'
+  'Google へのログインに失敗しました．OAuth クライアント ID が正しいか，' +
+  'Google Cloud の「承認済みの JavaScript 生成元」にこのアプリのアドレスが入っているかを確かめるか，アプリの管理者に知らせてください．'
 
 /** 読み込み中・読み込み済みの GIS（失敗したら null に戻し，次に呼ばれたとき読み込み直す） */
 let gisLoading: Promise<GisOAuth2> | null = null
