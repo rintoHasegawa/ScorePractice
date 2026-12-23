@@ -2,10 +2,11 @@ import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { chooseMusicXml, fixturePath } from './helpers/notation.ts'
 import type { InlineFile } from './helpers/notation.ts'
-import { renderCountOf } from './helpers/practice.ts'
+import { renderCountOf, settingsParts } from './helpers/practice.ts'
 
 // 練習モードの楽譜の表示（SPEC_01「練習モード > 楽譜の表示」「繰り返し記号」，
 // SPEC_02「楽譜表示（練習モード）」「エラーの扱い」）を確かめる．
+// 宙で終わるグリッサンドの波線（SPEC_01「楽譜の表示」のグリッサンドの線）もここで確かめる．
 // 再生パネルとカーソル（ステップ 5）や，画面の細かい配置には依存しない．
 // 楽譜は src/test-fixtures/ の自作のもの（scripts/generate-test-musicxml.py で生成）を使う．
 
@@ -208,6 +209,216 @@ test.describe('画面の幅・向きの変化', () => {
     await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
     await expect(mode).toHaveAttribute('data-status', 'loaded')
     await expect(mode).toHaveAttribute('data-measure-order', '0,1,2,3,1,2,4,5')
+  })
+})
+
+/** 宙で終わるグリッサンドの波線（OSMD の SVG に描き足した path） */
+const FLOATING_GLISSANDO = 'svg path.notation-floating-glissando'
+
+/** 画面上の点（CSS ピクセル） */
+interface ScreenPoint {
+  x: number
+  y: number
+}
+
+/** 波線の両端（画面上の点．描き始めと描き終わり） */
+interface LineEnds {
+  start: ScreenPoint
+  end: ScreenPoint
+}
+
+/** 符頭（休符を含む）の画面上の位置 */
+interface HeadBox {
+  left: number
+  right: number
+  centerY: number
+}
+
+/** 描かれた宙で終わるグリッサンドの波線の両端（描かれた順） */
+async function floatingLinesOf(viewer: Locator): Promise<LineEnds[]> {
+  return viewer.locator(FLOATING_GLISSANDO).evaluateAll((paths) =>
+    paths.map((element) => {
+      // path の座標は SVG の座標なので，画面上の点に直す
+      const path = element as SVGPathElement
+      const matrix = path.getScreenCTM()
+      if (matrix === null) throw new Error('波線が画面に置かれていません')
+      const toScreen = (length: number) => {
+        const point = path.getPointAtLength(length).matrixTransform(matrix)
+        return { x: point.x, y: point.y }
+      }
+      return { start: toScreen(0), end: toScreen(path.getTotalLength()) }
+    }),
+  )
+}
+
+/** 上の段（右手）の符頭（休符を含む）の位置．OSMD は上の段から，小節の順に描く */
+async function upperHeadsOf(viewer: Locator, count: number): Promise<HeadBox[]> {
+  const heads = await viewer.locator('.vf-notehead').evaluateAll((elements) =>
+    elements.map((element) => {
+      const box = element.getBoundingClientRect()
+      return { left: box.left, right: box.right, centerY: box.top + box.height / 2 }
+    }),
+  )
+  return heads.slice(0, count)
+}
+
+test.describe('宙で終わるグリッサンドの線', () => {
+  /**
+   * glissando-octave-shift.musicxml の上の段の符頭の並び:
+   * 1 小節目 E7（15ma．書かれた E5）・休符，2 小節目 C6（8va．書かれた C5）・休符，3 小節目 G4，4 小節目 C5
+   */
+  const HEAD = { m1Note: 0, m1Rest: 1, m2Note: 2, m2Rest: 3, m3Note: 4, m4Note: 5 } as const
+
+  /** 高さを比べる許容の幅（五線の間隔に対する割合） */
+  const HEIGHT_TOLERANCE_SPACES = 0.2
+
+  /** オクターブ記号の楽譜を開き，波線と上の段の符頭と五線の間隔（px）を取り出す */
+  async function octaveShiftLines(page: Page): Promise<{
+    lines: LineEnds[]
+    heads: HeadBox[]
+    staffSpacePx: number
+  }> {
+    await openAndWaitLoaded(page, 'glissando-octave-shift.musicxml')
+    const { viewer } = practice(page)
+    await expect(viewer.locator(FLOATING_GLISSANDO)).toHaveCount(3)
+    const heads = await upperHeadsOf(viewer, 6)
+    const g4 = heads[HEAD.m3Note]
+    const c5 = heads[HEAD.m4Note]
+    if (g4 === undefined || c5 === undefined) throw new Error('符頭が足りません')
+    // G4 と C5 は記号の無い所の音で，3 段（五線の間隔の 1.5 倍）離れて描かれる
+    const staffSpacePx = (g4.centerY - c5.centerY) / 1.5
+    return { lines: await floatingLinesOf(viewer), heads, staffSpacePx }
+  }
+
+  /** 線 index の両端 */
+  function lineAt(lines: readonly LineEnds[], index: number): LineEnds {
+    const line = lines[index]
+    if (line === undefined) throw new Error(`${index} 本目の波線がありません`)
+    return line
+  }
+
+  /** 符頭 index */
+  function headAt(heads: readonly HeadBox[], index: number): HeadBox {
+    const head = heads[index]
+    if (head === undefined) throw new Error(`${index} 個目の符頭がありません`)
+    return head
+  }
+
+  test('宙で終わるグリッサンドの数だけ波線が描かれる（終わりの音があるものには描き足さない）', async ({
+    page,
+  }) => {
+    // glissando.musicxml は，宙で終わるもの 1 つ（2 小節目）と，終わりの音があるもの・組にならない start を含む
+    await openAndWaitLoaded(page, 'glissando.musicxml')
+    await expect(practice(page).viewer.locator(FLOATING_GLISSANDO)).toHaveCount(1)
+  })
+
+  test('宙で終わる下行（C6 → C5）の波線は，始まりの音符の右から下へ向かう', async ({ page }) => {
+    await openAndWaitLoaded(page, 'glissando.musicxml')
+    const [line] = await floatingLinesOf(practice(page).viewer)
+    expect(line === undefined ? null : line.end.y > line.start.y && line.end.x > line.start.x).toBe(
+      true,
+    )
+  })
+
+  test('波線は，始まりの音符の右から，音符と同じ高さで描き始める', async ({ page }) => {
+    const { lines, heads, staffSpacePx } = await octaveShiftLines(page)
+    const pairs = [
+      [0, HEAD.m1Note],
+      [1, HEAD.m2Note],
+      [2, HEAD.m3Note],
+    ] as const
+    for (const [lineIndex, headIndex] of pairs) {
+      const { start } = lineAt(lines, lineIndex)
+      const head = headAt(heads, headIndex)
+      expect(start.x).toBeGreaterThan(head.right - 1)
+      expect(Math.abs(start.y - head.centerY)).toBeLessThan(staffSpacePx * HEIGHT_TOLERANCE_SPACES)
+    }
+  })
+
+  test('15ma の中の始まりの音符は，書かれた高さ（E7 は E5．G4 の 2.5 間上）に描かれる', async ({
+    page,
+  }) => {
+    // 下の「終わりの高さ」のテストの前提（OSMD が 15ma の区間をずらして描いていること）を確かめる
+    const { heads, staffSpacePx } = await octaveShiftLines(page)
+    const offset = headAt(heads, HEAD.m3Note).centerY - headAt(heads, HEAD.m1Note).centerY
+    expect(offset / staffSpacePx).toBeCloseTo(2.5, 0)
+  })
+
+  test('15ma の中の E7 → D6 は，書かれた E5 から D4（G4 の 1.5 間下）へ向かって描く', async ({
+    page,
+  }) => {
+    const { lines, heads, staffSpacePx } = await octaveShiftLines(page)
+    const d4 = headAt(heads, HEAD.m3Note).centerY + 1.5 * staffSpacePx
+    expect(Math.abs(lineAt(lines, 0).end.y - d4)).toBeLessThan(
+      staffSpacePx * HEIGHT_TOLERANCE_SPACES,
+    )
+  })
+
+  test('8va の中の C6 → Bb6 は，書かれた C5 から B5（変化記号は位置を変えない．C5 の 3 段上）へ向かって描く', async ({
+    page,
+  }) => {
+    const { lines, heads, staffSpacePx } = await octaveShiftLines(page)
+    const b5 = headAt(heads, HEAD.m4Note).centerY - 3 * staffSpacePx
+    expect(Math.abs(lineAt(lines, 1).end.y - b5)).toBeLessThan(
+      staffSpacePx * HEIGHT_TOLERANCE_SPACES,
+    )
+  })
+
+  test('記号の無い所の G4 → C4 は，C4（G4 の 2 間下）へ向かって描く', async ({ page }) => {
+    const { lines, heads, staffSpacePx } = await octaveShiftLines(page)
+    const c4 = headAt(heads, HEAD.m3Note).centerY + 2 * staffSpacePx
+    expect(Math.abs(lineAt(lines, 2).end.y - c4)).toBeLessThan(
+      staffSpacePx * HEIGHT_TOLERANCE_SPACES,
+    )
+  })
+
+  test('線の右端は，同じ段で次に置かれた休符の手前', async ({ page }) => {
+    const { lines, heads } = await octaveShiftLines(page)
+    expect([
+      lineAt(lines, 0).end.x < headAt(heads, HEAD.m1Rest).left,
+      lineAt(lines, 1).end.x < headAt(heads, HEAD.m2Rest).left,
+    ]).toEqual([true, true])
+  })
+
+  test('小節の最後の音符からの線の右端は，次の小節の音符より手前', async ({ page }) => {
+    const { lines, heads } = await octaveShiftLines(page)
+    expect(lineAt(lines, 2).end.x).toBeLessThan(headAt(heads, HEAD.m4Note).left)
+  })
+
+  test('線は，少なくとも五線の間隔の 1.5 倍の長さがある', async ({ page }) => {
+    const { lines, staffSpacePx } = await octaveShiftLines(page)
+    const widths = lines.map((line) => line.end.x - line.start.x)
+    expect(widths.every((width) => width >= staffSpacePx * 1.5 - 1)).toBe(true)
+  })
+
+  test('画面の幅が変わって描き直しても，波線は消えず，重ねて増えもしない', async ({ page }) => {
+    await openAndWaitLoaded(page, 'glissando-octave-shift.musicxml')
+    const { viewer } = practice(page)
+    await expect(viewer.locator(FLOATING_GLISSANDO)).toHaveCount(3)
+    const before = await renderCountOf(viewer)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+    await expect(viewer.locator(FLOATING_GLISSANDO)).toHaveCount(3)
+  })
+
+  test('楽譜の大きさを「大」に変えても波線が描かれ，大きさに合わせて長くなる', async ({ page }) => {
+    await openAndWaitLoaded(page, 'glissando-octave-shift.musicxml')
+    const { viewer } = practice(page)
+    const [beforeLine] = await floatingLinesOf(viewer)
+    const before = await renderCountOf(viewer)
+    const s = settingsParts(page)
+    await s.openSettingsButton.click()
+    const button = s.dialog.getByRole('button', { name: '楽譜の大きさ 大', exact: true })
+    await button.click()
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    await s.closeButton.click()
+    await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+    await expect(viewer.locator(FLOATING_GLISSANDO)).toHaveCount(3)
+    const [afterLine] = await floatingLinesOf(viewer)
+    const heightOf = (line: LineEnds | undefined) =>
+      line === undefined ? Number.NaN : line.end.y - line.start.y
+    // 1 小節目の線の上下の幅（E5 → D4 の 4 間分）が，「中」の 1.25 倍になる
+    expect(heightOf(afterLine) / heightOf(beforeLine)).toBeCloseTo(1.25, 1)
   })
 })
 

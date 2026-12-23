@@ -22,6 +22,8 @@
 - swing.musicxml: スウィング（8 分の 2:1．3 連符の小節・<straight/> での解除）
 - tremolo.musicxml: トレモロ（片手のオクターブ・片手の 3 音・両手・タイで続くもの・2 音の間のトレモロ）
 - glissando.musicxml: グリッサンド（終わりの音あり・宙で終わる下行・終わりと始まりを兼ねる音・組にならない start）
+- glissando-octave-shift.musicxml: 宙で終わるグリッサンドの波線の表示（15ma の中の下行・8va の中の上行（終わりは変化記号付き）・
+  記号の無い所の下行（小節の最後の音符））
 - triplets.musicxml: 3 連符（8 分・4 分・16 分）を含む小節（再生順の小節が重複しないことの確認用）
 - melody-and-piano.musicxml: 歌（1 段）＋ピアノ（2 段）の 2 パート．メロディ（C5〜A5）・右手（C4〜B4）・左手（C3 以下）で
   音の高さと数を分け，メロディだけが鳴る位置（1 小節目）とピアノだけが鳴る位置（2 小節目）を含む
@@ -647,6 +649,30 @@ def glissando_score() -> str:
     ])
 
 
+def octave_shift(shift_type: str, size: int) -> str:
+    """オクターブ記号（8va・15ma 等）．type="down" は，楽譜に鳴る高さより低く書く（音符の上に 8va・15ma を付ける）."""
+    return (f'<direction placement="above"><direction-type><octave-shift type="{shift_type}" '
+            f'size="{size}" number="1"/></direction-type><staff>1</staff></direction>')
+
+
+def glissando_octave_shift() -> str:
+    return tech_score_xml("Glissando Octave Shift", 120, [
+        # 15ma の中の宙で終わる下行（鳴る高さ E7 → D6．書かれた高さ E5 → D4）
+        {"right": [tech_raw(octave_shift("down", 15)),
+                   tech_note("E7", 24, notations=glissando("start", 1, end="D6")),
+                   tech_raw(octave_shift("stop", 15)), tech_rest(24)],
+         "left": rest_left()},
+        # 8va の中の宙で終わる上行（鳴る高さ C6 → Bb6．書かれた高さ C5 → B5）
+        {"right": [tech_raw(octave_shift("down", 8)),
+                   tech_note("C6", 24, notations=glissando("start", 1, end="Bb6")),
+                   tech_raw(octave_shift("stop", 8)), tech_rest(24)],
+         "left": rest_left()},
+        # オクターブ記号の無い所の宙で終わる下行（G4 → C4．小節の最後の音符）
+        {"right": [tech_note("G4", 48, notations=glissando("start", 1, end="C4"))], "left": rest_left()},
+        {"right": [tech_note("C5", 48)], "left": rest_left(), "right_barline": FINAL_BARLINE},
+    ])
+
+
 def triplets() -> str:
     return tech_score_xml("Triplets", 120, [
         # 8 分の 3 連符を 4 拍分
@@ -771,6 +797,7 @@ def main() -> None:
         "swing.musicxml": swing(),
         "tremolo.musicxml": tremolo_score(),
         "glissando.musicxml": glissando_score(),
+        "glissando-octave-shift.musicxml": glissando_octave_shift(),
         "triplets.musicxml": triplets(),
         "melody-and-piano.musicxml": melody_and_piano(),
         "piano-and-melody.musicxml": piano_and_melody(),

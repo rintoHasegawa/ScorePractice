@@ -9,8 +9,10 @@ import { buildPlaybackScore } from '../../domain/playback-score-builder.ts'
 import type { ScoreWalk } from '../../domain/playback-score-builder.ts'
 import type { PlaybackScore } from '../../domain/playback-score.ts'
 import type { XmlLayoutBreaks } from '../../domain/score-compare.ts'
+import { drawFloatingGlissandos } from './floating-glissandos.ts'
 import { readLayoutBreaks } from './layout-breaks.ts'
 import { readScoreMarks } from './score-marks.ts'
+import type { ScoreMarks } from './score-marks.ts'
 import { walkScore } from './score-walk.ts'
 
 /** 楽譜を開くときの指定 */
@@ -273,6 +275,8 @@ export function openNotation(
   let osmd: OpenSheetMusicDisplay | null = null
   /** OSMD が読んだ MusicXML の文字列（.mxl は展開した後のもの）．OSMD が読まない記号を直接読むために使う */
   let loadedXml: string | null = null
+  /** MusicXML から直接読んだ記号（読み込んだ後に決まる．描き終えるたびに，宙で終わるグリッサンドを描き足すのに使う） */
+  let marks: ScoreMarks | null = null
   const throwIfCancelled = () => {
     if (isCancelled) throw new NotationLoadCancelledError()
   }
@@ -310,7 +314,13 @@ export function openNotation(
         followCursor: false,
         // 別の楽譜を描くための裏の描画（Chromium 向けの高速化）は，1 曲ずつ開くこのアプリでは不要
         keepWarm: false,
-        onRender: options.onRender,
+        // OSMD が描かない宙で終わるグリッサンドを，描き終えるたび（描き直しを含む）に描き足してから知らせる
+        onRender: () => {
+          if (osmd !== null && marks !== null) {
+            drawFloatingGlissandos(osmd, container, marks, OSMD_UNIT_PX)
+          }
+          options.onRender()
+        },
         // OSMD は読み込んだ XML（.mxl は展開後）をここに渡してから読む．書き換えずに控えだけ取る
         onXMLRead: (xml: string) => {
           loadedXml = xml
@@ -337,6 +347,7 @@ export function openNotation(
             'MuseScore で開けるか確かめて，書き出し直してください．',
         )
       }
+      marks = loadedXml === null ? null : readScoreMarks(loadedXml)
       try {
         osmd.render()
       } catch (error: unknown) {
@@ -345,7 +356,6 @@ export function openNotation(
       let walk: ScoreWalk
       try {
         const chordKinds = osmdModule.ChordSymbolEnum
-        const marks = loadedXml === null ? null : readScoreMarks(loadedXml)
         walk = walkScore(
           osmd.Sheet,
           osmd.cursor.SkipInvisibleNotes,
