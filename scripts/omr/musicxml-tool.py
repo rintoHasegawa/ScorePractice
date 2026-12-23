@@ -428,7 +428,8 @@ def describe_harmony(harmony: ElementTree.Element) -> str:
     name = (text_of(harmony, "root/root-step") or "?") + alters.get(text_of(harmony, "root/root-alter") or "", "")
     kind = harmony.find("kind")
     kind_text = "" if kind is None else kind.get("text", kind.text or "")
-    if kind_text == "N.C.":
+    # コード無しの根音は仮のものなので，text の有無によらず出さない
+    if kind_text == "N.C." or text_of(harmony, "kind") == "none":
         return "N.C."
     bass = text_of(harmony, "bass/bass-step")
     if bass:
@@ -447,10 +448,17 @@ def describe_direction(direction: ElementTree.Element) -> list[str]:
         elif element.tag == "coda":
             found.append("コーダの印")
         elif element.tag == "octave-shift":
-            kind = {"down": "8va の始まり", "up": "8vb の始まり", "stop": "8va・8vb の終わり"}
+            up, down = ("15ma", "15mb") if element.get("size") == "15" else ("8va", "8vb")
+            kind = {"down": f"{up} の始まり", "up": f"{down} の始まり", "stop": f"{up}・{down} の終わり"}
             found.append(kind.get(element.get("type", ""), "オクターブ記号") + f"（譜表 {text_of(direction, 'staff') or '1'}）")
         elif element.tag == "metronome":
-            found.append(f"テンポ {text_of(element, 'per-minute')}")
+            tempo = text_of(element, "per-minute")
+            unit = text_of(element, "beat-unit") or "quarter"
+            dots = len(element.findall("beat-unit-dot"))
+            # 4 分音符のテンポは数字だけを出す．ほかの単位は，同じ数字でも速さが違うので単位を添える
+            if tempo is not None and (unit != "quarter" or dots):
+                tempo = f"{'付点' * dots}{NOTE_TYPE_NAMES.get(unit, unit)}音符 = {tempo}"
+            found.append(f"テンポ {tempo}")
     return found
 
 

@@ -1,4 +1,4 @@
-"""musicxml-tool.py の gaps・rests・beam のテスト．
+"""musicxml-tool.py の gaps・rests・beam・dump のテスト．
 
 実行: python3 -m unittest discover -s scripts/omr/tests
 """
@@ -159,6 +159,68 @@ class BeamTest(MusicXmlToolTest):
     def test_拍でちょうど割り切れない拍子の弱起は小節の頭から数える(self) -> None:
         # 3/8 拍子は 4 分音符の拍で割り切れず，終わりから数えると 2 つの 8 分音符が離れてしまう
         self.assertEqual(self.beams(3, 8, eighths(2)), [["begin", "end"]])
+
+
+class DumpTest(MusicXmlToolTest):
+    """記号とコード名の表示．画像と見比べる人が，別の記号と取り違えない書き方で出す"""
+
+    def dump_line(self, label: str, content: str) -> str:
+        """1 小節の楽譜を dump で出し，「記号」「コード」の行の中身を返す"""
+        self.source.write_text(score([content + note(4)]), encoding="utf-8")
+        prefix = f"  {label}: "
+        lines = [line for line in self.run_tool("dump", str(self.source)) if line.startswith(prefix)]
+        self.assertEqual(len(lines), 1)
+        return lines[0].removeprefix(prefix)
+
+    def direction(self, content: str) -> str:
+        return self.dump_line("記号", f"<direction><direction-type>{content}</direction-type></direction>")
+
+    def metronome(self, content: str) -> str:
+        return self.direction(f"<metronome>{content}</metronome>")
+
+    def harmony(self, kind: str) -> str:
+        return self.dump_line("コード", f"<harmony><root><root-step>C</root-step></root>{kind}</harmony>")
+
+    def test_2オクターブの記号は15maと15mbとして出す(self) -> None:
+        for shift_type, expected in (
+            ("down", "15ma の始まり"), ("up", "15mb の始まり"), ("stop", "15ma・15mb の終わり"),
+        ):  # fmt: skip
+            with self.subTest(shift_type):
+                shown = self.direction(f'<octave-shift type="{shift_type}" size="15"/>')
+                self.assertEqual(shown, f"{expected}（譜表 1）（1 拍）")
+
+    def test_1オクターブの記号はsizeが無くても8vaと8vbとして出す(self) -> None:
+        for size in ("", ' size="8"'):
+            for shift_type, expected in (
+                ("down", "8va の始まり"), ("up", "8vb の始まり"), ("stop", "8va・8vb の終わり"),
+            ):  # fmt: skip
+                with self.subTest(shift_type, size=size):
+                    shown = self.direction(f'<octave-shift type="{shift_type}"{size}/>')
+                    self.assertEqual(shown, f"{expected}（譜表 1）（1 拍）")
+
+    def test_4分音符でないテンポは拍の単位を付けて出す(self) -> None:
+        for unit, expected in (
+            ("<beat-unit>half</beat-unit>", "2分音符"),
+            ("<beat-unit>quarter</beat-unit><beat-unit-dot/>", "付点4分音符"),
+            ("<beat-unit>eighth</beat-unit>", "8分音符"),
+        ):
+            with self.subTest(expected):
+                shown = self.metronome(f"{unit}<per-minute>60</per-minute>")
+                self.assertEqual(shown, f"テンポ {expected} = 60（1 拍）")
+
+    def test_4分音符のテンポは数字だけを出す(self) -> None:
+        shown = self.metronome("<beat-unit>quarter</beat-unit><per-minute>145</per-minute>")
+        self.assertEqual(shown, "テンポ 145（1 拍）")
+
+    def test_コード無しはtextが無くてもNCと出す(self) -> None:
+        for kind in ("<kind>none</kind>", '<kind text="">none</kind>', '<kind text="N.C.">none</kind>'):
+            with self.subTest(kind):
+                self.assertEqual(self.harmony(kind), "1 拍 N.C.")
+
+    def test_コード名はtextの表記で出す(self) -> None:
+        for kind, expected in (('<kind text="m7">minor-seventh</kind>', "Cm7"), ('<kind text="">major</kind>', "C")):
+            with self.subTest(kind):
+                self.assertEqual(self.harmony(kind), f"1 拍 {expected}")
 
 
 if __name__ == "__main__":
