@@ -10,7 +10,7 @@
   - 理由: 計算の部分は単体テストで確かめられる．ライブラリを呼ぶ部分はブラウザと音が無いと確かめられないため，実機での確認に回す
 - **再生の時刻は「拍」で持つ**: 音符の位置と長さは，秒ではなく拍数（4 分音符 = 1）で持つ．テンポを変えても音符のデータは作り直さず，再生側の速さだけを変える
 - **楽譜の解釈は OSMD に任せる**: MusicXML を自前で解釈せず，OSMD が読み込んだ結果から再生用のデータを取り出す．表示と再生が同じ解釈に基づくため，カーソルと音がずれない
-  - 例外: OSMD が読まない記号（スウィング・宙で終わるグリッサンド）だけは，MusicXML の文字列を直接読み，小節・段・位置で OSMD の音符と対応づける（下記「奏法の取り出しと展開」）．宙で終わるグリッサンドは，表示でも OSMD が描かないため，同じく直接読んだものから線を描き足す（下記「楽譜表示（練習モード）」）
+  - 例外: OSMD が読まない記号（スウィング・宙で終わるグリッサンド）だけは，MusicXML の文字列を直接読み，小節・段・位置で OSMD の音符と対応づける（下記「奏法の取り出しと展開」）．宙で終わるグリッサンドは，表示でも OSMD が描かないため，同じく直接読んだものから線を描き足す．終わりの音がある波線のグリッサンドは，OSMD が描いた直線を波線に描き替える（下記「楽譜表示（練習モード）」）
 - **状態管理のライブラリは入れない**: React の標準機能（`useState`・`useReducer`・Context）で始める
 
 ## 全体の構成 (Overall Structure)
@@ -255,10 +255,15 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
   - 目標の位置に着いたかどうかでは見分けない．目標まで 1 px 未満になった後にも，残りの端数のスクロールが届くため
   - e2e では，自動スクロールが終わってから `data-following` を確かめる．タップの直後は，すぐ止まる不具合があっても一瞬だけ `true` になる
 - 画面の幅が変わったら描き直す（位置の情報も取り直す）
-- 宙で終わるグリッサンドの波線（SPEC_01「楽譜の表示」）: OSMD は stop の無いグリッサンドを捨てるため描かない．OSMD が描き終えるたび（`onRender`．描き直しを含む）に，OSMD が描いた SVG に `path` を描き足す（`src/features/notation/floating-glissandos.ts`．OSMD は描き直すときに SVG の中身を消すため，毎回描き直す）
+- 宙で終わるグリッサンドの波線（SPEC_01「楽譜の表示」）: OSMD は stop の無いグリッサンドを捨てるため描かない．OSMD が描き終えるたび（`onRender`．描き直しを含む）に，OSMD が描いた SVG に `path` を描き足す（`src/features/notation/glissando-lines.ts`．OSMD は描き直すときに SVG の中身を消すため，毎回描き直す）
   - 始まりの音符は，MusicXML から直接読んだグリッサンド（`score-marks.ts`）を，小節・段・小節の中の位置・書かれた高さ（最も近い音）で OSMD の描いた音符（`GraphicalNote`）と対応づける（再生用の対応づけと同じ決め方）
   - 位置は OSMD の長さの単位（五線の間隔 = 1）で求める．線の左端は，OSMD が組になるグリッサンドの線を始める位置と同じ（音符の x + 0.5 + `EngravingRules.GlissandoNoteOffset`），高さは音符の y．右端の x は，同じ段の小節で次に置かれた段の要素（`GraphicalStaffEntry`）の記号の左の端（`PositionAndShape` の `AbsolutePosition.x + BorderLeft`．`AbsolutePosition.x` だけでは記号の中ほどになる）の 0.5 手前，次が無ければ小節の右端の 0.5 手前．右端の高さは，始まりの音符の y から，`<pitch>` と `gliss-end` の五線上の段の差（白鍵の数え方．1 段 = 0.5）だけずらす．8va・15ma の区間では OSMD が始まりの音符をずらした高さで描いており，終わりの高さも同じだけずれるため，段の差をそのまま使えば書かれた高さになる
   - 段の位置（`staffStepOf`・`staffStepOfPitchName`）は `src/domain/glissando.ts`，線の右端と波線の形（SVG の `path` の `d`）は `src/domain/glissando-line.ts` で求める
+- 終わりの音がある波線のグリッサンド（SPEC_01「楽譜の表示」）: OSMD は `GraphicalGlissando.calculateLine` → `drawLine` で，`line-type` によらず直線を描く．宙で終わるものと同じく `onRender` のたびに，OSMD が描いた直線を波線に描き替える（`glissando-lines.ts` の `drawWavyGlissandos`）
+  - 対象は，各段（`GraphicSheet.MusicPages` → `MusicSystems` → `StaffLines`）の `GraphicalGlissandi` のうち `Glissando.LineType` が `wavy` のもの（OSMD は start の `line-type`，無ければ stop の `line-type` を入れる．無ければ `solid`）．タブ譜の段は VexFlow が別の形で描くため除く
+  - 両端は，OSMD が描いた直線（`GraphicalGlissando.Line`．x は段の左端から，y は楽譜全体での値）に段の `AbsolutePosition.x` を足したもの（OSMD の `VexFlowMusicSheetDrawer.drawGlissando` と同じ）．OSMD が段をまたぐものを段ごとの `GraphicalGlissando` に分けて描くため，波線も段ごとに描く．OSMD が線を描かなかったもの（`Line` か `Line.SVGElement` が無い）は描かない
+  - OSMD が描いた直線の要素（`Line.SVGElement`．`g.vf-glissando` の中の `g.vf-line`）は SVG から外し，二重に描かない．描き足した波線の `path` には `notation-wavy-glissando` の class を付ける（宙で終わるものの `notation-floating-glissando` と数え分ける）
+  - 1 つの音符が前のグリッサンドの終わりと次の始まりを兼ねるときも，OSMD は 2 つの `GraphicalGlissando` を作るため，それぞれを描き替える
 
 ### e2e のテストのための口（楽譜表示） (E2E Test Hooks: Notation)
 
