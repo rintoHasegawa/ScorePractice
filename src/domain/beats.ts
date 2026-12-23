@@ -19,6 +19,17 @@ export function isSameBeat(a: number, b: number): boolean {
   return Math.abs(a - b) < BEAT_EPSILON
 }
 
+/** 拍数を位置の順に並べ，同じ位置（isSameBeat）のものを 1 つにする（最も前の値を残す．元の配列は変えない） */
+export function uniqueSortedBeats(times: readonly number[]): number[] {
+  const sorted = [...times].sort((a, b) => a - b)
+  const unique: number[] = []
+  for (const time of sorted) {
+    const last = unique[unique.length - 1]
+    if (last === undefined || !isSameBeat(last, time)) unique.push(time)
+  }
+  return unique
+}
+
 /**
  * 位置の順に並んだ要素のうち，位置が time 以下（同じ位置を含む）の最後の要素の添字．無ければ null．
  * 先頭から順に見て，time より後（同じ位置を除く）の要素が出たところで止める

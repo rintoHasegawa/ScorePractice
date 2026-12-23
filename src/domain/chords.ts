@@ -1,6 +1,6 @@
 // コード名（MusicXML の <harmony>）を鳴らすための計算（SPEC_01「コード」，SPEC_02「コードの再生」）．
 // コードの種類から鳴らす音（MIDI ノート番号）を決め，鳴らし直す位置と長さ，途中から始めるときに鳴らすコードを求める純粋な関数．
-import { BEAT_EPSILON, isSameBeat, lastIndexAtOrBefore } from './beats.ts'
+import { BEAT_EPSILON, isSameBeat, lastIndexAtOrBefore, uniqueSortedBeats } from './beats.ts'
 import type { ChordEvent, ChordKind, PlaybackScore } from './playback-score.ts'
 import { scoreEndTime } from './playback-timeline.ts'
 
@@ -148,14 +148,8 @@ export function chordStrikes(score: PlaybackScore): ChordStrike[] {
     ...score.measures
       .map((measure) => measure.startTime)
       .filter((time) => !isJustAfterChange(time)),
-  ]
-    .filter((time) => time >= first.time - BEAT_EPSILON && time < end - BEAT_EPSILON)
-    .sort((a, b) => a - b)
-  const points: number[] = []
-  for (const time of candidates) {
-    const last = points[points.length - 1]
-    if (last === undefined || !isSameBeat(last, time)) points.push(time)
-  }
+  ].filter((time) => time >= first.time - BEAT_EPSILON && time < end - BEAT_EPSILON)
+  const points = uniqueSortedBeats(candidates)
   const strikes: ChordStrike[] = []
   for (const [index, time] of points.entries()) {
     const chordIndex = chordIndexAt(chords, time)

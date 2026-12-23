@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { BEAT_EPSILON, BEATS_PER_WHOLE_NOTE, isSameBeat, wholeNotesToBeats } from './beats.ts'
+import {
+  BEAT_EPSILON,
+  BEATS_PER_WHOLE_NOTE,
+  isSameBeat,
+  uniqueSortedBeats,
+  wholeNotesToBeats,
+} from './beats.ts'
 
 // 拍数は 4 分音符 = 1（SPEC_02「設計の方針」「再生用データ」）．
 
@@ -62,5 +68,38 @@ describe('isSameBeat', () => {
 
   test('引数の順を入れ替えても結果は同じ', () => {
     expect(isSameBeat(3 + BEAT_EPSILON / 2, 3)).toBe(isSameBeat(3, 3 + BEAT_EPSILON / 2))
+  })
+})
+
+describe('uniqueSortedBeats', () => {
+  test('空の並びは空のまま返す', () => {
+    expect(uniqueSortedBeats([])).toEqual([])
+  })
+
+  test('文字列の順ではなく，数の小さい順に並べる', () => {
+    expect(uniqueSortedBeats([10, 2, 0, 1.5])).toEqual([0, 1.5, 2, 10])
+  })
+
+  test('離れて並んだ同じ拍数を 1 つにする', () => {
+    expect(uniqueSortedBeats([4, 0, 4, 0])).toEqual([0, 4])
+  })
+
+  test('小数の誤差だけ違う拍数は 1 つにし，前の値を残す', () => {
+    expect(uniqueSortedBeats([5 + BEAT_EPSILON / 2, 5])).toEqual([5])
+  })
+
+  test('許す差ちょうどだけ離れた拍数は両方残す', () => {
+    expect(uniqueSortedBeats([0, BEAT_EPSILON])).toEqual([0, BEAT_EPSILON])
+  })
+
+  test('少しずつずれた拍数は，直前の値ではなく最後に残した値と比べる', () => {
+    const step = BEAT_EPSILON * 0.6
+    expect(uniqueSortedBeats([0, step, step * 2])).toEqual([0, step * 2])
+  })
+
+  test('渡した配列は変えない', () => {
+    const times = [2, 1, 1]
+    uniqueSortedBeats(times)
+    expect(times).toEqual([2, 1, 1])
   })
 })
