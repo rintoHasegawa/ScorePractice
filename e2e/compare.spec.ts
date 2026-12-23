@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { covers, highlightRectsOf } from './helpers/loop.ts'
-import { measureBoxesOf, visibleMeasuresOf } from './helpers/practice.ts'
+import {
+  expectPointInside,
+  measureBoxesOf,
+  measureCenterOf,
+  visibleMeasuresOf,
+  waitForScrollToSettle,
+} from './helpers/practice.ts'
 
 // 開発用の比較ページ（compare.html．ENV_04「変換した楽譜を人が見比べる」）を確かめる．
 // - 曲を選ぶと，左に PDF の段の画像，右に MusicXML の楽譜が出る
@@ -49,6 +55,9 @@ const NEXT_SYSTEM_TIMEOUT_MS = 15_000
 
 /** 停止の後，再生位置が動かないことを見届ける時間（ミリ秒） */
 const STOPPED_WAIT_MS = 1_500
+
+/** 1 小節の再生位置の数（自作の楽譜は，どの小節も四分音符 4 つ） */
+const STEPS_PER_BAR = 4
 
 /** 比較ページの部品 */
 interface CompareParts {
@@ -143,6 +152,22 @@ async function cursorStepOf(viewer: Locator): Promise<number> {
   return Number(await viewer.getAttribute('data-cursor-step'))
 }
 
+/** 右の楽譜を端（先頭か末尾）まで送り，小節 sourceIndex をクリックする */
+async function clickMeasureAtEdge(
+  page: Page,
+  viewer: Locator,
+  edge: 'top' | 'bottom',
+  sourceIndex: number,
+): Promise<void> {
+  await viewer.evaluate((element, edge) => {
+    element.scrollTop = edge === 'top' ? 0 : element.scrollHeight
+  }, edge)
+  await waitForScrollToSettle(page, viewer)
+  const point = await measureCenterOf(page, sourceIndex)
+  await expectPointInside(viewer, point)
+  await page.mouse.click(point.x, point.y)
+}
+
 test.describe('比較ページ', () => {
   test('曲を選ぶと，左に段の画像，右に楽譜が出る', async ({ page }) => {
     const parts = await openCompare(page)
@@ -186,6 +211,38 @@ test.describe('比較ページ', () => {
     await expect.poll(() => isHighlightingSystem(page, targetIndex)).toBe(true)
     await expect.poll(() => visibleMeasuresOf(page, parts.viewer)).toContain(targetSourceIndex)
   })
+
+  for (const { name, systemIndex, scrolledFrom, edge } of [
+    { name: '最後', systemIndex: SYSTEM_RANGES.length - 1, scrolledFrom: 4, edge: 'bottom' },
+    { name: '最初', systemIndex: 0, scrolledFrom: 12, edge: 'top' },
+  ] as const) {
+    test(`停止中に${name}の段の小節をクリックすると，左が基準の線まで送れなくても，その小節が再生位置のまま残る`, async ({
+      page,
+    }) => {
+      const parts = await openCompare(page)
+      await scrollPdfPaneToSystem(parts, scrolledFrom)
+      await expect(parts.systems.nth(scrolledFrom)).toHaveClass(CURRENT_SYSTEM_CLASS)
+      await waitForScrollToSettle(page, parts.viewer)
+      const paneScrollBefore = await parts.pdfPane.evaluate((pane) => pane.scrollTop)
+
+      // 段の最初に戻されたことも見分けられるよう，段の 2 つ目の小節をクリックする（1 小節は四分音符 4 つ）
+      const sourceIndex = firstSourceIndexOf(systemIndex) + 1
+      await clickMeasureAtEdge(page, parts.viewer, edge, sourceIndex)
+
+      // 左のスクロールの知らせが届いた後まで見届ける
+      await expect
+        .poll(() => parts.pdfPane.evaluate((pane) => pane.scrollTop))
+        .not.toBe(paneScrollBefore)
+      await waitForScrollToSettle(page, parts.pdfPane)
+      expect(await cursorStepOf(parts.viewer)).toBe(sourceIndex * STEPS_PER_BAR)
+      await expect(parts.systems.nth(systemIndex)).toHaveClass(CURRENT_SYSTEM_CLASS)
+
+      // その後に人が左をスクロールすれば，これまでどおり今の段が追いかける
+      await scrollPdfPaneToSystem(parts, scrolledFrom)
+      await expect(parts.systems.nth(scrolledFrom)).toHaveClass(CURRENT_SYSTEM_CLASS)
+      await expect.poll(() => isHighlightingSystem(page, scrolledFrom)).toBe(true)
+    })
+  }
 
   test('再生すると，右のカーソルと左の今の段が鳴っている所を追いかけ，停止で止まる', async ({
     page,

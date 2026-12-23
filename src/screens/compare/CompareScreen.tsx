@@ -53,11 +53,19 @@ const SCORE_QUERY_KEY = 'score'
 const CURRENT_SYSTEM_LINE_RATIO = 0.25
 /** 左のペインを段まで送るとき，段の上端を基準の線よりこれだけ上に置く（送った後のスクロールで別の段にならないため） */
 const SYSTEM_SCROLL_MARGIN_PX = 4
+/** 左のペインが，小節のクリックで送った位置のままとみなすずれ（この値未満．px） */
+const SAME_SCROLL_TOLERANCE_PX = 1
 
 /** 読み込み中の楽譜（どの楽譜のものかを持ち，切り替えた後に古い結果を使わない） */
 interface LoadedScore {
   scorePath: string
   file: File
+}
+
+/** 左のペインを送った先（楽譜を切り替えるとペインが作り直されるため，どのペインのものかも持つ） */
+interface PaneScrollPosition {
+  pane: HTMLElement
+  scrollTop: number
 }
 
 /** crops/index.txt の読み込みの結果 */
@@ -152,6 +160,8 @@ function CompareScreen() {
   /** 1 段が幅に収まるよう小さくした倍率（どの改行の指定に対してのものか）．無ければ始めの倍率 */
   const [fittedScale, setFittedScale] = useState<FittedNotationScale | null>(null)
   const pdfPaneRef = useRef<HTMLElement | null>(null)
+  /** 小節のクリックに合わせて左のペインを送った先．そこから離れたら null */
+  const tapScrollRef = useRef<PaneScrollPosition | null>(null)
   const systemElementsRef = useRef<(HTMLButtonElement | null)[]>([])
   const engineSnapshot = usePlayback()
 
@@ -334,9 +344,19 @@ function CompareScreen() {
 
   /**
    * 左のペインのスクロールで，基準の線にかかる段を今の段にする（変わったときだけ右を動かす）．
-   * 再生中は右を動かさない（右は鳴っている所を追いかけ，左は再生に合わせて送るため，追いかけ合わない）
+   * 再生中は右を動かさない（右は鳴っている所を追いかけ，左は再生に合わせて送るため，追いかけ合わない）．
+   * 小節のクリックに合わせて送ったときの知らせでは変えない（端の段は基準の線まで送れず，別の段に見えるため）
    */
   const handlePdfScroll = (pane: HTMLElement) => {
+    const tapScroll = tapScrollRef.current
+    if (
+      tapScroll !== null &&
+      tapScroll.pane === pane &&
+      Math.abs(pane.scrollTop - tapScroll.scrollTop) < SAME_SCROLL_TOLERANCE_PX
+    ) {
+      return
+    }
+    tapScrollRef.current = null
     const tops = systems.map((_, at) => systemElementsRef.current[at]?.offsetTop ?? 0)
     const linePx = pane.scrollTop + pane.clientHeight * CURRENT_SYSTEM_LINE_RATIO
     const nextIndex = systemIndexAtLine(tops, linePx)
@@ -377,6 +397,9 @@ function CompareScreen() {
     if (nextIndex !== null) {
       setSystemIndex(nextIndex)
       scrollPdfPaneTo(nextIndex)
+      const pane = pdfPaneRef.current
+      // 端で止まった後の，実際の位置を覚える
+      tapScrollRef.current = pane === null ? null : { pane, scrollTop: pane.scrollTop }
     }
     setPendingStepIndex(stepIndex)
   }
