@@ -406,7 +406,8 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
       }
       setDriveProgress(null)
       await reload()
-      setErrors(messages)
+      // 同期の間に出た設定の保存の失敗（handleDriveSettingsSaved）を消さないよう，後ろに足す（前の操作のものは始めに消してある）
+      setErrors((prev) => [...prev, ...messages])
       setImportCount((count) => count + 1)
     })
   }

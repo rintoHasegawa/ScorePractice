@@ -338,6 +338,56 @@ test.describe('進み具合', () => {
   })
 })
 
+test.describe('「保存して同期」で設定の保存に失敗したとき', () => {
+  /** ドライブとの同期の設定の書き込みだけが，容量不足で失敗するようにする */
+  async function failDriveSettingsWrite(page: Page): Promise<void> {
+    await page.evaluate(() => {
+      const originalPut = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+        if (this.name === 'appSettings' && key === 'driveSync') {
+          throw new DOMException('quota', 'QuotaExceededError')
+        }
+        return key === undefined
+          ? originalPut.call(this, value)
+          : originalPut.call(this, value, key)
+      }
+    })
+  }
+
+  /** 設定の書き込みが失敗する状態で「保存して同期」を押し，同期の処理が終わるまで待つ */
+  async function saveAndSyncWithFailingWrite(page: Page): Promise<void> {
+    await waitForDriveButtons(page)
+    await failDriveSettingsWrite(page)
+    await driveSyncButton(page).click()
+    const countBefore = await importCountOf(page)
+    await fillDriveSettings(page, FAKE_CLIENT_ID, FAKE_ROOT_ID)
+    await expect.poll(() => importCountOf(page)).toBeGreaterThan(countBefore)
+    await waitUntilIdle(page)
+  }
+
+  test('同期が終わって確認の一覧を閉じても，保存の失敗のメッセージが残る', async ({ page }) => {
+    await putMoonlight(drive)
+    await saveAndSyncWithFailingWrite(page)
+    await answerReview(page, 'cancel')
+    await expect(homeErrorItems(page)).toHaveText([/空き容量が足りないため，保存できませんでした/])
+  })
+
+  test('同期も失敗したら，両方のメッセージが出る', async ({ page }) => {
+    drive.folderStatus = 404
+    await saveAndSyncWithFailingWrite(page)
+    await expect(homeErrorItems(page)).toHaveCount(2)
+    await expect(homeErrorItems(page).first()).toContainText('空き容量が足りない')
+  })
+
+  test('もう一度同期すると，前の失敗のメッセージは消える', async ({ page }) => {
+    drive.marker()
+    await saveAndSyncWithFailingWrite(page)
+    await syncDrive(page)
+    await expect(notice(page)).toBeVisible()
+    await expect(homeErrorItems(page)).toHaveCount(0)
+  })
+})
+
 test.describe('失敗したとき', () => {
   test('楽譜のフォルダが見つからない（404）と，フォルダの設定を確かめるよう知らされ，何も取り込まない', async ({
     page,
