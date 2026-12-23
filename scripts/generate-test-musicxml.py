@@ -842,14 +842,29 @@ MXL_CONTAINER = (
     "</rootfiles></container>\n"
 )
 
+# zip に書く各ファイルの時刻．実行した時刻にすると，中身が同じでも毎回 git の差分になるため固定する
+MXL_ENTRY_DATE_TIME = (1980, 1, 1, 0, 0, 0)
+# zip に書く各ファイルの権限（rw-r--r--）．時刻と同じく，実行する環境によって変わらないよう固定する
+MXL_ENTRY_MODE = 0o644
+
+
+def mxl_entry(name: str, compress_type: int) -> zipfile.ZipInfo:
+    """時刻と権限を固定した，.mxl の中のファイルの情報を作る."""
+    info = zipfile.ZipInfo(name, date_time=MXL_ENTRY_DATE_TIME)
+    info.compress_type = compress_type
+    info.external_attr = MXL_ENTRY_MODE << 16
+    return info
+
 
 def write_mxl(path: Path, musicxml: str) -> None:
-    """圧縮形式（.mxl）で書き出す．mimetype は先頭に無圧縮で置く（MusicXML の仕様）."""
+    """圧縮形式（.mxl）で書き出す．mimetype は先頭に無圧縮で置く（MusicXML の仕様）.
+
+    同じ内容なら同じバイト列になるよう，各ファイルの時刻と権限を固定する．
+    """
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(zipfile.ZipInfo("mimetype"), "application/vnd.recordare.musicxml",
-                         compress_type=zipfile.ZIP_STORED)
-        archive.writestr("META-INF/container.xml", MXL_CONTAINER, compress_type=zipfile.ZIP_DEFLATED)
-        archive.writestr("score.musicxml", musicxml, compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr(mxl_entry("mimetype", zipfile.ZIP_STORED), "application/vnd.recordare.musicxml")
+        archive.writestr(mxl_entry("META-INF/container.xml", zipfile.ZIP_DEFLATED), MXL_CONTAINER)
+        archive.writestr(mxl_entry("score.musicxml", zipfile.ZIP_DEFLATED), musicxml)
 
 
 def main() -> None:
