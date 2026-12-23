@@ -46,6 +46,8 @@ const COMPARE_FIXTURE_DIR = 'src/test-fixtures/compare-samples/'
  * ここに無い src/ のファイル（App.tsx・features/library/ 等）は，すべての画面に関わるものとして扱う．
  */
 const E2E_AREAS: readonly (readonly [prefix: string, specs: readonly string[]])[] = [
+  // samples/ の読み込みは，ホーム画面の「samples から追加」も使う
+  ['src/screens/compare/samples-client.', [COMPARE_SPEC, 'samples-import']],
   ['src/screens/compare/', [COMPARE_SPEC]],
   ['compare.html', [COMPARE_SPEC]],
   [

@@ -10,6 +10,7 @@ const SPECS = [
   'melody.spec.ts',
   'new-feature.spec.ts',
   'piano-roll.spec.ts',
+  'samples-import.spec.ts',
   'settings-persistence.spec.ts',
   'spread.spec.ts',
 ]
@@ -167,6 +168,14 @@ describe('selectTestScope（比較ページ）', () => {
     const e2e = scopeOf('src/domain/both.ts').e2e
     expect(e2e).toContain('compare.spec.ts')
     expect(e2e).toContain('settings-persistence.spec.ts')
+  })
+
+  test('ホーム画面も使う samples/ の読み込みの変更では，「samples から追加」の e2e も動かす', () => {
+    expect(scopeOf('src/screens/compare/samples-client.ts').e2e).toEqual([
+      'compare.spec.ts',
+      'new-feature.spec.ts',
+      'samples-import.spec.ts',
+    ])
   })
 
   test('比較ページとアプリの機能を一緒に変えると，対応表に無い e2e も動かす', () => {
