@@ -1338,6 +1338,53 @@ describe('buildPlaybackScore: グリッサンド', () => {
     }).toEqual({ midis: [62, 64, 65, 67, 69, 71], inside: true, weaker: true, hand: ['right'] })
   })
 
+  test('終わりの音があるもの: 始まりの音も途中の音と同じ位置（終わりの音の頭の少し後）まで響かせる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const start = score.notes.find((n) => n.midi === 60)
+    const glideEnds = softNotes(score.notes).map((n) => n.time + n.duration)
+    // 2 拍（終わりの音の頭）+ 0.12 秒（♩ = 120 で 0.24 拍）
+    expect(start?.duration).toBeCloseTo(2.24)
+    expect(Math.max(...glideEnds)).toBeCloseTo(2.24)
+  })
+
+  test('始まりの音と終わりの音の間に休符があるときは，始まりの音を書かれた長さで離す', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 4, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const start = score.notes.find((n) => n.midi === 60)
+    expect(start?.duration).toBeCloseTo(1)
+  })
+
+  test('始まりの音がトレモロのときは，最初の打を終わりの音まで伸ばさない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(60, 1 / 2, {
+              tremoloStrokes: 3,
+              glissandoStarts: [{ number: 1, endMidi: null }],
+            }),
+          ]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const first = score.notes.find((n) => n.midi === 60)
+    expect(first?.duration).toBeLessThan(1)
+  })
+
   test('終わりの音と始まりの音は，ふつうの音色・強さのまま鳴らす', () => {
     const score = buildPlaybackScore({
       measures: [

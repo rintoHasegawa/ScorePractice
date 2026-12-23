@@ -728,7 +728,7 @@ function tremoloNotesOf(
  * 宙で終わるもの（終わりの高さが書かれた start）は，始まりの音の長さの終わりに終わりの高さへ届かせる．
  * 組にならない start・stop は無視する
  * @param merged タイを結んだ音（グリッサンドの位置と長さを求める元．書き換えない）
- * @param notes 書き換える音（始まりの音を縮める）．merged と同じ並び
+ * @param notes 書き換える音（始まりの音の長さを変える）．merged と同じ並び
  * @param added 足す音を入れる先
  * @param partOf 譜表の番号からパートの番号を決める関数
  */
@@ -756,7 +756,13 @@ function addGlissandos(
       bpm: tempoAt(tempos, start.time),
     })
     if (plan === null) return
-    notes[startIndex] = { ...current, duration: Math.min(current.duration, plan.startDuration) }
+    // 終わりの音の頭まで続く音は，途中の音と同じ位置まで響かせる（終わりの音の頭より後まで伸びることがある）．
+    // その手前で終わる音（後に休符がある・トレモロの最初の打）は，書かれた長さより伸ばさない
+    const isHeldToEnd = current.time + current.duration >= endTime - BEAT_EPSILON
+    const duration = isHeldToEnd
+      ? plan.startDuration
+      : Math.min(current.duration, plan.startDuration)
+    notes[startIndex] = { ...current, duration }
     const baseVelocity = start.velocity ?? 1
     for (const glide of plan.glide) {
       // 途中の音は柔らかい音色で鳴らす（硬い打鍵音が粒立って聞こえないようにする）
