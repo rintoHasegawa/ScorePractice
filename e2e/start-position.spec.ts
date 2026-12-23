@@ -4,6 +4,7 @@ import {
   clickPatternOf,
   configure,
   countInClicksOf,
+  openWithoutCountIn,
   playbackHistory,
   recordPlaybackStates,
   requireLoopRecord,
@@ -33,6 +34,8 @@ import { openTouchSession, swipe } from './helpers/touch.ts'
 // - 繰り返しで 2 度通る小節は，最初に通る位置に移る
 // - 小節をタップする座標は，開発サーバーでだけ置かれる window.__scorePracticeNotation の小節の表示位置から求める
 // - 再生が始まるまでにカウント（1 小節分）が入ることがあるため，時刻は記録された starts[] を起点に見る
+// - カウントを確かめないテストは，待つ時間を縮めるためカウントを切る（openWithoutCountIn）．
+//   再生中のタップは自然に次の小節へ進む前に移ったことを見るため，基準テンポは楽譜のとおりにする
 
 /** 拍数の比較で無視する誤差 */
 const BEAT_EPSILON = 1e-6
@@ -114,7 +117,7 @@ test.describe('止まっている間に小節をタップする', () => {
   })
 
   test('停止中にタップした小節から再生すると，その小節の頭から鳴る', async ({ page }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     await tapMeasure(page, session, parts.viewer, 2)
     await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
@@ -139,7 +142,7 @@ test.describe('止まっている間に小節をタップする', () => {
   })
 
   test('一時停止中に小節をタップすると，再生位置がその小節の頭に移る', async ({ page }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     await play(parts)
     await waitForStep(parts, 1)
@@ -209,7 +212,7 @@ test.describe('再生中のタップ', () => {
   test('再生中に，今の位置より前の小節をタップすると，その小節の頭に戻って続けて鳴らす', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)
     await play(parts)
     await expect(parts.mode).toHaveAttribute('data-source-measure', '1', {
@@ -278,7 +281,7 @@ test.describe('再生中のタップ', () => {
   })
 
   test('再生中に楽譜を指でスクロールしても，再生位置は変わらず再生が続く', async ({ page }) => {
-    const parts = await openPractice(page, 'long-score.musicxml')
+    const parts = await openWithoutCountIn(page, 'long-score.musicxml')
     const session = await openTouchSession(page)
     await play(parts)
     const from = await measureCenterOf(page, 9)
@@ -299,7 +302,7 @@ test.describe('再生中のタップ', () => {
   test('手でスクロールして自動スクロールが止まった後に再生中の小節をタップすると，その小節に移って自動スクロールが再開する', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'long-score.musicxml')
+    const parts = await openWithoutCountIn(page, 'long-score.musicxml')
     const session = await openTouchSession(page)
     await play(parts)
     await stopFollowingByWheel(page, parts, 3000)
@@ -318,7 +321,7 @@ test.describe('再生中のタップ', () => {
   test('自動スクロールが止まった後に表示範囲の一番上の小節をタップすると，上に戻る自動スクロールが終わった後も再開したままになる', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'long-score.musicxml')
+    const parts = await openWithoutCountIn(page, 'long-score.musicxml')
     const session = await openTouchSession(page)
     await play(parts)
     await stopFollowingByWheel(page, parts, 2000)

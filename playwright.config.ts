@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os'
 import path from 'node:path'
 import { defineConfig } from '@playwright/test'
 
@@ -19,6 +20,24 @@ const COMPARE_SAMPLES_DIR = path.resolve(import.meta.dirname, 'src/test-fixtures
 
 const isCI = process.env.CI !== undefined
 
+/**
+ * 同時に動かすテストの数．環境変数 E2E_WORKERS で上書きできる（揺れたときに 1 に戻して順に動かすため）．
+ * 既定は，CI では 2（GitHub の ubuntu-latest は 4 vCPU．ブラウザと開発サーバーの分を残す），
+ * 手元では CPU の数の半分（2〜6）．再生のテストは実時間で進むため，CPU を使い切らないよう半分にとどめる
+ */
+function workerCount(): number {
+  const fromEnv = process.env.E2E_WORKERS
+  if (fromEnv !== undefined && fromEnv !== '') {
+    const count = Number(fromEnv)
+    if (!Number.isInteger(count) || count < 1) {
+      throw new Error(`E2E_WORKERS は 1 以上の整数にしてください: ${fromEnv}`)
+    }
+    return count
+  }
+  if (isCI) return 2
+  return Math.min(6, Math.max(2, Math.floor(availableParallelism() / 2)))
+}
+
 /** 開発サーバーの起動の仕方（ポートだけ変えて 2 つ立てる） */
 const devServerCommand = (port: number, extraArgs = '') =>
   `npm run dev -- --port ${port} --strictPort${extraArgs}`
@@ -27,10 +46,10 @@ export default defineConfig({
   testDir: './e2e',
   // 1 つのテストが止まっても全体が待ち続けないようにする．
   timeout: 60_000,
-  // 音源やファイルの読み込みを伴うため，同時実行はしない．
-  workers: 1,
-  // CI では複数の台に分けて動かす（--shard）．ファイル単位でなくテスト単位で分け，台ごとの時間をそろえる．
-  fullyParallel: isCI,
+  // テストはそれぞれ別のブラウザのコンテキスト（IndexedDB も別）で動くため，同時に動かしてよい．
+  workers: workerCount(),
+  // ファイル単位でなくテスト単位で分ける（同時に動かすときと，CI で複数の台に分けるとき（--shard）に，時間をそろえる）．
+  fullyParallel: true,
   // CI の機械は速さが安定せず，実時間で進む再生のテストが揺れることがあるため，1 度だけやり直す（結果には flaky と出る）．
   retries: isCI ? 1 : 0,
   // test.only の消し忘れで，ほかのテストが動かないまま合格するのを防ぐ．

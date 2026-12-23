@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { openFast, openWithoutCountIn } from './helpers/loop.ts'
 import { openPractice, requireRecord } from './helpers/playback.ts'
 import type { PlaybackRecord } from './helpers/playback.ts'
 import { play, scoreOf, settingsParts, waitForStep, waitUntilStopped } from './helpers/practice.ts'
@@ -8,9 +9,11 @@ import { play, scoreOf, settingsParts, waitForStep, waitUntilStopped } from './h
 // - 「両手／右手／左手／なし」から選び，選んだ側だけが鳴る．再生中でもすぐ切り替わる
 // - 「なし」は音符を鳴らさずにカーソルだけを進める
 // - 鳴らした音は，開発サーバーでだけ置かれる window.__scorePracticePlayback の記録で確かめる
-// - 再生は実時間で進むため，短い楽譜（no-tempo: 2 小節・♩= 120・右 3 音・左 2 音）を主に使う
+// - 再生は実時間で進むため，短い楽譜（no-tempo: 2 小節・♩= 120・右 3 音・左 2 音）を主に使う．
+//   最後まで再生して鳴った音の組を見るテストは，基準テンポを上げてカウントを切る（openFast．鳴る時刻は見ない）．
+//   再生中に切り替えるテストは，切り替える位置を外さないよう楽譜のテンポのまま，カウントだけを切る
 
-/** 最後まで再生して止まるのを待つ時間（ミリ秒．カウントの 1 小節を含む） */
+/** 最後まで再生して止まるのを待つ時間（ミリ秒．音源の読み込みを含む） */
 const END_TIMEOUT_MS = 40_000
 
 /** 手の切り替えが再生エンジンに届くまで待つ時間（ミリ秒） */
@@ -62,7 +65,7 @@ test.describe('手の切り替えの表示', () => {
 
 test.describe('選んだ側だけが鳴る', () => {
   test('「右手」を選んで再生すると，右手の音だけがすべて鳴る', async ({ page }) => {
-    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const parts = await openFast(page, 'no-tempo.musicxml')
     await settingsParts(page).handButton('右手').click()
     await expect(parts.mode).toHaveAttribute('data-hands', 'right')
     await play(parts)
@@ -74,7 +77,7 @@ test.describe('選んだ側だけが鳴る', () => {
   })
 
   test('「左手」を選んで再生すると，左手の音だけがすべて鳴る', async ({ page }) => {
-    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const parts = await openFast(page, 'no-tempo.musicxml')
     await settingsParts(page).handButton('左手').click()
     await expect(parts.mode).toHaveAttribute('data-hands', 'left')
     await play(parts)
@@ -89,7 +92,7 @@ test.describe('選んだ側だけが鳴る', () => {
     page,
   }) => {
     // 右手 11 音・左手 6 音の 4 小節（♩= 100）．小節 1〜3 にも右手の音がある
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     const s = settingsParts(page)
     await play(parts)
     await waitForStep(parts, 2)
@@ -126,7 +129,7 @@ test.describe('「なし」', () => {
   test('「なし」で再生すると，音は鳴らずにカーソルが最後まで進み，止まって先頭に戻る', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const parts = await openFast(page, 'no-tempo.musicxml')
     await settingsParts(page).handButton('なし').click()
     await expect(parts.mode).toHaveAttribute('data-hands', 'none')
     await play(parts)

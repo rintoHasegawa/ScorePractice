@@ -96,6 +96,8 @@
   - 同じ作業フォルダの 2 つ目の開発サーバーのため，Vite のプロセスロックを外して（`--bypass-lock`）起動し，依存の変換結果は `node_modules/.vite-e2e-compare/` に分けて置く（環境変数 `SCORE_VITE_CACHE_DIR`．`vite.config.ts`）
   - 自作の楽譜は `python3 scripts/generate-test-compare-samples.py` で生成し直す（下の「その他」）
 - 設定は `playwright.config.ts`．画面はタブレットの縦向き相当（800 × 1280，タッチあり）
+- テストは同時にいくつか動かす（テスト単位で分ける．`fullyParallel`）．数は，手元では CPU の数の半分（2〜6．8 コアなら 4），CI では 2．環境変数 `E2E_WORKERS` で変えられる（例: 再生のテストが揺れるときに `E2E_WORKERS=1 npm run e2e` で 1 つずつ順に動かす．`npm run e2e:changed` にも効く）
+  - 同じマシンで別の作業の e2e が動いていて CPU が混んでいると，実時間で進む再生のテストが揺れやすい．そのときは `E2E_WORKERS` を下げる
 - 失敗したときの画面の写しは `e2e-results/` に出る（git の対象外）
 - 別の開発サーバー（`npm run dev`）が同じ作業フォルダで動いていると，e2e 用のサーバーが起動せずに止まる．先にそのサーバーを止めるか，`VITE_GOOGLE_CLIENT_ID= npm run dev -- --port 5199 --strictPort --bypass-lock` で e2e 用のサーバーを自分で立ててから `npm run e2e` を実行する
 - e2e 用のサーバーは，クライアント ID の組み込みなし（`VITE_GOOGLE_CLIENT_ID` が空）で起動する．手元の `.env.local` の値は使われない（サーバーを自分で立てるときは，上のコマンドのように空にして起動する）
@@ -129,9 +131,11 @@
 
 ### CI
 
-PR を作ると，GitHub Actions（`.github/workflows/ci.yml`）が同じ決め方で範囲を選び，型・lint・整形・単体テスト・ビルドと e2e を実行する．e2e は最大 6 台に分けて同時に動かす．全体の合否は `ci` という名前のチェックに出る．
+PR を作ると，GitHub Actions（`.github/workflows/ci.yml`）が同じ決め方で範囲を選び，型・lint・整形・単体テスト・ビルドと e2e を実行する．e2e は最大 6 台に分けて同時に動かし，各台の中でも 2 つずつ同時に動かす．全体の合否は `ci` という名前のチェックに出る．
 
 - Actions の画面から `ci` を手で起動すると，すべてのチェックを動かす
+- 台の数と各台で動かすファイルは `scripts/test-scope/shards.ts` が決める．ファイルごとの所要時間の見込み（`E2E_SECONDS`．CI の実行記録から集計した秒数）の合計 180 秒ごとに 1 台（最大 6 台）とし，台ごとの合計がそろうようにファイル単位で振り分ける（Playwright の `--shard` はテストの数で分けるため，遅いテストが集まった台だけが長くなっていた）．表に無いファイルはテストの数から見積もる．テストの足し引きや速さの見直しで大きくずれたら表を直す
+- Playwright のブラウザは，Playwright の版をキーに `actions/cache` で使い回す．使い回したときは OS の部品が足りているかだけ確かめる（`install-deps --dry-run`）
 - e2e が失敗したときの画面の写しは，実行結果の Artifacts（`e2e-results-<番号>`）に 7 日間残る
 - CI の e2e は失敗すると 1 度だけやり直す．やり直しで通ったものは記録に `flaky` と出る
 

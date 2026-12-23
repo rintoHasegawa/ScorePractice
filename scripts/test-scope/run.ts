@@ -1,11 +1,12 @@
 // 変更したファイルに関係するチェックだけを動かす（どれを動かすかは select.ts が決める）．
-// 実行: npm run check:changed / npm run e2e:changed（ローカル），--github（CI の範囲を決めるジョブ）
+// 実行: npm run check:changed / npm run e2e:changed（ローカル），--github（CI の範囲を決めるジョブ．--github --all ですべて）
 // 比べる相手は環境変数 TEST_BASE（既定は origin/main）．分かれた所からの変更に，未コミットの変更と新しいファイルを加える．
 import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { selectTestScope } from './select.ts'
 import type { SourceFiles, TestScope } from './select.ts'
+import { E2E_SECONDS, fallbackSeconds, planShards } from './shards.ts'
 
 const rootDir = path.resolve(import.meta.dirname, '../..')
 
@@ -64,13 +65,19 @@ if (mode !== '--check' && mode !== '--e2e' && mode !== '--github') {
   process.exit(2)
 }
 
+/** すべてのチェックを動かすか（CI を手で起動したとき．変更を見ない） */
+const isAll = mode === '--github' && process.argv[3] === '--all'
+
 const base = process.env.TEST_BASE ?? 'origin/main'
 const allSpecs = readdirSync(path.join(rootDir, 'e2e'))
   .filter((name) => name.endsWith('.spec.ts'))
   .sort()
-const scope = selectTestScope(changedFiles(base), readSources(), allSpecs)
+const sources = readSources()
+const scope: TestScope = isAll
+  ? { check: true, e2e: 'all', e2eAllCauses: ['手で起動した'] }
+  : selectTestScope(changedFiles(base), sources, allSpecs)
 
-console.log(`比べる相手: ${base}`)
+console.log(`比べる相手: ${isAll ? 'なし（すべて）' : base}`)
 console.log(`型・lint・整形・単体テスト: ${scope.check ? '実行' : '省略'}`)
 console.log(`e2e: ${describeE2e(scope)}`)
 
@@ -80,15 +87,20 @@ if (mode === '--e2e' && scope.e2e.length > 0) {
   runNpm(['run', 'e2e', '--', ...specs])
 }
 if (mode === '--github') {
-  const count = scope.e2e === 'all' ? allSpecs.length : scope.e2e.length
-  // 1 台あたり 4 ファイル程度になるよう分ける（最大 6 台）
-  const shardTotal = Math.min(6, Math.ceil(count / 4))
+  const specs = scope.e2e === 'all' ? allSpecs : scope.e2e
+  // ファイルごとの所要時間の見込みから，台の数と各台のファイルを決める（shards.ts）
+  const shards = planShards(
+    specs,
+    (spec) => E2E_SECONDS[spec] ?? fallbackSeconds(sources.get(`e2e/${spec}`) ?? ''),
+  ).map(({ index, specs: shardSpecs }) => ({
+    index,
+    specs: shardSpecs.map((spec) => `e2e/${spec}`).join(' '),
+  }))
+  for (const shard of shards) console.log(`台 ${shard.index}: ${shard.specs}`)
   const outputs = {
     check: String(scope.check),
-    e2e: String(count > 0),
-    specs: scope.e2e === 'all' ? '' : scope.e2e.map((spec) => `e2e/${spec}`).join(' '),
-    shards: JSON.stringify(Array.from({ length: shardTotal }, (_, index) => index + 1)),
-    shard_total: String(shardTotal),
+    e2e: String(shards.length > 0),
+    shards: JSON.stringify(shards),
   }
   const lines = Object.entries(outputs).map(([key, value]) => `${key}=${value}\n`)
   const outputFile = process.env.GITHUB_OUTPUT

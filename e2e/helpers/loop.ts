@@ -134,6 +134,16 @@ export async function openFast(page: Page, fileName: string): Promise<PracticePa
   return parts
 }
 
+/**
+ * 楽譜を練習モードで開き，カウントだけを切る（基準テンポは楽譜のとおり）．
+ * 楽譜のテンポそのものを確かめるテストで，カウントの 1 小節分を待たずに済ませる
+ */
+export async function openWithoutCountIn(page: Page, fileName: string): Promise<PracticeParts> {
+  const parts = await openPractice(page, fileName)
+  await configure(page, { isCountInEnabled: false })
+  return parts
+}
+
 /** 設定画面の「再生前のカウント」のスイッチ */
 export function countInSwitch(page: Page): Locator {
   return page.getByRole('dialog').getByRole('switch', { name: '再生前のカウント' })

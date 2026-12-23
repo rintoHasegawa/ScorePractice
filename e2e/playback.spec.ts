@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import type { PlaybackScore } from '../src/domain/playback-score.ts'
+import { FAST_BASE_BPM, openFast, openWithoutCountIn } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import {
   openPractice,
@@ -13,7 +14,7 @@ import {
   viewerScrollOf,
 } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
-import { waitForScrollToSettle } from './helpers/practice.ts'
+import { noteTimeErrorsAt, waitForScrollToSettle } from './helpers/practice.ts'
 import { boxOf, openTouchSession, swipe } from './helpers/touch.ts'
 
 // 練習モードの再生とカーソル（SPEC_01「練習モード > 再生位置の表示と自動スクロール」「再生パネル」の優先度 A，
@@ -23,7 +24,9 @@ import { boxOf, openTouchSession, swipe } from './helpers/touch.ts'
 // - 楽譜の上はタップしない（止まっている間のタップで再生位置が移るため）
 // - 鳴らした音と時刻は，開発サーバーでだけ置かれる window.__scorePracticePlayback を読むだけにする
 // - 音が実際に聞こえるか・カーソルと音が合って見えるかは，タブレット実機で人が確かめる
-// - 再生は実時間で進むため，短い楽譜（no-tempo: 2 小節・約 4 秒）を主に使い，テストの数を絞る
+// - 再生は実時間で進むため，短い楽譜（no-tempo: 2 小節・約 4 秒）を主に使い，テストの数を絞る．
+//   カウントそのものを確かめないテストはカウントを切り（openWithoutCountIn），
+//   楽譜のテンポの値そのものを確かめないテストは基準テンポも上げる（openFast．時刻はその倍率で割って比べる）
 
 /**
  * 鳴る時刻の許容の幅（秒）．
@@ -99,6 +102,11 @@ function noteTimeErrors(record: PlaybackRecord, startIndex = 0): number[] {
     })
 }
 
+/** openFast で開いた楽譜の，テンポの倍率（基準テンポ ÷ 楽譜の最初のテンポ） */
+function fastFactorOf(record: PlaybackRecord): number {
+  return FAST_BASE_BPM / (scoreOf(record).tempos[0]?.bpm ?? Number.NaN)
+}
+
 /** 時刻の差がすべて許容の幅に収まっていることを確かめる */
 function expectWithinTolerance(errors: number[]): void {
   for (const error of errors) expect(Math.abs(error)).toBeLessThanOrEqual(NOTE_TIME_TOLERANCE_SEC)
@@ -167,7 +175,7 @@ test.describe('再生と一時停止・停止', () => {
   })
 
   test('再生すると再生中になり，カーソルが進み，ピアノの音が出る', async ({ page }) => {
-    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const parts = await openWithoutCountIn(page, 'no-tempo.musicxml')
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'stopped')
     await startPlayback(parts)
     await expect(parts.panel).toHaveAttribute('data-playback-state', 'playing')
@@ -179,7 +187,7 @@ test.describe('再生と一時停止・停止', () => {
   test('最後まで再生すると，楽譜のすべての音を楽譜の順に鳴らし，止まって先頭に戻る', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const parts = await openFast(page, 'no-tempo.musicxml')
     await startPlayback(parts)
     await waitUntilEnd(parts, 15_000)
     await expect(parts.mode).toHaveAttribute('data-step-index', '0')
@@ -198,7 +206,7 @@ test.describe('再生と一時停止・停止', () => {
   })
 
   test('再生中に一時停止を押すと止まり，位置が進まず，新しい音も鳴らない', async ({ page }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     await startPlayback(parts)
     await waitForStep(parts, 2)
     await parts.pauseButton.click()
@@ -215,7 +223,7 @@ test.describe('再生と一時停止・停止', () => {
   })
 
   test('一時停止の後にもう一度再生を押すと，カーソルの位置から続きを再生する', async ({ page }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openFast(page, 'basic-two-hands.musicxml')
     await startPlayback(parts)
     await waitForStep(parts, 3)
     await parts.pauseButton.click()
@@ -240,12 +248,12 @@ test.describe('再生と一時停止・停止', () => {
       .filter(({ note }) => note.time >= resumed.startBeat - BEAT_EPSILON)
       .map(({ index }) => index)
     expect(afterResume.map((n) => n.noteIndex).sort((a, b) => a - b)).toEqual(expectedIndexes)
-    // 再開後の音も，テンポから計算した時刻に鳴る
-    expectWithinTolerance(noteTimeErrors(record, 1))
+    // 再開後の音も，テンポ（基準テンポの倍率を掛けたもの）から計算した時刻に鳴る
+    expectWithinTolerance(noteTimeErrorsAt(record, fastFactorOf(record), 1))
   })
 
   test('再生中に停止を押すと止まって先頭に戻り，新しい音が鳴らない', async ({ page }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     await startPlayback(parts)
     await waitForStep(parts, 2)
     await parts.stopButton.click()
@@ -261,7 +269,7 @@ test.describe('再生と一時停止・停止', () => {
   })
 
   test('一時停止中に停止を押すと先頭に戻り，次の再生は曲の頭から始まる', async ({ page }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     await startPlayback(parts)
     await waitForStep(parts, 2)
     await parts.pauseButton.click()
@@ -282,7 +290,7 @@ test.describe('鳴る時刻', () => {
   test('各音とカーソルは，曲のテンポ（書かれていなければ ♩= 120）から計算した時刻に鳴る・動く', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const parts = await openWithoutCountIn(page, 'no-tempo.musicxml')
     await startPlayback(parts)
     await waitUntilEnd(parts, 15_000)
     const record = await requireRecord(page)
@@ -307,7 +315,7 @@ test.describe('鳴る時刻', () => {
   test('曲の途中でテンポが変わる楽譜でも，各部分のテンポから計算した時刻に鳴る', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'time-and-tempo-change.musicxml')
+    const parts = await openWithoutCountIn(page, 'time-and-tempo-change.musicxml')
     await startPlayback(parts)
     await waitUntilEnd(parts, 30_000)
     const record = await requireRecord(page)
@@ -322,7 +330,7 @@ test.describe('鳴る時刻', () => {
   test('繰り返し記号のある楽譜は，展開した順に小節を再生し，各音が計算した時刻に鳴る', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'repeat-with-volta.musicxml')
+    const parts = await openFast(page, 'repeat-with-volta.musicxml')
     await startPlayback(parts)
     await waitUntilEnd(parts, 40_000)
     const record = await requireRecord(page)
@@ -335,7 +343,7 @@ test.describe('鳴る時刻', () => {
       if (visited.at(-1) !== sourceIndex) visited.push(sourceIndex)
     }
     expect(visited).toEqual([0, 1, 2, 3, 1, 2, 4, 5])
-    const errors = noteTimeErrors(record)
+    const errors = noteTimeErrorsAt(record, fastFactorOf(record))
     expect(errors).toHaveLength(score.notes.length)
     expectWithinTolerance(errors)
   })
@@ -345,7 +353,7 @@ test.describe('自動スクロール', () => {
   test('カーソルが下の段に移ると，その段が表示範囲の上から 3 分の 1 あたりに来るようスクロールする', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'long-score.musicxml')
+    const parts = await openWithoutCountIn(page, 'long-score.musicxml')
     expect((await viewerScrollOf(parts.viewer)).scrollTop).toBe(0)
     await startPlayback(parts)
     await expect(parts.mode).toHaveAttribute('data-following', 'true')
@@ -375,7 +383,7 @@ test.describe('自動スクロール', () => {
   test('再生中に手でスクロールすると自動スクロールが止まり，「再生位置へ」で再生位置に戻って再開する', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'long-score.musicxml')
+    const parts = await openWithoutCountIn(page, 'long-score.musicxml')
     await expect(parts.followButton).toBeHidden()
     await startPlayback(parts)
     await expect(parts.mode).toHaveAttribute('data-following', 'true')
@@ -406,7 +414,7 @@ test.describe('自動スクロール', () => {
   test('自動スクロールで動いている途中に指でスクロールすると，自動スクロールが止まり，指を離した後も止まったままになる', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'long-score.musicxml')
+    const parts = await openWithoutCountIn(page, 'long-score.musicxml')
     const session = await openTouchSession(page)
     const viewerBox = await boxOf(parts.viewer)
     const from = { x: viewerBox.x + viewerBox.width / 2, y: viewerBox.y + viewerBox.height / 2 }
@@ -469,7 +477,7 @@ test.describe('楽譜画面を離れるとき', () => {
   test('再生中に「戻る」でホーム画面に戻ると，音が止まり，その後に新しい音が鳴らない', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     await startPlayback(parts)
     await waitForStep(parts, 1)
     await page.getByRole('button', { name: '戻る' }).click()
@@ -488,7 +496,7 @@ test.describe('画面の向き', () => {
   test('一時停止中に画面の向きを変えて楽譜を描き直しても，カーソルの位置が保たれる', async ({
     page,
   }) => {
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     await startPlayback(parts)
     await waitForStep(parts, 3)
     await parts.pauseButton.click()

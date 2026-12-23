@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { openWithoutCountIn } from './helpers/loop.ts'
 import { openPractice, requireRecord } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
 import {
@@ -19,6 +20,8 @@ import type { SettingsParts } from './helpers/practice.ts'
 // - 基準テンポは設定画面の −10・−1・＋1・＋10 で ♩= 20〜300 に変え，「楽譜のとおりに戻す」で戻す
 // - 鳴った時刻は，開発サーバーでだけ置かれる window.__scorePracticePlayback の記録で確かめる．
 //   再生の前にカウントが入ることがあるため，時刻は記録された starts[]（始めた位置が鳴る時刻）を起点に見る
+// - 再生するテストは，テンポの値そのものを確かめるため基準テンポは変えず（変えるテストは確かめる値として変える），
+//   カウントだけを切って待つ時間を縮める（openWithoutCountIn）
 
 /**
  * 鳴る時刻の許容の幅（秒）．playback.spec.ts と同じく，tick への丸めで生じうる差（♩= 60 で 1 tick ≈ 2 ms）に余裕を見て 5 ms とする．
@@ -26,7 +29,7 @@ import type { SettingsParts } from './helpers/practice.ts'
  */
 const NOTE_TIME_TOLERANCE_SEC = 0.005
 
-/** 最後まで再生して止まるのを待つ時間（ミリ秒．カウントの 1 小節を含む） */
+/** 最後まで再生して止まるのを待つ時間（ミリ秒．音源の読み込みを含む） */
 const END_TIMEOUT_MS = 50_000
 
 /** テンポの変更が再生エンジンに届くまで待つ時間（ミリ秒） */
@@ -150,7 +153,7 @@ test.describe('テンポの割合の表示と範囲', () => {
 
 test.describe('テンポの割合と鳴る時刻', () => {
   test('50% にして再生すると，すべての音の間隔が楽譜のテンポの 2 倍に延びる', async ({ page }) => {
-    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const parts = await openWithoutCountIn(page, 'no-tempo.musicxml')
     const s = settingsParts(page)
     await slowDown(s, 10)
     await expect(parts.mode).toHaveAttribute('data-tempo-rate', '0.5')
@@ -167,7 +170,7 @@ test.describe('テンポの割合と鳴る時刻', () => {
     page,
   }) => {
     // ♩= 100・4 小節．右手は 4 分音符・2 分音符が続く
-    const parts = await openPractice(page, 'basic-two-hands.musicxml')
+    const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     const s = settingsParts(page)
     await play(parts)
     await waitForStep(parts, 1)
@@ -201,7 +204,7 @@ test.describe('テンポの割合と鳴る時刻', () => {
     page,
   }) => {
     // 楽譜のテンポは 120 → 100 → 80 → 60
-    const parts = await openPractice(page, 'time-and-tempo-change.musicxml')
+    const parts = await openWithoutCountIn(page, 'time-and-tempo-change.musicxml')
     const s = settingsParts(page)
     await slowDown(s, 4)
     await expect(s.tempoDisplay).toHaveText(tempoText(80, 96))
@@ -301,7 +304,7 @@ test.describe('設定画面（基準テンポ）', () => {
 
   test('基準テンポを楽譜の 2 倍にして再生すると，音の間隔が半分になる', async ({ page }) => {
     // テンポの書かれていない楽譜（♩= 120）を ♩= 240 にする
-    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const parts = await openWithoutCountIn(page, 'no-tempo.musicxml')
     const s = settingsParts(page)
     await s.openSettingsButton.click()
     for (let i = 0; i < 12; i++) await s.baseBpmButton(10).click()
@@ -319,7 +322,7 @@ test.describe('設定画面（基準テンポ）', () => {
 
   test('基準テンポを変えると，途中のテンポの変化にも同じ比が掛かる', async ({ page }) => {
     // 120 → 100 → 80 → 60 の楽譜で基準テンポを 60 にすると，60 → 50 → 40 → 30
-    const parts = await openPractice(page, 'time-and-tempo-change.musicxml')
+    const parts = await openWithoutCountIn(page, 'time-and-tempo-change.musicxml')
     const s = settingsParts(page)
     await s.openSettingsButton.click()
     for (let i = 0; i < 6; i++) await s.baseBpmButton(-10).click()

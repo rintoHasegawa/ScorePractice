@@ -22,9 +22,8 @@ jobs:
     outputs:
       check: ${{ steps.manual.outputs.check || steps.changed.outputs.check }}
       e2e: ${{ steps.manual.outputs.e2e || steps.changed.outputs.e2e }}
-      specs: ${{ steps.changed.outputs.specs }}
+      # 台ごとの番号と動かすファイル（[{"index":1,"specs":"e2e/a.spec.ts e2e/b.spec.ts"}, ...]．scripts/test-scope/shards.ts）
       shards: ${{ steps.manual.outputs.shards || steps.changed.outputs.shards }}
-      shard_total: ${{ steps.manual.outputs.shard_total || steps.changed.outputs.shard_total }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,7 +39,7 @@ jobs:
           TEST_BASE: ${{ github.event.pull_request.base.sha }}
       - id: manual
         if: github.event_name != 'pull_request'
-        run: printf 'check=true\ne2e=true\nshards=[1,2,3,4,5,6]\nshard_total=6\n' >> "$GITHUB_OUTPUT"
+        run: node scripts/test-scope/run.ts --github --all
 
   check:
     needs: scope
@@ -58,6 +57,7 @@ jobs:
       - run: npm run build
 
   e2e:
+    name: e2e (${{ matrix.shard.index }})
     needs: scope
     if: needs.scope.outputs.e2e == 'true'
     runs-on: ubuntu-latest
@@ -73,20 +73,31 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
+      # Playwright のブラウザは，Playwright の版ごとに使い回す（毎回のダウンロードを省く）
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: browser-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-headless-shell
+      - if: steps.browser-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps --only-shell chromium
+      # 使い回したときは，OS の部品だけ確かめ，足りないときだけ入れる（--dry-run は足りなければ失敗する）
+      - if: steps.browser-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps --dry-run chromium-headless-shell || npx playwright install-deps chromium-headless-shell
       - name: e2e
-        # SPECS は空白区切りのファイル名（空ならすべて）．値はコマンドに直接埋め込まず，環境変数で渡す．
+        # SPECS は空白区切りのファイル名．値はコマンドに直接埋め込まず，環境変数で渡す．
+        # 台の中では 2 つずつ同時に動かす（playwright.config.ts の workerCount）
         run: |
           read -ra specs <<< "$SPECS"
-          npm run e2e -- "${specs[@]}" --shard="$SHARD/$SHARD_TOTAL"
+          npm run e2e -- "${specs[@]}"
         env:
-          SPECS: ${{ needs.scope.outputs.specs }}
-          SHARD: ${{ matrix.shard }}
-          SHARD_TOTAL: ${{ needs.scope.outputs.shard_total }}
+          SPECS: ${{ matrix.shard.specs }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: e2e-results-${{ matrix.shard }}
+          name: e2e-results-${{ matrix.shard.index }}
           path: e2e-results
           retention-days: 7
 
