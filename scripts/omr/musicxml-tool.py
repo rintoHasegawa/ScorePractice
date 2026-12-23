@@ -86,6 +86,16 @@ def beam_group_length(beats: int, beat_type: int) -> Fraction:
     return Fraction(1)
 
 
+def pickup_shift(length: Fraction, nominal: Fraction, group_length: Fraction) -> Fraction:
+    """最初の小節（長さ length）の頭が，拍子どおりの小節（長さ nominal）のどの位置に当たるかを返す（弱起でなければ 0）．
+
+    弱起の拍は小節の終わりから数えるため．拍で割り切れない拍子（3/8・7/8 等）は，ずらすと区切りが合わないので 0 にする
+    """
+    if length < nominal and nominal % group_length == 0:
+        return nominal - length
+    return Fraction(0)
+
+
 def add_beams_to_group(group: list[tuple[ElementTree.Element, Fraction, int]]) -> None:
     """1 つの連桁にまとめる音符（要素，小節内の位置，本数）に <beam> を書く"""
     for level in range(1, max(levels for _, _, levels in group) + 1):
@@ -125,8 +135,10 @@ def beam(source: Path, destination: Path) -> None:
         divisions = Fraction(1)
         group_length = Fraction(1)
         wide_length = Fraction(2)  # 4/4 拍子で 8 分音符だけをまとめる長さ．ほかの拍子では group_length と同じ
-        for measure in part.findall("measure"):
+        nominal = Fraction(0)  # 拍子どおりの小節の長さ（拍子が無い間は 0）
+        for measure_index, measure in enumerate(part.findall("measure")):
             cursor = Fraction(0)
+            length = Fraction(0)
             chord_onset = Fraction(0)
             # 声部ごとの音符の並び: (要素, 位置, 長さ, 連桁の本数．連桁にできない音は 0)
             voices: dict[str, list[tuple[ElementTree.Element, Fraction, Fraction, int]]] = {}
@@ -142,6 +154,7 @@ def beam(source: Path, destination: Path) -> None:
                         group_length = beam_group_length(int(beats_text), int(beat_type_text))
                         is_common_time = (int(beats_text), int(beat_type_text)) in ((4, 4), (2, 2))
                         wide_length = Fraction(2) if is_common_time else group_length
+                        nominal = Fraction(int(beats_text) * 4, int(beat_type_text))
                 elif element.tag in ("backup", "forward"):
                     amount = Fraction(text_of(element, "duration") or "0") / divisions
                     cursor += amount if element.tag == "forward" else -amount
@@ -158,13 +171,16 @@ def beam(source: Path, destination: Path) -> None:
                     levels = 0 if element.find("rest") is not None else BEAM_LEVELS.get(text_of(element, "type") or "", 0)
                     voices.setdefault(voice, []).append((element, chord_onset, duration, levels))
                     cursor += duration
+                length = max(length, cursor)
+            shift = pickup_shift(length, nominal, group_length) if measure_index == 0 else Fraction(0)
             for voice, notes in voices.items():
                 if voice in has_beam:
                     continue
                 # 1) 拍ごとに，途切れずに続く短い音符をまとめる（1 つだけのものも，次の段階のために残す）
                 runs: list[list[tuple[ElementTree.Element, Fraction, Fraction, int]]] = []
                 expected: Fraction | None = None
-                for note, onset, duration, levels in notes:
+                for note, written_onset, duration, levels in notes:
+                    onset = written_onset + shift
                     if levels > 0:
                         joins = (
                             bool(runs)

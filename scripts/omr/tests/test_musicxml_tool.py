@@ -1,4 +1,4 @@
-"""musicxml-tool.py の gaps・rests のテスト．
+"""musicxml-tool.py の gaps・rests・beam のテスト．
 
 実行: python3 -m unittest discover -s scripts/omr/tests
 """
@@ -29,6 +29,14 @@ def note(duration: int, staff: int | None = None, voice: int = 1) -> str:
 
 def backup(duration: int) -> str:
     return f"<backup><duration>{duration}</duration></backup>"
+
+
+def eighths(count: int) -> str:
+    """8 分音符の並び（divisions 4）"""
+    return (
+        "<note><pitch><step>C</step><octave>4</octave></pitch>"
+        "<duration>2</duration><voice>1</voice><type>eighth</type></note>"
+    ) * count
 
 
 def score(*parts: list[str]) -> str:
@@ -113,6 +121,44 @@ class RestsTest(MusicXmlToolTest):
         self.assertEqual(
             [rest.findtext(tag) for tag in ("duration", "voice", "type", "staff")], ["2", "5", "half", "2"]
         )
+
+
+class BeamTest(MusicXmlToolTest):
+    """連桁の向き（<beam number="1"> の値．無ければ None）を，小節ごとの音符の並びで確かめる"""
+
+    def beams(self, beats: int, beat_type: int, *measures: str) -> list[list[str | None]]:
+        time = f"<time><beats>{beats}</beats><beat-type>{beat_type}</beat-type></time>"
+        first = f"<attributes><divisions>4</divisions>{time}</attributes>{measures[0]}"
+        self.source.write_text(score([first, *measures[1:]]), encoding="utf-8")
+        self.run_tool("beam", str(self.source), str(self.output))
+        return [
+            [element.findtext("beam[@number='1']") for element in measure.findall("note")]
+            for measure in ElementTree.parse(self.output).getroot().iter("measure")
+        ]
+
+    def test_弱起の小節は小節の終わりから拍を数える(self) -> None:
+        self.assertEqual(self.beams(3, 4, eighths(3)), [[None, "begin", "end"]])
+
+    def test_8分の6拍子の弱起は付点4分の拍を小節の終わりから数える(self) -> None:
+        self.assertEqual(self.beams(6, 8, eighths(4)), [[None, "begin", "continue", "end"]])
+
+    def test_4分の4拍子の弱起は小節の半分の区切りも終わりから数える(self) -> None:
+        self.assertEqual(self.beams(4, 4, eighths(5)), [[None, "begin", "continue", "continue", "end"]])
+
+    def test_弱起の長さはいちばん長い声部で決める(self) -> None:
+        # 上の声部は 1 拍目の裏の 8 分音符 3 つで終わるが，下の声部は 2 拍ある
+        lower = backup(6) + note(8, voice=2)
+        self.assertEqual(self.beams(3, 4, eighths(3) + lower), [["begin", "end", None, None]])
+
+    def test_拍子どおりの最初の小節は小節の頭から数える(self) -> None:
+        self.assertEqual(self.beams(3, 4, eighths(6)), [["begin", "end"] * 3])
+
+    def test_途中や最後の短い小節は小節の頭から数える(self) -> None:
+        self.assertEqual(self.beams(3, 4, eighths(6), eighths(3)), [["begin", "end"] * 3, ["begin", "end", None]])
+
+    def test_拍でちょうど割り切れない拍子の弱起は小節の頭から数える(self) -> None:
+        # 3/8 拍子は 4 分音符の拍で割り切れず，終わりから数えると 2 つの 8 分音符が離れてしまう
+        self.assertEqual(self.beams(3, 8, eighths(2)), [["begin", "end"]])
 
 
 if __name__ == "__main__":
