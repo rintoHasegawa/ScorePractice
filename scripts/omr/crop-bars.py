@@ -30,12 +30,16 @@ DARK_THRESHOLD = 160
 STAFF_LINE_RATIO = 0.35
 # 小節線とみなす列: 上の譜表の一番上の線から下の譜表の一番下の線までの，この割合以上が黒い
 BARLINE_RATIO = 0.92
+# 同じ段の譜表とみなす列: 上の譜表の一番下の線から下の譜表の一番上の線までの，この割合以上が黒い（段の左端の線・小節線）
+SYSTEM_LINE_RATIO = 0.98
 # これより狭い区切り（インチ）は小節とみなさず，隣とまとめる（複縦線・繰り返し記号・終止線）
 MIN_BAR_WIDTH_INCH = 0.3
 # 小節の画像の左右に足す余白（インチ．小節線の近くの臨時記号やタイを入れるため）
 BAR_MARGIN_INCH = 0.12
 # 段の画像の上下に足す余白（インチ）
 SYSTEM_MARGIN_INCH = 0.08
+# 間に空白の行が無い段どうしで，画像を境目の向こうまで重ねる幅（インチ．境目をまたぐ音符が切れないようにするため）
+JOINED_OVERLAP_INCH = 0.2
 # 切り出す画像の長い辺の上限（画素）と，解像度の上限（dpi）
 MAX_EDGE_PIXELS = 1500
 MAX_DPI = 600
@@ -101,6 +105,35 @@ def find_staves(line_centers: list[float]) -> list[tuple[float, float]]:
     return staves
 
 
+def split_joined_systems(
+    band: tuple[int, int], staves: list[tuple[float, float]], rows: list[bytes], row_counts: list[int]
+) -> list[dict]:
+    """1 つの範囲に入った譜表を，縦線でつながっている組（段）ごとに分け，段ごとの {band, staves} を返す
+
+    段と段の間に書かれた音符や記号が上下に重なると，間に空白の行が無く，2 つの段が 1 つの範囲に入る．
+    """
+    systems: list[dict] = []
+    start = band[0]
+    group = [staves[0]]
+    for upper, lower in zip(staves, staves[1:]):
+        gap_top, gap_bottom = round(upper[1]), round(lower[0]) + 1
+        gap_rows = rows[gap_top:gap_bottom]
+        needed = len(gap_rows) * SYSTEM_LINE_RATIO
+        if any(sum(column) >= needed for column in zip(*gap_rows)):
+            group.append(lower)
+            continue
+        # 書かれたものが一番少ない行（続く場合は一番広い所の真ん中）で分ける
+        counts = row_counts[gap_top:gap_bottom]
+        fewest = min(counts)
+        run_start, run_end = max(group_runs([count == fewest for count in counts]), key=lambda run: run[1] - run[0])
+        cut = gap_top + (run_start + run_end) // 2
+        systems.append({"band": (start, cut), "staves": group})
+        start = cut
+        group = [lower]
+    systems.append({"band": (start, band[1]), "staves": group})
+    return systems
+
+
 def analyze_page(width: int, height: int, pixels: bytes) -> list[dict]:
     """ページの中の段を見つけ，段ごとの {top, bottom, bars: [(左, 右)]} を返す（単位は解析画像の画素）"""
     dark = bytes(1 if value < DARK_THRESHOLD else 0 for value in range(256))
@@ -112,12 +145,13 @@ def analyze_page(width: int, height: int, pixels: bytes) -> list[dict]:
     ]
     staves = find_staves(line_centers)
     # 何か書かれている行が続く範囲．段は左端の線でつながっているので，段の譜表は 1 つの範囲に入る
+    # （段と段の間の音符や記号が上下に重なると，2 つ以上の段が 1 つの範囲に入ることもある）
     bands = group_runs([count > 0 for count in row_counts])
     systems: list[dict] = []
     for band_start, band_end in bands:
         inside = [staff for staff in staves if band_start <= staff[0] and staff[1] < band_end]
         if inside:
-            systems.append({"band": (band_start, band_end), "staves": inside})
+            systems.extend(split_joined_systems((band_start, band_end), inside, rows, row_counts))
 
     # 段と段の境目は，間にある一番広い空白の真ん中にする（コード名は下の段に，ペダルの記号は上の段に入る）
     cuts = [0]
@@ -131,11 +165,18 @@ def analyze_page(width: int, height: int, pixels: bytes) -> list[dict]:
     cuts.append(height)
 
     margin = round(SYSTEM_MARGIN_INCH * ANALYSIS_DPI)
+    overlap = round(JOINED_OVERLAP_INCH * ANALYSIS_DPI)
     result: list[dict] = []
     for index, system in enumerate(systems):
-        used = [y for y in range(cuts[index], cuts[index + 1]) if row_counts[y] > 0]
-        top = max(cuts[index], used[0] - margin)
-        bottom = min(cuts[index + 1], used[-1] + 1 + margin)
+        upper_limit, lower_limit = cuts[index], cuts[index + 1]
+        # 1 つの範囲を分けた段は，隣の段と範囲の端が接している
+        if index > 0 and systems[index - 1]["band"][1] == system["band"][0]:
+            upper_limit -= overlap
+        if index + 1 < len(systems) and system["band"][1] == systems[index + 1]["band"][0]:
+            lower_limit += overlap
+        used = [y for y in range(upper_limit, lower_limit) if row_counts[y] > 0]
+        top = max(upper_limit, used[0] - margin)
+        bottom = min(lower_limit, used[-1] + 1 + margin)
         # 最初のページの題名などを段の画像に入れない（段より上に離れて書かれたものを外す）
         top = max(top, system["band"][0] - round(1.2 * ANALYSIS_DPI))
 
