@@ -4,6 +4,7 @@ import { expect } from '@playwright/test'
 import type { CDPSession, Locator, Page } from '@playwright/test'
 import type { MeasureBox } from '../../src/domain/measure-hit.ts'
 import type { PlaybackScore } from '../../src/domain/playback-score.ts'
+import { OPEN_TIMEOUT_MS } from './notation.ts'
 import { secondsBetween, stepIndexOf } from './playback.ts'
 import type { PlaybackRecord, PracticeParts } from './playback.ts'
 import type { TouchPoint } from './touch.ts'
@@ -96,13 +97,19 @@ export async function expectPointInside(locator: Locator, point: TouchPoint): Pr
   expect(point.y).toBeLessThan(box.y + box.height)
 }
 
-/** 指 1 本で点に触れて，動かさずに離す（タップ） */
+/**
+ * 指 1 本で点に触れて，動かさずに離す（タップ）．
+ * 置いた・離したを続けて送る．置いたことの処理が済むのを待ってから離すと，画面の処理が重いときに
+ * 指を置いていた時間が延び，アプリがタップとみなす上限（500 ms）を超えることがある
+ */
 export async function tapPoint(session: CDPSession, point: TouchPoint): Promise<void> {
-  await session.send('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: [{ x: point.x, y: point.y, id: 1 }],
-  })
-  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await Promise.all([
+    session.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: point.x, y: point.y, id: 1 }],
+    }),
+    session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+  ])
 }
 
 /** 楽譜上の小節の中心をタップする */
@@ -224,4 +231,14 @@ export async function measureBoxesOf(page: Page): Promise<MeasureBox[]> {
 /** 楽譜を描いた回数（data-render-count） */
 export async function renderCountOf(viewer: Locator): Promise<number> {
   return Number(await viewer.getAttribute('data-render-count'))
+}
+
+/**
+ * 楽譜が描き直される（描いた回数が before より増える）まで待つ．
+ * 長い楽譜の描き直しは，開くときと同じくらい重いため，同じ上限まで待つ
+ */
+export async function waitForRedraw(viewer: Locator, before: number): Promise<void> {
+  await expect
+    .poll(() => renderCountOf(viewer), { timeout: OPEN_TIMEOUT_MS })
+    .toBeGreaterThan(before)
 }

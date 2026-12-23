@@ -4,6 +4,7 @@ import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
 import type { Hand } from '../src/domain/playback-score.ts'
 import { addFiles, expectHomeScreen, fixtureAs, openFromList } from './helpers/library.ts'
 import { FAST_BASE_BPM, configure, openFast, requireLoopRecord, setLoop } from './helpers/loop.ts'
+import { waitForNotation } from './helpers/notation.ts'
 import { openPractice, practiceParts, requireRecord, secondsBetween } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
 import { play, scoreOf, settingsParts, waitUntilStopped } from './helpers/practice.ts'
@@ -283,21 +284,21 @@ test.describe('メロディのオン・オフの保存', () => {
     ])
     await openFromList(page, 'メロディあり')
     const parts = practiceParts(page)
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await toggleMelody(page, parts, false)
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
     await expectHomeScreen(page)
 
     await openFromList(page, 'メロディあり')
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await expect(parts.mode).toHaveAttribute('data-melody', 'false')
     await expect(melodyButton(page)).toHaveAttribute('aria-pressed', 'false')
 
     await page.reload()
     await expectHomeScreen(page)
     await openFromList(page, 'メロディあり 2')
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await expect(parts.mode).toHaveAttribute('data-melody', 'true')
   })
 
@@ -307,7 +308,7 @@ test.describe('メロディのオン・オフの保存', () => {
     await addFiles(page, [await fixtureAs(MELODY_XML, 'メロディ保存.musicxml')])
     await openFromList(page, 'メロディ保存')
     const parts = practiceParts(page)
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await toggleMelody(page, parts, false)
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()

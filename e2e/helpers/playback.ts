@@ -3,7 +3,7 @@
 import { expect } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import type { Hand, PlaybackScore, TempoMark } from '../../src/domain/playback-score.ts'
-import { chooseMusicXml, fixturePath } from './notation.ts'
+import { chooseMusicXml, fixturePath, waitForNotation } from './notation.ts'
 
 /** 開発時だけ置かれる，鳴らした音の記録（src/features/playback/tone-player.ts の PlaybackDebugLog）のうち，読み出せる値 */
 export interface PlaybackRecord {
@@ -68,7 +68,7 @@ export async function openPractice(page: Page, fileName: string): Promise<Practi
   await page.goto('./')
   await chooseMusicXml(page, fixturePath(fileName))
   const parts = practiceParts(page)
-  await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+  await waitForNotation(parts.mode)
   await expect(parts.playButton).toBeEnabled()
   return parts
 }
@@ -161,6 +161,6 @@ export function secondsBetween(
 /** 練習モードで楽譜を読み終えるまで待ち，小節の再生順（data-measure-order）を返す */
 export async function loadedMeasureOrder(page: Page): Promise<string> {
   const mode = practiceParts(page).mode
-  await expect(mode).toHaveAttribute('data-status', 'loaded')
+  await waitForNotation(mode)
   return (await mode.getAttribute('data-measure-order')) ?? ''
 }

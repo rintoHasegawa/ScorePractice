@@ -26,7 +26,7 @@ import {
   reviewDialog,
   reviewItems,
 } from './helpers/import.ts'
-import { fixturePath } from './helpers/notation.ts'
+import { fixturePath, waitForNotation } from './helpers/notation.ts'
 import { loadedMeasureOrder, outputLevelOf, practiceParts, readRecord } from './helpers/playback.ts'
 import { play, waitForStep } from './helpers/practice.ts'
 
@@ -539,7 +539,7 @@ test.describe('アプリを開き直しても残る', () => {
     await page.reload()
     await expectHomeScreen(page)
     await openFromList(page, 'basic-two-hands')
-    await expect(practiceParts(page).mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(practiceParts(page).mode)
   })
 
   test('新しいページで開いても，追加した曲が一覧にある', async ({ page, context }) => {
@@ -616,7 +616,7 @@ test.describe('両方ある曲のモード', () => {
     await addFiles(page, await pairOf('月光'))
     await openFromList(page, '月光')
     const parts = practiceParts(page)
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await play(parts)
     await waitForStep(parts, 1)
     await modeButton(page, '見るだけ').click()
@@ -633,12 +633,12 @@ test.describe('両方ある曲のモード', () => {
     await addFiles(page, await pairOf('月光'))
     await openFromList(page, '月光')
     const parts = practiceParts(page)
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await play(parts)
     await waitForStep(parts, 1)
     await modeButton(page, '見るだけ').click()
     await modeButton(page, '練習').click()
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await expect(parts.mode).not.toHaveAttribute('data-playback-state', 'playing')
     await expect(parts.playButton).toBeVisible()
   })

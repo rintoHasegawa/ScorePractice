@@ -344,6 +344,9 @@ export class TonePlayer {
     this.#metronomeSynth = createClickSynth()
     this.#callbacks = callbacks
     this.#debugLog = createDebugLog([sampler, chordSampler, softVoice.filter])
+    // Tone.js の Draw は既定で，画面の描画が 0.25 秒より遅れたカーソルの移動を捨てる．捨てると，次の音まで
+    // カーソルが前の音に残り，一時停止の位置もずれるため，遅れても必ず呼ばせる（止めたときは stop が取り消す）
+    getDraw().expiration = Number.POSITIVE_INFINITY
     // ループの終わりに着いた時刻に，鳴っている音を止める（範囲の終わりで鳴り終わる音の予約は，
     // 再生の時計がループの終わりの位置の予約を呼ばずに頭へ戻るため呼ばれない）
     getTransport().on('loop', (time: number) => this.#handleLoop(time))

@@ -10,6 +10,7 @@ import {
   secondsAt,
   setLoop,
 } from './helpers/loop.ts'
+import { waitForNotation } from './helpers/notation.ts'
 import { openPractice, practiceParts, requireRecord, stepIndexOf } from './helpers/playback.ts'
 import type { ChordRecord, PracticeParts } from './helpers/playback.ts'
 import {
@@ -390,21 +391,21 @@ test.describe('コードのオン・オフの保存', () => {
     ])
     await openFromList(page, 'コードあり')
     const parts = practiceParts(page)
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await toggleChords(page, parts, true)
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
     await expectHomeScreen(page)
 
     await openFromList(page, 'コードあり')
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await expect(parts.mode).toHaveAttribute('data-chords', 'true')
     await expect(chordsButton(page)).toHaveAttribute('aria-pressed', 'true')
 
     await page.reload()
     await expectHomeScreen(page)
     await openFromList(page, 'コードあり 2')
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     await expect(parts.mode).toHaveAttribute('data-chords', 'false')
   })
 })

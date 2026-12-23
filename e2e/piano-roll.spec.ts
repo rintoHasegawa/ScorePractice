@@ -16,7 +16,7 @@ import {
   openFromList,
 } from './helpers/library.ts'
 import { configure, loopParts, requireLoopRecord, setLoop } from './helpers/loop.ts'
-import { extractPlaybackScore } from './helpers/notation.ts'
+import { extractPlaybackScore, waitForNotation } from './helpers/notation.ts'
 import { openPractice, practiceParts, requireRecord, viewerScrollOf } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
 import {
@@ -1316,7 +1316,7 @@ test.describe('表示の保存', () => {
   async function openTitle(page: Page, title: string): Promise<PracticeParts> {
     await openFromList(page, title)
     const parts = practiceParts(page)
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     return parts
   }
 
@@ -1635,7 +1635,7 @@ test.describe('落ちる速さの保存', () => {
   async function openTitle(page: Page, title: string): Promise<PracticeParts> {
     await openFromList(page, title)
     const parts = practiceParts(page)
-    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(parts.mode)
     return parts
   }
 

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import type { PlaybackScore } from '../../src/domain/playback-score.ts'
 
 /** テスト用の楽譜の置き場所 */
@@ -15,6 +15,29 @@ export const FIXTURE_DIR = path.resolve(
 /** テスト用の楽譜のパス */
 export function fixturePath(fileName: string): string {
   return path.join(FIXTURE_DIR, fileName)
+}
+
+/**
+ * アプリや楽譜を開き終えるまで待つ時間の上限（ミリ秒）．
+ * 楽譜を開くときは大きな部品（OSMD・PDF.js）の読み込みと描画があり，かかる時間が機械の速さに比例する．練習モードの
+ * 楽譜の実測（2026-12-23）は，負荷なしで約 1〜1.6 秒，CPU を 10 倍遅くして約 2.7〜6.6 秒，20 倍遅くし，さらに
+ * 別の作業で機械が混んでいるときに最長約 28 秒．既定の 5 秒では，負荷が高いときに開いている途中で打ち切ってしまう
+ */
+export const OPEN_TIMEOUT_MS = 30_000
+
+/** ホーム画面の一覧を読み終えるまで待つ */
+export async function waitForListLoaded(page: Page): Promise<void> {
+  await expect(page.getByTestId('home-screen')).toHaveAttribute('data-list-status', 'loaded', {
+    timeout: OPEN_TIMEOUT_MS,
+  })
+}
+
+/** 練習モードの楽譜を読み終えるまで待つ（読み込めない楽譜では status に failed を渡し，失敗になるまで待つ） */
+export async function waitForNotation(
+  mode: Locator,
+  status: 'loaded' | 'failed' = 'loaded',
+): Promise<void> {
+  await expect(mode).toHaveAttribute('data-status', status, { timeout: OPEN_TIMEOUT_MS })
 }
 
 /** ファイル選択で選ぶ，その場で作るファイル */
@@ -39,8 +62,7 @@ async function importCountOf(page: Page): Promise<number> {
  * 一覧に出たその曲をタップして開く．同じ名前の曲が既にあり，中身が違うため取り込みの確認の一覧が出たときは，差し替える
  */
 export async function chooseMusicXml(page: Page, file: string | InlineFile): Promise<void> {
-  const home = page.getByTestId('home-screen')
-  await expect(home).toHaveAttribute('data-list-status', 'loaded')
+  await waitForListLoaded(page)
   const countBefore = await importCountOf(page)
   const fileChooserPromise = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: '楽譜を追加', exact: true }).click()

@@ -17,9 +17,11 @@ import {
   measureCenterOf,
   play,
   PLAYING_TIMEOUT_MS,
+  renderCountOf,
   scoreOf,
   tapMeasure,
   visibleMeasuresOf,
+  waitForRedraw,
   waitForScrollToSettle,
   waitForStep,
   waitUntilPlaying,
@@ -187,7 +189,15 @@ test.describe('再生中のタップ', () => {
     const stepIndex = await stepIndexOf(parts)
     expect(score.steps[stepIndex]?.measureIndex).toBe(3)
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
-    await expect.poll(async () => (await requireRecord(page)).starts.length).toBe(2)
+    // 移った先の音が鳴ってから止める（開始の記録は，音が鳴るより少し前に入る）
+    await expect
+      .poll(async () => {
+        const { starts, notes } = await requireRecord(page)
+        const restartTime = starts[1]?.audioTime ?? Number.POSITIVE_INFINITY
+        return notes.filter((n) => n.audioTime >= restartTime - 1e-4).length
+      })
+      .toBeGreaterThan(0)
+    expect((await requireRecord(page)).starts).toHaveLength(2)
     await parts.stopButton.click()
 
     // 2 回目の開始は小節 3 の頭から
@@ -429,13 +439,11 @@ test.describe('表示が変わった後のタップ', () => {
     const parts = await openPractice(page, 'long-score.musicxml')
     const session = await openTouchSession(page)
     const target = 6
-    const renderCount = Number(await parts.viewer.getAttribute('data-render-count'))
+    const renderCount = await renderCountOf(parts.viewer)
     const before = await measureCenterOf(page, target)
 
     await page.setViewportSize({ width: 1280, height: 800 })
-    await expect
-      .poll(async () => Number(await parts.viewer.getAttribute('data-render-count')))
-      .toBeGreaterThan(renderCount)
+    await waitForRedraw(parts.viewer, renderCount)
     // 描き直しで小節の位置が変わっている（前の位置を使っていたら狙いが外れる）
     await expect
       .poll(async () => {

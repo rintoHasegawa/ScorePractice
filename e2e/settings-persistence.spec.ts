@@ -9,10 +9,10 @@ import {
   openFromList,
 } from './helpers/library.ts'
 import { configure, covers, highlightRectsOf, loopParts, setLoop } from './helpers/loop.ts'
-import { fixturePath } from './helpers/notation.ts'
+import { OPEN_TIMEOUT_MS, fixturePath, waitForNotation } from './helpers/notation.ts'
 import { practiceParts } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
-import { measureBoxesOf, renderCountOf, settingsParts } from './helpers/practice.ts'
+import { measureBoxesOf, renderCountOf, settingsParts, waitForRedraw } from './helpers/practice.ts'
 
 // 曲ごとに覚えておく設定とアプリ全体の設定（SPEC_01「曲ごとに覚えておく設定」「練習モード > 楽譜の表示」，
 // SPEC_02「保存」「エラーの扱い」）を確かめる．
@@ -53,7 +53,7 @@ async function addMusicXml(page: Page, title: string, fixture = BASIC_XML): Prom
 async function openPracticeFromList(page: Page, title: string): Promise<PracticeParts> {
   await openFromList(page, title)
   const parts = practiceParts(page)
-  await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+  await waitForNotation(parts.mode)
   return parts
 }
 
@@ -135,6 +135,12 @@ function pageIndicator(page: Page): Locator {
   return page.getByRole('region', { name: '見るだけモード' }).getByTestId('pdf-page-indicator')
 }
 
+/** 一覧から PDF の曲を開き，表示されたページ番号が pageNumber になるまで待つ */
+async function openPdfFromList(page: Page, title: string, pageNumber: number): Promise<void> {
+  await openFromList(page, title)
+  await expect(pageIndicator(page)).toHaveText(`${pageNumber} / 4`, { timeout: OPEN_TIMEOUT_MS })
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto('./')
   await expectHomeScreen(page)
@@ -145,24 +151,20 @@ test.describe('曲ごとの設定の復元', () => {
     page,
   }) => {
     await addFiles(page, [fixturePath(FOUR_PAGES_PDF)])
-    await openFromList(page, 'four-pages')
-    await expect(pageIndicator(page)).toHaveText('1 / 4')
+    await openPdfFromList(page, 'four-pages', 1)
     await tapNextPage(page, 2)
     await tapNextPage(page, 3)
     await backToHome(page)
-    await openFromList(page, 'four-pages')
-    await expect(pageIndicator(page)).toHaveText('3 / 4')
+    await openPdfFromList(page, 'four-pages', 3)
   })
 
   test('見るだけモードで最後に見ていたページは，再読み込みしても復元される', async ({ page }) => {
     await addFiles(page, [fixturePath(FOUR_PAGES_PDF)])
-    await openFromList(page, 'four-pages')
-    await expect(pageIndicator(page)).toHaveText('1 / 4')
+    await openPdfFromList(page, 'four-pages', 1)
     await tapNextPage(page, 2)
     await page.reload()
     await expectHomeScreen(page)
-    await openFromList(page, 'four-pages')
-    await expect(pageIndicator(page)).toHaveText('2 / 4')
+    await openPdfFromList(page, 'four-pages', 2)
   })
 
   test('テンポの割合は，開き直しても復元される', async ({ page }) => {
@@ -398,7 +400,7 @@ test.describe('楽譜の大きさを変える', () => {
     const parts = await openPracticeFromList(page, 'A')
     const before = await renderCountOf(parts.viewer)
     await chooseNotationSize(page, '大')
-    await expect.poll(() => renderCountOf(parts.viewer)).toBeGreaterThan(before)
+    await waitForRedraw(parts.viewer, before)
   })
 
   test('「大」にすると，符頭が「中」の約 1.25 倍の大きさで描かれる', async ({ page }) => {
@@ -407,7 +409,7 @@ test.describe('楽譜の大きさを変える', () => {
     const medium = await noteheadHeightOf(parts.viewer)
     const before = await renderCountOf(parts.viewer)
     await chooseNotationSize(page, '大')
-    await expect.poll(() => renderCountOf(parts.viewer)).toBeGreaterThan(before)
+    await waitForRedraw(parts.viewer, before)
     const large = await noteheadHeightOf(parts.viewer)
     expect(large / medium).toBeGreaterThan(LARGE_SCALE - SCALE_TOLERANCE)
     expect(large / medium).toBeLessThan(LARGE_SCALE + SCALE_TOLERANCE)
@@ -419,7 +421,7 @@ test.describe('楽譜の大きさを変える', () => {
     const medium = await noteheadHeightOf(parts.viewer)
     const before = await renderCountOf(parts.viewer)
     await chooseNotationSize(page, '小')
-    await expect.poll(() => renderCountOf(parts.viewer)).toBeGreaterThan(before)
+    await waitForRedraw(parts.viewer, before)
     const small = await noteheadHeightOf(parts.viewer)
     expect(small / medium).toBeGreaterThan(SMALL_SCALE - SCALE_TOLERANCE)
     expect(small / medium).toBeLessThan(SMALL_SCALE + SCALE_TOLERANCE)
@@ -432,7 +434,7 @@ test.describe('楽譜の大きさを変える', () => {
     const parts = await openPracticeFromList(page, 'A')
     const before = await renderCountOf(parts.viewer)
     await chooseNotationSize(page, '大')
-    await expect.poll(() => renderCountOf(parts.viewer)).toBeGreaterThan(before)
+    await waitForRedraw(parts.viewer, before)
     await setLoop(page, parts, 1, 2)
     await expect(parts.mode).toHaveAttribute('data-loop-start', '1')
     await expect(parts.mode).toHaveAttribute('data-loop-end', '2')
@@ -447,7 +449,7 @@ test.describe('楽譜の大きさを変える', () => {
     await setLoop(page, parts, 1, 2)
     const before = await renderCountOf(parts.viewer)
     await chooseNotationSize(page, '小')
-    await expect.poll(() => renderCountOf(parts.viewer)).toBeGreaterThan(before)
+    await waitForRedraw(parts.viewer, before)
     await expect(parts.mode).toHaveAttribute('data-loop-start', '1')
     await expect.poll(async () => (await highlightRectsOf(page)).length).toBeGreaterThan(0)
     await expectHighlightMatches(page, 1, 2)

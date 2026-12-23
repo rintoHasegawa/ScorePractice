@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { chooseMusicXml, fixturePath } from './helpers/notation.ts'
+import { chooseMusicXml, fixturePath, waitForNotation } from './helpers/notation.ts'
 import type { InlineFile } from './helpers/notation.ts'
-import { measureBoxesOf, renderCountOf, settingsParts } from './helpers/practice.ts'
+import { measureBoxesOf, renderCountOf, settingsParts, waitForRedraw } from './helpers/practice.ts'
 
 // 練習モードの楽譜の表示（SPEC_01「練習モード > 楽譜の表示」「繰り返し記号」，
 // SPEC_02「楽譜表示（練習モード）」「エラーの扱い」）を確かめる．
@@ -19,7 +19,13 @@ function practice(page: Page): { mode: Locator; viewer: Locator } {
 /** テスト用の楽譜を開き，読み込み終わるまで待つ */
 async function openAndWaitLoaded(page: Page, fileName: string): Promise<void> {
   await chooseMusicXml(page, fixturePath(fileName))
-  await expect(practice(page).mode).toHaveAttribute('data-status', 'loaded')
+  await waitForNotation(practice(page).mode)
+}
+
+/** 読み込めない楽譜を開き，読み込みに失敗するまで待つ */
+async function openAndWaitFailed(page: Page, file: InlineFile): Promise<void> {
+  await chooseMusicXml(page, file)
+  await waitForNotation(practice(page).mode, 'failed')
 }
 
 /** 楽譜画面（戻るボタンと曲名のある画面）にいることを確かめる */
@@ -173,7 +179,7 @@ test.describe('画面の幅・向きの変化', () => {
     const { viewer } = practice(page)
     const before = await renderCountOf(viewer)
     await page.setViewportSize({ width: 1280, height: 800 })
-    await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+    await waitForRedraw(viewer, before)
   })
 
   test('端末を横向きにすると，楽譜の横幅が新しい幅に合わせて広がる', async ({ page }) => {
@@ -192,7 +198,7 @@ test.describe('画面の幅・向きの変化', () => {
     const { viewer } = practice(page)
     const before = await renderCountOf(viewer)
     await page.setViewportSize({ width: 800, height: 1280 })
-    await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+    await waitForRedraw(viewer, before)
     await expect
       .poll(async () => {
         const metrics = await scrollMetrics(viewer)
@@ -206,7 +212,7 @@ test.describe('画面の幅・向きの変化', () => {
     const { mode, viewer } = practice(page)
     const before = await renderCountOf(viewer)
     await page.setViewportSize({ width: 1280, height: 800 })
-    await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+    await waitForRedraw(viewer, before)
     await expect(mode).toHaveAttribute('data-status', 'loaded')
     await expect(mode).toHaveAttribute('data-measure-order', '0,1,2,3,1,2,4,5')
   })
@@ -417,7 +423,7 @@ test.describe('宙で終わるグリッサンドの線', () => {
     await expect(viewer.locator(FLOATING_GLISSANDO)).toHaveCount(3)
     const before = await renderCountOf(viewer)
     await page.setViewportSize({ width: 1280, height: 800 })
-    await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+    await waitForRedraw(viewer, before)
     await expect(viewer.locator(FLOATING_GLISSANDO)).toHaveCount(3)
   })
 
@@ -432,7 +438,7 @@ test.describe('宙で終わるグリッサンドの線', () => {
     await button.click()
     await expect(button).toHaveAttribute('aria-pressed', 'true')
     await s.closeButton.click()
-    await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+    await waitForRedraw(viewer, before)
     await expect(viewer.locator(FLOATING_GLISSANDO)).toHaveCount(3)
     const [afterLine] = await floatingLinesOf(viewer)
     const heightOf = (line: LineEnds | undefined) =>
@@ -589,7 +595,7 @@ test.describe('終わりの音がある波線のグリッサンドの線', () =>
       await expect(viewer.locator(WAVY_GLISSANDO)).toHaveCount(3)
       const before = await renderCountOf(viewer)
       await page.setViewportSize({ width: 1280, height: 800 })
-      await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+      await waitForRedraw(viewer, before)
       await expect(viewer.locator(WAVY_GLISSANDO)).toHaveCount(3)
       await expect(viewer.locator(STRAIGHT_GLISSANDO)).toHaveCount(0)
     })
@@ -605,7 +611,7 @@ test.describe('終わりの音がある波線のグリッサンドの線', () =>
       await button.click()
       await expect(button).toHaveAttribute('aria-pressed', 'true')
       await s.closeButton.click()
-      await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+      await waitForRedraw(viewer, before)
       await expect(viewer.locator(WAVY_GLISSANDO)).toHaveCount(3)
       await expect(viewer.locator(STRAIGHT_GLISSANDO)).toHaveCount(0)
     })
@@ -622,7 +628,7 @@ test.describe('終わりの音がある波線のグリッサンドの線', () =>
       await button.click()
       await expect(button).toHaveAttribute('aria-pressed', 'true')
       await s.closeButton.click()
-      await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+      await waitForRedraw(viewer, before)
       await expect(viewer.locator(WAVY_GLISSANDO)).toHaveCount(3)
       const lines = (await wavyLinesOf(viewer)).sort((a, b) => a.start.x - b.start.x)
       const heads = await upperHeadsOf(viewer, 9)
@@ -785,19 +791,19 @@ test.describe('終わりの音がある波線のグリッサンドの線', () =>
 
 test.describe('読み込めない MusicXML', () => {
   test('壊れた XML を開くと，ファイル名を含むメッセージが出る', async ({ page }) => {
-    await chooseMusicXml(page, BROKEN_XML)
+    await openAndWaitFailed(page, BROKEN_XML)
     await expect(page.getByRole('alert')).toContainText('broken-score.musicxml')
   })
 
   test('壊れた XML を開くと，読み込みの状態が失敗になる', async ({ page }) => {
-    await chooseMusicXml(page, BROKEN_XML)
+    await openAndWaitFailed(page, BROKEN_XML)
     await expect(practice(page).mode).toHaveAttribute('data-status', 'failed')
   })
 
   test('壊れた XML を開いても，楽譜画面にとどまり戻るボタンでホーム画面へ戻れる', async ({
     page,
   }) => {
-    await chooseMusicXml(page, BROKEN_XML)
+    await openAndWaitFailed(page, BROKEN_XML)
     await expect(page.getByRole('alert')).toBeVisible()
     await expectScoreScreen(page, 'broken-score')
     await page.getByRole('button', { name: '戻る' }).click()
@@ -806,7 +812,7 @@ test.describe('読み込めない MusicXML', () => {
   })
 
   test('壊れた XML のメッセージには，英語の例外の文面をそのまま出さない', async ({ page }) => {
-    await chooseMusicXml(page, BROKEN_XML)
+    await openAndWaitFailed(page, BROKEN_XML)
     const alert = page.getByRole('alert')
     await expect(alert).toBeVisible()
     await expect(alert).not.toContainText(/Error|exception|undefined|null/i)
@@ -815,14 +821,14 @@ test.describe('読み込めない MusicXML', () => {
   test('小節の無い MusicXML を開くと，ファイル名を含むメッセージが出て楽譜画面にとどまる', async ({
     page,
   }) => {
-    await chooseMusicXml(page, NO_MEASURES_XML)
+    await openAndWaitFailed(page, NO_MEASURES_XML)
     await expect(page.getByRole('alert')).toContainText('no-measures.musicxml')
     await expect(practice(page).mode).toHaveAttribute('data-status', 'failed')
     await expectScoreScreen(page, 'no-measures')
   })
 
   test('読み込めなかった後に戻って正しい楽譜を開くと，楽譜が描かれる', async ({ page }) => {
-    await chooseMusicXml(page, BROKEN_XML)
+    await openAndWaitFailed(page, BROKEN_XML)
     await expect(page.getByRole('alert')).toBeVisible()
     await page.getByRole('button', { name: '戻る' }).click()
     await openAndWaitLoaded(page, 'basic-two-hands.musicxml')
@@ -844,7 +850,7 @@ test.describe('通信', () => {
     const viewer = practice(page).viewer
     const before = await renderCountOf(viewer)
     await page.setViewportSize({ width: 1280, height: 800 })
-    await expect.poll(() => renderCountOf(viewer)).toBeGreaterThan(before)
+    await waitForRedraw(viewer, before)
     expect(externalRequests).toEqual([])
   })
 })
