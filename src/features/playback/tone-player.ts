@@ -30,7 +30,7 @@ import {
   tempoAt,
   ticksToBeats,
 } from '../../domain/playback-timeline.ts'
-import type { Hand, PlaybackScore } from '../../domain/playback-score.ts'
+import type { Hand, NoteEvent, PlaybackScore } from '../../domain/playback-score.ts'
 
 /** ピアノ音源を配信している場所（public/audio/piano/．配信パスが /ScorePractice/ でも読めるよう BASE_URL から作る） */
 const PIANO_SAMPLE_BASE_URL = `${import.meta.env.BASE_URL}audio/piano/`
@@ -150,6 +150,9 @@ declare global {
   }
 }
 
+/** 音を鳴らし始めるのに使う項目（楽譜の音（NoteEvent）と予約の音（TimelineNote）のどちらも渡せる） */
+type AttackedNote = Pick<NoteEvent, 'midi' | 'hand' | 'velocity' | 'isSoft'>
+
 /** ピアノ音源（サンプルの音）を読み込む．読み込めなかったときは AppError で失敗する */
 async function loadPianoBuffers(): Promise<ToneAudioBuffers> {
   const urls: Record<number, string> = {}
@@ -168,9 +171,9 @@ async function loadPianoBuffers(): Promise<ToneAudioBuffers> {
 }
 
 /**
- * 読み込んだピアノ音源で鳴らす Sampler を作る．
- * 両手の音とコードの音を別の Sampler で鳴らすため（Sampler は同じ高さの音をまとめて止めるので，分けないと
- * コードを止めたときに同じ高さの両手の音まで止まる），読み込んだ音を共有して 2 つ作る（読み込み直さない）
+ * 読み込んだピアノ音源を共有して鳴らす Sampler を 1 つ作る（読み込み直さない）．
+ * 両手の音用とコードの音用に 1 つずつ作って使う（Sampler は同じ高さの音をまとめて止めるので，分けないと
+ * コードを止めたときに同じ高さの両手の音まで止まる）．柔らかい音色用は createSoftVoice で作る
  */
 function createPianoSampler(buffers: ToneAudioBuffers): Sampler {
   return new Sampler({ urls: sharedUrls(buffers), release: PIANO_RELEASE_SEC }).toDestination()
@@ -411,15 +414,7 @@ export class TonePlayer {
     }
     for (const note of timeline.notes) {
       transport.schedule(
-        (time) =>
-          this.#attackNote(
-            note.noteIndex,
-            note.midi,
-            note.hand,
-            note.velocity ?? 1,
-            note.isSoft === true,
-            time,
-          ),
+        (time) => this.#attackNote(note.noteIndex, note, time),
         toTicks(note.startTicks),
       )
     }
@@ -541,14 +536,7 @@ export class TonePlayer {
       // 予約から鳴らし始めた音は鳴らし直さない
       if (note === undefined || this.#soundingNotes.has(noteIndex)) continue
       // 鳴り終わりは，その音のもとの鳴り終わりの予約で止まる
-      this.#attackNote(
-        noteIndex,
-        note.midi,
-        note.hand,
-        note.velocity ?? 1,
-        note.isSoft === true,
-        changeTime,
-      )
+      this.#attackNote(noteIndex, note, changeTime)
     }
   }
 
@@ -725,21 +713,14 @@ export class TonePlayer {
     getTransport().bpm.setValueAtTime(bpm * this.#tempoFactor, time)
   }
 
-  /**
-   * @param velocity 強さ（ふつうの音に対する割合．0〜1）
-   * @param isSoft 柔らかい音色で鳴らすか（NoteEvent.isSoft）
-   */
   #attackNote(
     noteIndex: number,
-    midi: number,
-    hand: Hand,
-    velocity: number,
-    isSoft: boolean,
+    { midi, hand, velocity = 1, isSoft }: AttackedNote,
     time: number,
   ): void {
     // 片手再生のため，両手（とメロディ）の音をすべて予約しておき，鳴らす直前に鳴らす設定かを見る（SPEC_02「再生の仕組み」）
     if (!this.#isAudible(hand) || this.#isStale(time)) return
-    const sampler = isSoft ? this.#nextSoftSampler(midi) : this.#sampler
+    const sampler = isSoft === true ? this.#nextSoftSampler(midi) : this.#sampler
     sampler.triggerAttack(frequencyOf(midi), time, NOTE_VELOCITY * velocity)
     this.#soundingNotes.set(noteIndex, { time, sampler })
     this.#debugLog?.notes.push({ noteIndex, midi, hand, audioTime: time })
