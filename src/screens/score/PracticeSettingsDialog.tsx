@@ -34,10 +34,10 @@ interface PracticeSettingsDialogProps {
   rollFallSpeed: RollFallSpeed
   /** 落ちる速さを選んだときに呼ばれる */
   onRollFallSpeedChange: (speed: RollFallSpeed) => void
-  /** 練習モードの表示（楽譜／落ちる音符／半々）．省略なら表示の項目を出さない */
-  view?: PracticeView
+  /** 練習モードの表示（楽譜／落ちる音符／半々） */
+  view: PracticeView
   /** 表示を選んだときに呼ばれる */
-  onViewChange?: (view: PracticeView) => void
+  onViewChange: (view: PracticeView) => void
   /** 閉じるときに呼ばれる */
   onClose: () => void
 }
@@ -118,9 +118,7 @@ function PracticeSettingsDialog({
             閉じる
           </button>
         </header>
-        {view !== undefined && onViewChange !== undefined && (
-          <PracticeViewSetting view={view} onViewChange={onViewChange} />
-        )}
+        <PracticeViewSetting view={view} onViewChange={onViewChange} />
         <section
           className="practice-settings__item"
           aria-labelledby="practice-settings-base-bpm"
