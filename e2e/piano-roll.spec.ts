@@ -1,8 +1,12 @@
 import { expect, test } from '@playwright/test'
 import type { CDPSession, Locator, Page } from '@playwright/test'
 import { keyboardRangeOf } from '../src/domain/piano-keyboard.ts'
-import { FALL_SPEED_PX_PER_SECOND, isNoteSoundingAt } from '../src/domain/piano-roll.ts'
-import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
+import {
+  FALL_SPEED_PX_PER_SECOND,
+  ROLL_FALL_SPEED_PX_PER_SECOND,
+  isNoteSoundingAt,
+} from '../src/domain/piano-roll.ts'
+import type { PianoRollFrame, RollFallSpeed } from '../src/domain/piano-roll.ts'
 import type { PlaybackScore } from '../src/domain/playback-score.ts'
 import {
   addFiles,
@@ -34,6 +38,7 @@ import type { TouchPoint } from './helpers/touch.ts'
 // - 止まっている間は指の上下のドラッグで再生位置が動き，離すと小節の頭に吸い付く．再生中のドラッグは無視する
 // - 描いた内容は，開発サーバーでだけ置かれる window.__scorePracticePianoRoll.snapshot() で読む（色や形は確かめない）
 // - 鳴らした音は window.__scorePracticePlayback の記録で確かめる
+// - 落ちる速さは設定画面で 標準（既定）／ゆっくり／とてもゆっくり から選び，縦の縮尺が変わる．アプリ全体の設定として端末ごとに保存する
 
 // PianoRoll.tsx は import.meta.env（Vite の型）を使うため e2e の型チェックに読み込めず，ここで同じ形を宣言する
 declare global {
@@ -1100,5 +1105,203 @@ test.describe('画面の向き', () => {
     const rollBox = await boxOf(rollParts(page).roll)
     expect(viewerBox.y + viewerBox.height).toBeLessThanOrEqual(rollBox.y + 1)
     expect(Math.abs(viewerBox.height - rollBox.height)).toBeLessThanOrEqual(4)
+  })
+})
+
+/** 落ちる速さの，設定画面のボタンの名前 */
+const FALL_SPEED_LABELS: Readonly<Record<RollFallSpeed, string>> = {
+  standard: '標準',
+  slow: 'ゆっくり',
+  'very-slow': 'とてもゆっくり',
+}
+
+/** 設定画面の「落ちる速さ」のボタン */
+function fallSpeedButton(page: Page, speed: RollFallSpeed): Locator {
+  return page
+    .getByRole('dialog')
+    .getByRole('button', { name: `落ちる速さ ${FALL_SPEED_LABELS[speed]}`, exact: true })
+}
+
+/** 設定画面を開いて落ちる速さを選び，閉じる */
+async function selectFallSpeed(
+  page: Page,
+  parts: PracticeParts,
+  speed: RollFallSpeed,
+): Promise<void> {
+  const s = settingsParts(page)
+  await s.openSettingsButton.click()
+  await expect(s.dialog).toBeVisible()
+  await fallSpeedButton(page, speed).click()
+  await expect(fallSpeedButton(page, speed)).toHaveAttribute('aria-pressed', 'true')
+  await expect(s.dialog.getByTestId('roll-fall-speed-setting')).toHaveAttribute(
+    'data-roll-fall-speed',
+    speed,
+  )
+  await s.closeButton.click()
+  await expect(s.dialog).toBeHidden()
+  await expect(parts.mode).toHaveAttribute('data-roll-fall-speed', speed)
+}
+
+/** ♩= 120 の曲で，落ちる速さ speed のときの縦の縮尺（px/拍） */
+function pxPerBeatAt120(speed: RollFallSpeed): number {
+  return (ROLL_FALL_SPEED_PX_PER_SECOND[speed] * 60) / LONG_BPM
+}
+
+/** 縦の縮尺が期待の値になるまで待つ */
+async function waitForPxPerBeat(page: Page, expected: number): Promise<void> {
+  await waitForFrame(page, (frame) => Math.abs(frame.pxPerBeat - expected) < 1e-6)
+}
+
+test.describe('落ちる速さ', () => {
+  test('開いたときの落ちる速さは標準で，設定画面でも「標準」が選ばれている', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await expect(parts.mode).toHaveAttribute('data-roll-fall-speed', 'standard')
+    const s = settingsParts(page)
+    await s.openSettingsButton.click()
+    await expect(s.dialog.getByTestId('roll-fall-speed-setting')).toHaveAttribute(
+      'data-roll-fall-speed',
+      'standard',
+    )
+    await expect(fallSpeedButton(page, 'standard')).toHaveAttribute('aria-pressed', 'true')
+    await expect(fallSpeedButton(page, 'slow')).toHaveAttribute('aria-pressed', 'false')
+    await expect(fallSpeedButton(page, 'very-slow')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('表示が「楽譜」のときも，設定画面に落ちる速さの項目がある', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await expect(parts.mode).toHaveAttribute('data-view', 'score')
+    const s = settingsParts(page)
+    await s.openSettingsButton.click()
+    await expect(s.dialog.getByTestId('roll-fall-speed-setting')).toBeVisible()
+  })
+
+  test('落ちる速さの項目は，楽譜の大きさの項目の下にある', async ({ page }) => {
+    await openPractice(page, BASIC_XML)
+    const s = settingsParts(page)
+    await s.openSettingsButton.click()
+    const sizeBox = await s.dialog.getByTestId('notation-size-setting').boundingBox()
+    const speedBox = await s.dialog.getByTestId('roll-fall-speed-setting').boundingBox()
+    if (sizeBox === null || speedBox === null) throw new Error('設定の項目が表示されていません')
+    expect(speedBox.y).toBeGreaterThanOrEqual(sizeBox.y + sizeBox.height)
+  })
+
+  test('「ゆっくり」を選ぶと，縦の縮尺が 1 秒あたり 200 px 落ちる値になる（♩= 120 なら 100 px/拍）', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'roll')
+    expect((await snapshotOf(page)).pxPerBeat).toBeCloseTo(pxPerBeatAt120('standard'))
+    await selectFallSpeed(page, parts, 'slow')
+    await waitForPxPerBeat(page, pxPerBeatAt120('slow'))
+  })
+
+  test('「とてもゆっくり」を選ぶと，縦の縮尺が 1 秒あたり 120 px 落ちる値になる（♩= 120 なら 60 px/拍）', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'roll')
+    await selectFallSpeed(page, parts, 'very-slow')
+    await waitForPxPerBeat(page, pxPerBeatAt120('very-slow'))
+  })
+
+  test('「標準」に戻すと，縦の縮尺も標準に戻る', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'roll')
+    await selectFallSpeed(page, parts, 'very-slow')
+    await waitForPxPerBeat(page, pxPerBeatAt120('very-slow'))
+    await selectFallSpeed(page, parts, 'standard')
+    await waitForPxPerBeat(page, PX_PER_BEAT_AT_120)
+  })
+
+  test('「楽譜」の表示で選んでおくと，落ちる音符に切り替えたときにその速さで描かれる', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectFallSpeed(page, parts, 'slow')
+    await selectView(page, parts, 'roll')
+    await waitForPxPerBeat(page, pxPerBeatAt120('slow'))
+  })
+
+  test('「半々」でも，選んだ落ちる速さの縮尺は「落ちる音符」だけの表示と同じ', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'roll')
+    await selectFallSpeed(page, parts, 'very-slow')
+    await waitForPxPerBeat(page, pxPerBeatAt120('very-slow'))
+    const roll = await snapshotOf(page)
+    await selectView(page, parts, 'split')
+    await waitForFrame(page, (frame) => frame.heightPx < roll.heightPx)
+    expect((await snapshotOf(page)).pxPerBeat).toBeCloseTo(roll.pxPerBeat)
+  })
+
+  test('落ちる速さを選ぶと，同じ領域に先の拍まで見える', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'roll')
+    const standard = await snapshotOf(page)
+    await selectFallSpeed(page, parts, 'very-slow')
+    await waitForPxPerBeat(page, pxPerBeatAt120('very-slow'))
+    const verySlow = await snapshotOf(page)
+    const lastBarStart = (frame: PianoRollFrame) => Math.max(...frame.bars.map((bar) => bar.time))
+    expect(lastBarStart(verySlow)).toBeGreaterThan(lastBarStart(standard))
+  })
+
+  test('基準テンポを変えると，選んだ落ちる速さのまま縮尺が変わる', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await configure(page, { baseBpm: FAST_BASE_BPM })
+    await selectView(page, parts, 'roll')
+    await selectFallSpeed(page, parts, 'slow')
+    await waitForPxPerBeat(page, (ROLL_FALL_SPEED_PX_PER_SECOND.slow * 60) / FAST_BASE_BPM)
+  })
+})
+
+test.describe('落ちる速さの保存', () => {
+  /** 曲名 title の練習モードを一覧から開き，読み終えるまで待つ */
+  async function openTitle(page: Page, title: string): Promise<PracticeParts> {
+    await openFromList(page, title)
+    const parts = practiceParts(page)
+    await expect(parts.mode).toHaveAttribute('data-status', 'loaded')
+    return parts
+  }
+
+  test('選んだ落ちる速さは，別の曲を開いても同じ（全曲で共通）', async ({ page }) => {
+    await page.goto('./')
+    await addFiles(page, [
+      await fixtureAs(BASIC_XML, 'Speed Song.musicxml'),
+      await fixtureAs(BASIC_XML, 'Other Song.musicxml'),
+    ])
+    let parts = await openTitle(page, 'Speed Song')
+    await selectFallSpeed(page, parts, 'slow')
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await backToHome(page)
+    parts = await openTitle(page, 'Other Song')
+    await expect(parts.mode).toHaveAttribute('data-roll-fall-speed', 'slow')
+  })
+
+  test('選んだ落ちる速さは，再読み込みしても戻る', async ({ page }) => {
+    await page.goto('./')
+    await addFiles(page, [await fixtureAs(BASIC_XML, 'Speed Song.musicxml')])
+    let parts = await openTitle(page, 'Speed Song')
+    await selectFallSpeed(page, parts, 'very-slow')
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await page.reload()
+    await expectHomeScreen(page)
+    parts = await openTitle(page, 'Speed Song')
+    await expect(parts.mode).toHaveAttribute('data-roll-fall-speed', 'very-slow')
+    const s = settingsParts(page)
+    await s.openSettingsButton.click()
+    await expect(fallSpeedButton(page, 'very-slow')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('再読み込みの後も，保存された落ちる速さの縮尺で描かれる', async ({ page }) => {
+    await page.goto('./')
+    await addFiles(page, [await fixtureAs(LONG_XML, 'Long Song.musicxml')])
+    let parts = await openTitle(page, 'Long Song')
+    await selectView(page, parts, 'roll')
+    await selectFallSpeed(page, parts, 'slow')
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await page.reload()
+    await expectHomeScreen(page)
+    parts = await openTitle(page, 'Long Song')
+    await expect(parts.mode).toHaveAttribute('data-view', 'roll')
+    await waitForPxPerBeat(page, pxPerBeatAt120('slow'))
   })
 })

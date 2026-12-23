@@ -4,7 +4,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { KeyboardRange } from '../../domain/piano-keyboard.ts'
 import { pianoRollFrameOf, positionAfterDrag, wrapLivePosition } from '../../domain/piano-roll.ts'
-import type { PianoRollFrame, PianoRollTimeline } from '../../domain/piano-roll.ts'
+import type { PianoRollFrame, PianoRollTimeline, RollFallSpeed } from '../../domain/piano-roll.ts'
 import type { Hand } from '../../domain/playback-score.ts'
 import { drawPianoRoll } from './draw-piano-roll.ts'
 import './PianoRoll.css'
@@ -18,6 +18,8 @@ interface PianoRollProps {
   positionBeats: number
   /** 縦の縮尺を決める基準テンポ（4 分音符 / 分．曲の最初のテンポ．上書きしていればその値） */
   baseBpm: number
+  /** 落ちる速さ（縦の縮尺を決める） */
+  fallSpeed: RollFallSpeed
   /** 再生中か（true の間は，getLivePositionBeats で読んだ位置を 1 フレームごとに描く） */
   isPlaying: boolean
   /** 再生中の今の位置（表示する並びの拍数．ループ中は範囲の終わりを越えることがある）．読めなければ null */
@@ -81,6 +83,7 @@ function PianoRoll({
   keyboardRange,
   positionBeats,
   baseBpm,
+  fallSpeed,
   isPlaying,
   getLivePositionBeats,
   audibleHands,
@@ -151,6 +154,7 @@ function PianoRoll({
       widthPx: size.widthPx,
       heightPx: size.heightPx,
       baseBpm,
+      fallSpeed,
       audibleHands,
     })
     drawPianoRoll(ctx, frame)

@@ -7,6 +7,7 @@ import type { PracticeSettings } from '../../domain/practice-settings.ts'
 import { canUseMode, openingModeOf } from '../../domain/score-file.ts'
 import type { OpenedScore, ScoreMode } from '../../domain/score-file.ts'
 import { practiceSettingsOf } from '../../domain/score-settings.ts'
+import type { RollFallSpeed } from '../../domain/piano-roll.ts'
 import type { AppSettings, NotationSize, ScoreSettings } from '../../domain/score-settings.ts'
 import { markScoreOpened, saveAppSettings } from '../../features/library/score-library-store.ts'
 import { ScoreSettingsSaver } from '../../features/library/score-settings-saver.ts'
@@ -156,6 +157,10 @@ function ScoreScreen({
             initialNotationSize={appSettings.notationSize}
             onNotationSizeChange={(notationSize: NotationSize) =>
               updateAppSettings({ notationSize })
+            }
+            initialRollFallSpeed={appSettings.rollFallSpeed}
+            onRollFallSpeedChange={(rollFallSpeed: RollFallSpeed) =>
+              updateAppSettings({ rollFallSpeed })
             }
           />
         )}

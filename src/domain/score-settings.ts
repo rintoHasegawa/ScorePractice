@@ -1,6 +1,8 @@
-// 曲ごとの設定（SPEC_02「保存」の ScoreSettings）とアプリ全体の設定（カウント・楽譜の大きさ）の形と既定値，
+// 曲ごとの設定（SPEC_02「保存」の ScoreSettings）とアプリ全体の設定（カウント・楽譜の大きさ・落ちる速さ）の形と既定値，
 // 保存されていた値の検査と，今の楽譜に合わない値を既定値に直す計算（SPEC_01「曲ごとに覚えておく設定」）．
 import type { LoopRange } from './loop-range.ts'
+import { DEFAULT_ROLL_FALL_SPEED, parseRollFallSpeed } from './piano-roll.ts'
+import type { RollFallSpeed } from './piano-roll.ts'
 import {
   DEFAULT_IS_COUNT_IN_ENABLED,
   DEFAULT_PRACTICE_SETTINGS,
@@ -65,12 +67,15 @@ export interface AppSettings {
   isCountInEnabled: boolean
   /** 練習モードの楽譜の大きさ */
   notationSize: NotationSize
+  /** 落ちる音符の落ちる速さ（向きや端末の大きさに合わせて選ぶため，曲ごとにしない） */
+  rollFallSpeed: RollFallSpeed
 }
 
-/** アプリ全体の設定の既定値（カウントあり・楽譜の大きさは中） */
+/** アプリ全体の設定の既定値（カウントあり・楽譜の大きさは中・落ちる速さは標準） */
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   isCountInEnabled: DEFAULT_IS_COUNT_IN_ENABLED,
   notationSize: 'medium',
+  rollFallSpeed: DEFAULT_ROLL_FALL_SPEED,
 }
 
 /** 値が（配列でない）オブジェクトか */
@@ -176,6 +181,7 @@ export function normalizeAppSettings(
         ? source.isCountInEnabled
         : DEFAULT_APP_SETTINGS.isCountInEnabled,
     notationSize: size ?? DEFAULT_APP_SETTINGS.notationSize,
+    rollFallSpeed: parseRollFallSpeed(source.rollFallSpeed),
   }
 }
 

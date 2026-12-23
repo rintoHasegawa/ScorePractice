@@ -1,6 +1,9 @@
 // 練習モードの「その他の設定」の小さな画面（再生パネルの設定ボタンから開く）．
-// 項目は上から: 表示（楽譜／落ちる音符／半々．PracticeViewSetting.tsx），基準テンポ（ステップ 8），カウントのオン・オフ（ステップ 10），楽譜の大きさ（ステップ 12）．
+// 項目は上から: 表示（楽譜／落ちる音符／半々．PracticeViewSetting.tsx），基準テンポ（ステップ 8），カウントのオン・オフ（ステップ 10），楽譜の大きさ（ステップ 12），
+// 落ちる音符の落ちる速さ．
 import { useEffect, useEffectEvent, useRef } from 'react'
+import { ROLL_FALL_SPEEDS, ROLL_FALL_SPEED_LABELS } from '../../domain/piano-roll.ts'
+import type { RollFallSpeed } from '../../domain/piano-roll.ts'
 import type { PracticeView } from '../../domain/practice-view.ts'
 import { NOTATION_SIZES, NOTATION_SIZE_LABELS } from '../../domain/score-settings.ts'
 import type { NotationSize } from '../../domain/score-settings.ts'
@@ -27,6 +30,10 @@ interface PracticeSettingsDialogProps {
   notationSize: NotationSize
   /** 楽譜の大きさを選んだときに呼ばれる */
   onNotationSizeChange: (size: NotationSize) => void
+  /** 落ちる音符の落ちる速さ */
+  rollFallSpeed: RollFallSpeed
+  /** 落ちる速さを選んだときに呼ばれる */
+  onRollFallSpeedChange: (speed: RollFallSpeed) => void
   /** 練習モードの表示（楽譜／落ちる音符／半々）．省略なら表示の項目を出さない */
   view?: PracticeView
   /** 表示を選んだときに呼ばれる */
@@ -49,6 +56,8 @@ function PracticeSettingsDialog({
   onCountInChange,
   notationSize,
   onNotationSizeChange,
+  rollFallSpeed,
+  onRollFallSpeedChange,
   view,
   onViewChange,
   onClose,
@@ -195,6 +204,34 @@ function PracticeSettingsDialog({
                 onClick={() => onNotationSizeChange(size)}
               >
                 {NOTATION_SIZE_LABELS[size]}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section
+          className="practice-settings__item"
+          aria-labelledby="practice-settings-roll-fall-speed"
+          data-testid="roll-fall-speed-setting"
+          data-roll-fall-speed={rollFallSpeed}
+        >
+          <h3 id="practice-settings-roll-fall-speed" className="practice-settings__item-title">
+            落ちる速さ
+          </h3>
+          <p className="practice-settings__note">
+            落ちる音符の帯の落ちる速さ．遅いほど先まで見える（全曲で共通）
+          </p>
+          <div className="practice-settings__choices" role="group" aria-label="落ちる速さ">
+            {ROLL_FALL_SPEEDS.map((speed) => (
+              <button
+                key={speed}
+                type="button"
+                className="practice-settings__choice"
+                aria-pressed={speed === rollFallSpeed}
+                aria-label={`落ちる速さ ${ROLL_FALL_SPEED_LABELS[speed]}`}
+                data-roll-fall-speed={speed}
+                onClick={() => onRollFallSpeedChange(speed)}
+              >
+                {ROLL_FALL_SPEED_LABELS[speed]}
               </button>
             ))}
           </div>

@@ -9,6 +9,7 @@ import {
   rollPositionOfStep,
   rollSeekTargetOf,
 } from '../../domain/piano-roll.ts'
+import type { RollFallSpeed } from '../../domain/piano-roll.ts'
 import { audiblePartsOf } from '../../domain/practice-settings.ts'
 import type { HandSelection } from '../../domain/practice-settings.ts'
 import { DEFAULT_BPM } from '../../domain/playback-score.ts'
@@ -29,6 +30,8 @@ interface PracticeRollPaneProps {
   isMelodyEnabled: boolean
   /** 基準テンポの上書き（4 分音符 / 分）．null なら楽譜のとおり（縦の縮尺を決めるのに使う） */
   baseBpmOverride: number | null
+  /** 落ちる速さ（縦の縮尺を決めるのに使う） */
+  fallSpeed: RollFallSpeed
   /** この楽譜の再生の様子 */
   playback: PlaybackSnapshot
   /** ドラッグで再生位置を移したときに呼ばれる（半々の表示で，楽譜をカーソルの位置までスクロールするため） */
@@ -45,6 +48,7 @@ function PracticeRollPane({
   hands,
   isMelodyEnabled,
   baseBpmOverride,
+  fallSpeed,
   playback,
   onSeek,
 }: PracticeRollPaneProps) {
@@ -83,6 +87,7 @@ function PracticeRollPane({
         keyboardRange={keyboardRange}
         positionBeats={positionBeats}
         baseBpm={baseBpm}
+        fallSpeed={fallSpeed}
         isPlaying={playback.state === 'playing'}
         getLivePositionBeats={playbackEngine.getPositionBeats}
         audibleHands={audiblePartsOf(hands, isMelodyEnabled)}

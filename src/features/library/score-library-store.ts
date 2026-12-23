@@ -77,6 +77,7 @@ const MIGRATIONS: readonly ((db: LibraryDatabase, transaction: UpgradeTransactio
 const APP_SETTING_KEYS: Readonly<Record<keyof AppSettings, string>> = {
   isCountInEnabled: 'countIn',
   notationSize: 'notationSize',
+  rollFallSpeed: 'rollFallSpeed',
 }
 
 /** appSettings ストアの，Google ドライブとの同期の設定（DriveSyncSettings）のキー */
@@ -532,11 +533,12 @@ export function loadScore(scoreId: string): Promise<LoadedScore> {
 export function loadAppSettings(): Promise<AppSettings> {
   return run(false, async (db) => {
     const store = db.transaction('appSettings', 'readonly').objectStore('appSettings')
-    const [isCountInEnabled, notationSize] = await Promise.all([
+    const [isCountInEnabled, notationSize, rollFallSpeed] = await Promise.all([
       store.get(APP_SETTING_KEYS.isCountInEnabled),
       store.get(APP_SETTING_KEYS.notationSize),
+      store.get(APP_SETTING_KEYS.rollFallSpeed),
     ])
-    return normalizeAppSettings({ isCountInEnabled, notationSize })
+    return normalizeAppSettings({ isCountInEnabled, notationSize, rollFallSpeed })
   })
 }
 
@@ -549,6 +551,7 @@ function putAppSettings(transaction: WriteTransaction, settings: AppSettings): P
   return [
     store.put(settings.isCountInEnabled, APP_SETTING_KEYS.isCountInEnabled),
     store.put(settings.notationSize, APP_SETTING_KEYS.notationSize),
+    store.put(settings.rollFallSpeed, APP_SETTING_KEYS.rollFallSpeed),
   ]
 }
 

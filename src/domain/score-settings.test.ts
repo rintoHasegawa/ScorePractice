@@ -49,8 +49,12 @@ describe('DEFAULT_SCORE_SETTINGS', () => {
 })
 
 describe('DEFAULT_APP_SETTINGS', () => {
-  test('アプリ全体の設定の既定値は，カウントあり・楽譜の大きさは中', () => {
-    expect(DEFAULT_APP_SETTINGS).toEqual({ isCountInEnabled: true, notationSize: 'medium' })
+  test('アプリ全体の設定の既定値は，カウントあり・楽譜の大きさは中・落ちる速さは標準', () => {
+    expect(DEFAULT_APP_SETTINGS).toEqual({
+      isCountInEnabled: true,
+      notationSize: 'medium',
+      rollFallSpeed: 'standard',
+    })
   })
 })
 
@@ -312,34 +316,96 @@ describe('normalizeScoreSettings', () => {
 
 describe('normalizeAppSettings', () => {
   test('形の正しい値は，そのまま使われる', () => {
-    expect(normalizeAppSettings({ isCountInEnabled: false, notationSize: 'large' })).toEqual({
+    expect(
+      normalizeAppSettings({
+        isCountInEnabled: false,
+        notationSize: 'large',
+        rollFallSpeed: 'slow',
+      }),
+    ).toEqual({
       isCountInEnabled: false,
       notationSize: 'large',
+      rollFallSpeed: 'slow',
     })
   })
 
-  test('保存されていないときは既定値（カウントあり・中）になる', () => {
-    expect(normalizeAppSettings({ isCountInEnabled: undefined, notationSize: undefined })).toEqual(
-      DEFAULT_APP_SETTINGS,
-    )
+  test('保存されていないときは既定値（カウントあり・中・標準）になる', () => {
+    expect(
+      normalizeAppSettings({
+        isCountInEnabled: undefined,
+        notationSize: undefined,
+        rollFallSpeed: undefined,
+      }),
+    ).toEqual(DEFAULT_APP_SETTINGS)
   })
 
   test.each(['small', 'medium', 'large'] as const)('楽譜の大きさ %s はそのまま使われる', (size) => {
-    expect(normalizeAppSettings({ isCountInEnabled: true, notationSize: size }).notationSize).toBe(
-      size,
-    )
+    expect(
+      normalizeAppSettings({ isCountInEnabled: true, notationSize: size, rollFallSpeed: undefined })
+        .notationSize,
+    ).toBe(size)
   })
 
   test.each(['huge', '', 1.25, null])('形の違う楽譜の大きさ（%s）は中になる', (value) => {
-    expect(normalizeAppSettings({ isCountInEnabled: true, notationSize: value }).notationSize).toBe(
-      'medium',
-    )
+    expect(
+      normalizeAppSettings({
+        isCountInEnabled: true,
+        notationSize: value,
+        rollFallSpeed: undefined,
+      }).notationSize,
+    ).toBe('medium')
   })
 
   test.each(['false', 0, null])('形の違うカウントの値（%s）はカウントありになる', (value) => {
     expect(
-      normalizeAppSettings({ isCountInEnabled: value, notationSize: 'small' }).isCountInEnabled,
+      normalizeAppSettings({
+        isCountInEnabled: value,
+        notationSize: 'small',
+        rollFallSpeed: undefined,
+      }).isCountInEnabled,
     ).toBe(true)
+  })
+
+  test.each(['standard', 'slow', 'very-slow'] as const)(
+    '落ちる速さ %s はそのまま使われる',
+    (speed) => {
+      expect(
+        normalizeAppSettings({
+          isCountInEnabled: true,
+          notationSize: 'medium',
+          rollFallSpeed: speed,
+        }).rollFallSpeed,
+      ).toBe(speed)
+    },
+  )
+
+  test.each(['fast', 'Slow', '', 200, null, true])(
+    '形の違う落ちる速さ（%s）は標準になる',
+    (value) => {
+      expect(
+        normalizeAppSettings({
+          isCountInEnabled: true,
+          notationSize: 'medium',
+          rollFallSpeed: value,
+        }).rollFallSpeed,
+      ).toBe('standard')
+    },
+  )
+
+  test('落ちる速さの無い既存の保存データは，ほかの項目はそのまま，落ちる速さは標準になる', () => {
+    expect(
+      normalizeAppSettings({
+        isCountInEnabled: false,
+        notationSize: 'small',
+        rollFallSpeed: undefined,
+      }),
+    ).toEqual({ isCountInEnabled: false, notationSize: 'small', rollFallSpeed: 'standard' })
+  })
+
+  test('落ちる速さが壊れていても，ほかの項目はそのまま使われる', () => {
+    expect(
+      normalizeAppSettings({ isCountInEnabled: false, notationSize: 'large', rollFallSpeed: 'x' }),
+    ).toEqual({ isCountInEnabled: false, notationSize: 'large', rollFallSpeed: 'standard' })
   })
 })
 
