@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import type { XmlLayoutBreaks } from '../src/domain/score-compare.ts'
 import { covers, highlightRectsOf } from './helpers/loop.ts'
 import {
   expectPointInside,
@@ -276,4 +277,65 @@ test.describe('比較ページ', () => {
     await page.waitForTimeout(STOPPED_WAIT_MS)
     expect(await cursorStepOf(parts.viewer)).toBe(stoppedStep)
   })
+})
+
+/**
+ * MusicXML の文字列から段・ページの改行を取り出す（layout-breaks.ts）．DOMParser を使うため，ブラウザの中で動かす．
+ * 比較ページの自作の楽譜には <print> が無いので，画面を通さず，開発サーバーが配信するソースを直接読み込んで確かめる．
+ */
+async function layoutBreaksOf(page: Page, xml: string): Promise<XmlLayoutBreaks | null> {
+  await page.goto('compare.html')
+  return page.evaluate(async (xml) => {
+    const modulePath = '/src/features/notation/layout-breaks.ts'
+    const layoutBreaks = (await import(
+      /* @vite-ignore */ modulePath
+    )) as typeof import('../src/features/notation/layout-breaks.ts')
+    return layoutBreaks.readLayoutBreaks(xml)
+  }, xml)
+}
+
+test.describe('MusicXML に書かれた改行の取り出し（readLayoutBreaks）', () => {
+  test('最初のパートの小節ごとに，段の改行とページの改行を取り出す', async ({ page }) => {
+    const breaks = await layoutBreaksOf(
+      page,
+      `<score-partwise version="4.0">
+        <part-list/>
+        <part id="P1">
+          <measure number="1"/>
+          <measure number="2"><print new-system="yes"/></measure>
+          <measure number="3"><print new-page="yes"/></measure>
+          <measure number="4"><print new-system="no" new-page="no"/></measure>
+          <measure number="5"><print/><note/><print new-system="yes" new-page="yes"/></measure>
+        </part>
+        <part id="P2">
+          <measure number="1"><print new-system="yes" new-page="yes"/></measure>
+        </part>
+      </score-partwise>`,
+    )
+    expect(breaks).toEqual({
+      newSystem: [false, true, false, false, true],
+      newPage: [false, false, true, false, true],
+    })
+  })
+
+  test('小節の無いパートでは，空の一覧を返す', async ({ page }) => {
+    const breaks = await layoutBreaksOf(page, '<score-partwise><part id="P1"/></score-partwise>')
+    expect(breaks).toEqual({ newSystem: [], newPage: [] })
+  })
+
+  for (const { name, xml } of [
+    {
+      name: 'XML として読めない',
+      xml: '<score-partwise><part id="P1"><measure number="1"></part></score-partwise>',
+    },
+    {
+      name: 'score-partwise でない',
+      xml: '<score-timewise><part id="P1"><measure number="1"/></part></score-timewise>',
+    },
+    { name: 'パートが無い', xml: '<score-partwise><part-list/></score-partwise>' },
+  ]) {
+    test(`${name}ときは null を返す`, async ({ page }) => {
+      expect(await layoutBreaksOf(page, xml)).toBeNull()
+    })
+  }
 })
