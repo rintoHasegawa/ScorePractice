@@ -366,7 +366,7 @@ describe('normalizeAppSettings', () => {
     ).toBe(true)
   })
 
-  test.each(['standard', 'slow', 'very-slow'] as const)(
+  test.each(['fast', 'standard', 'slow', 'very-slow'] as const)(
     '落ちる速さ %s はそのまま使われる',
     (speed) => {
       expect(
@@ -379,7 +379,7 @@ describe('normalizeAppSettings', () => {
     },
   )
 
-  test.each(['fast', 'Slow', '', 200, null, true])(
+  test.each(['very-fast', 'Slow', '', 200, null, true])(
     '形の違う落ちる速さ（%s）は標準になる',
     (value) => {
       expect(

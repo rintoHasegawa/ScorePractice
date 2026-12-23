@@ -366,7 +366,7 @@ function PracticeMode({
       data-count-in={isCountInEnabled}
       // e2e のテストが楽譜の大きさを確かめるための値（small・medium・large）
       data-notation-size={notationSize}
-      // e2e のテストが落ちる速さを確かめるための値（standard・slow・very-slow）
+      // e2e のテストが落ちる速さを確かめるための値（fast・standard・slow・very-slow）
       data-roll-fall-speed={rollFallSpeed}
     >
       <div className="practice-mode__score">

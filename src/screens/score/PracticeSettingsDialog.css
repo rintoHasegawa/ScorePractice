@@ -143,14 +143,16 @@
   color: #ffffff;
 }
 
-/* いくつかから 1 つを選ぶ項目（楽譜の大きさ）: 同じ幅のボタンを横に並べ，選んでいるものを塗る */
+/* いくつかから 1 つを選ぶ項目: 同じ幅のボタンを横に並べ，選んでいるものを塗る（長い文字のボタンは，文字が折り返さない幅まで広げる） */
 .practice-settings__choices {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .practice-settings__choice {
   flex: 1 1 0;
+  min-width: max-content;
   min-height: 56px;
   font-size: 1.125rem;
   border: 1px solid #9ca3af;

@@ -218,7 +218,7 @@ function PracticeSettingsDialog({
             落ちる速さ
           </h3>
           <p className="practice-settings__note">
-            落ちる音符の帯の落ちる速さ．遅いほど先まで見える（全曲で共通）
+            落ちる音符の帯の落ちる速さ．速いほど帯が長く，遅いほど先まで見える（全曲で共通）
           </p>
           <div className="practice-settings__choices" role="group" aria-label="落ちる速さ">
             {ROLL_FALL_SPEEDS.map((speed) => (
