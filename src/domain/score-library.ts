@@ -43,6 +43,14 @@ export function newScoreRecord(
   }
 }
 
+/** 楽譜がその種類のファイルを持つか */
+export function hasScoreFile(
+  record: Pick<ScoreRecord, 'hasPdf' | 'hasMusicXml'>,
+  kind: ScoreFileKind,
+): boolean {
+  return kind === 'pdf' ? record.hasPdf : record.hasMusicXml
+}
+
 /**
  * 楽譜にファイルを追加・差し替えた後の情報．MusicXML を入れたときは，小節の番号がずれうるため
  * ループの範囲を消す（SPEC_02「保存」）
@@ -237,9 +245,8 @@ export function planScoreImport(
       continue
     }
     for (const file of refs) {
-      const hasKind = file.kind === 'pdf' ? target.hasPdf : target.hasMusicXml
       const plan = { scoreId: target.id, title: target.title, file }
-      if (hasKind) replacements.push(plan)
+      if (hasScoreFile(target, file.kind)) replacements.push(plan)
       else additions.push(plan)
     }
   }

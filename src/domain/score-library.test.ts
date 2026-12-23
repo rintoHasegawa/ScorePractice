@@ -3,6 +3,7 @@ import {
   MAX_SCORE_TITLE_LENGTH,
   checkScoreTitle,
   hasSameScoreInfo,
+  hasScoreFile,
   newScoreRecord,
   parseScoreRecord,
   planScoreImport,
@@ -65,6 +66,16 @@ describe('newScoreRecord', () => {
     expect(created.id).toBe('abc')
     expect(created.title).toBe('月光')
     expect(created.settings).toEqual(DEFAULT_SCORE_SETTINGS)
+  })
+})
+
+describe('hasScoreFile', () => {
+  test.each([
+    { hasPdf: true, hasMusicXml: false },
+    { hasPdf: false, hasMusicXml: true },
+  ])('PDF・MusicXML のそれぞれについて，その種類の印どおりに答える（%o）', (marks) => {
+    expect(hasScoreFile(marks, 'pdf')).toBe(marks.hasPdf)
+    expect(hasScoreFile(marks, 'musicxml')).toBe(marks.hasMusicXml)
   })
 })
 

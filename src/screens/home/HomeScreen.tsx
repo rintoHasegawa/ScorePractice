@@ -17,7 +17,11 @@ import {
 } from '../../domain/score-import.ts'
 import type { ImportDuplicate, ImportSource, ScoreImportReview } from '../../domain/score-import.ts'
 import { samplesLibraryPaths } from '../../domain/score-compare.ts'
-import { planScoreImport, sortScoresByLastOpened } from '../../domain/score-library.ts'
+import {
+  hasScoreFile,
+  planScoreImport,
+  sortScoresByLastOpened,
+} from '../../domain/score-library.ts'
 import type { ExistingScoreFilePlan, ScoreRecord } from '../../domain/score-library.ts'
 import {
   driveAccessTokenSource,
@@ -484,7 +488,7 @@ function HomeScreen({ onOpenScore }: HomeScreenProps) {
       setErrors([problem])
       return
     }
-    const hasKind = kind === 'pdf' ? record.hasPdf : record.hasMusicXml
+    const hasKind = hasScoreFile(record, kind)
     runTask(async () => {
       try {
         await saveScoreFile(record.id, { kind, file })
