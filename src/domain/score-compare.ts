@@ -357,6 +357,33 @@ export function hasUnplannedRowStarts(
   })
 }
 
+/** 右の楽譜の大きさの倍率の始めの値（左の PDF の段に近い密度．横幅 1280px で 1 段に 3〜4 小節） */
+export const INITIAL_NOTATION_SCALE = 0.5
+/** 1 段が幅に収まらず折り返したときに，倍率に掛けて小さくする割合 */
+export const NOTATION_SCALE_STEP = 0.9
+/** これより小さくはしない倍率（読めなくなるため．収まらない段は折り返したままにする） */
+export const MIN_NOTATION_SCALE = 0.25
+
+/** 1 段が幅に収まるよう小さくした倍率と，それがどの改行の指定（改行する小節の並びを表す文字列）に対してのものか */
+export interface FittedNotationScale {
+  breaksKey: string
+  scale: number
+}
+
+/**
+ * 今の改行の指定で使う倍率．小さくした倍率が今の指定に対してのものならそれを，無い・別の指定に対してのものなら
+ * 始めの倍率を返す（曲や段の対応が変わったら，大きさを始めからやり直すため）
+ */
+export function notationScaleFor(fitted: FittedNotationScale | null, breaksKey: string): number {
+  return fitted !== null && fitted.breaksKey === breaksKey ? fitted.scale : INITIAL_NOTATION_SCALE
+}
+
+/** 1 段が幅に収まらなかったときに次に試す倍率．下限より小さくなるなら null（それ以上は小さくしない） */
+export function shrunkNotationScale(scale: number): number | null {
+  const next = scale * NOTATION_SCALE_STEP
+  return next < MIN_NOTATION_SCALE ? null : next
+}
+
 /** 小節（1 始まり）が入っている段の添字（段ごとの小節の範囲の並びの中で最初のもの）．どの段にも入っていなければ null */
 export function systemIndexOfBar(ranges: readonly (BarRange | null)[], bar: number): number | null {
   const index = ranges.findIndex(

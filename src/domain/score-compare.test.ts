@@ -4,6 +4,9 @@ import type { MeasureBox } from './measure-hit.ts'
 import type { BarRange, CropSystem, XmlLayoutBreaks } from './score-compare.ts'
 import {
   EMPTY_COMPARE_STATE,
+  INITIAL_NOTATION_SCALE,
+  MIN_NOTATION_SCALE,
+  NOTATION_SCALE_STEP,
   alignSystems,
   barCountOf,
   barOfStep,
@@ -12,12 +15,14 @@ import {
   firstStepIndexOfBar,
   hasUnplannedRowStarts,
   matchByName,
+  notationScaleFor,
   pageOfSystemImage,
   parseCompareState,
   parseCropIndex,
   parseSamplesIndex,
   rowStartSourceIndexes,
   samplesLibraryPaths,
+  shrunkNotationScale,
   systemBreakSourceIndexes,
   systemIndexAtLine,
   systemIndexOfBar,
@@ -665,6 +670,79 @@ describe('hasUnplannedRowStarts', () => {
 
   test('段の始まりが無ければ，折り返していない', () => {
     expect(hasUnplannedRowStarts([], [range(1, 3)])).toBe(false)
+  })
+})
+
+describe('右の楽譜の倍率の定数', () => {
+  test('始めは 0.5 倍，0.9 倍ずつ小さくし，下限は 0.25 倍', () => {
+    expect([INITIAL_NOTATION_SCALE, NOTATION_SCALE_STEP, MIN_NOTATION_SCALE]).toEqual([
+      0.5, 0.9, 0.25,
+    ])
+  })
+})
+
+describe('notationScaleFor', () => {
+  test('小さくした倍率が無ければ，始めの倍率（0.5）', () => {
+    expect(notationScaleFor(null, '3,6')).toBe(0.5)
+  })
+
+  test('小さくした倍率が今の改行の指定に対してのものなら，その倍率', () => {
+    expect(notationScaleFor({ breaksKey: '3,6', scale: 0.405 }, '3,6')).toBeCloseTo(0.405)
+  })
+
+  test('改行の指定が変わったら，始めの倍率に戻る', () => {
+    expect(notationScaleFor({ breaksKey: '3,6', scale: 0.405 }, '3,7')).toBe(0.5)
+  })
+
+  test('改行の指定が無い（空文字）ときも，空文字に対して小さくした倍率ならそれを使う', () => {
+    expect(notationScaleFor({ breaksKey: '', scale: 0.45 }, '')).toBeCloseTo(0.45)
+  })
+
+  test('改行の指定が無くなった（空文字）ら，始めの倍率に戻る', () => {
+    expect(notationScaleFor({ breaksKey: '3,6', scale: 0.45 }, '')).toBe(0.5)
+  })
+
+  test('空文字に対して小さくした倍率は，改行の指定ができたら使わない', () => {
+    expect(notationScaleFor({ breaksKey: '', scale: 0.45 }, '3,6')).toBe(0.5)
+  })
+})
+
+describe('shrunkNotationScale', () => {
+  test('始めの倍率（0.5）の次は 0.45', () => {
+    expect(shrunkNotationScale(0.5)).toBeCloseTo(0.45)
+  })
+
+  test('0.9 倍してちょうど下限（0.25）になるなら，下限の倍率を返す', () => {
+    expect(shrunkNotationScale(0.25 / 0.9)).toBeCloseTo(0.25)
+  })
+
+  test('0.9 倍すると下限を下回るなら null', () => {
+    // 0.27 × 0.9 = 0.243
+    expect(shrunkNotationScale(0.27)).toBeNull()
+  })
+
+  test('下限そのものからは，それ以上小さくしない', () => {
+    expect(shrunkNotationScale(0.25)).toBeNull()
+  })
+
+  test('0.5 から 6 回小さくして止まり，そのときの倍率は下限以上', () => {
+    const scales: number[] = []
+    let scale: number | null = 0.5
+    while (scale !== null) {
+      scale = shrunkNotationScale(scale)
+      if (scale !== null) scales.push(scale)
+    }
+    expect(scales).toHaveLength(6)
+  })
+
+  test('0.5 から 6 回小さくした倍率は 0.5 × 0.9⁶（約 0.266）', () => {
+    let scale = 0.5
+    for (let count = 0; count < 6; count += 1) {
+      const next = shrunkNotationScale(scale)
+      if (next === null) throw new Error('6 回目までに止まった')
+      scale = next
+    }
+    expect(scale).toBeCloseTo(0.5 * 0.9 ** 6)
   })
 })
 

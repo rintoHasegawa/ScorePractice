@@ -16,8 +16,10 @@ import {
   firstStepIndexOfBar,
   hasUnplannedRowStarts,
   matchByName,
+  notationScaleFor,
   parseCropIndex,
   rowStartSourceIndexes,
+  shrunkNotationScale,
   systemBreakSourceIndexes,
   systemIndexAtLine,
   systemIndexOfBar,
@@ -26,6 +28,7 @@ import type { MeasureBox } from '../../domain/measure-hit.ts'
 import type {
   BarRange,
   CompareState,
+  FittedNotationScale,
   SamplesIndex,
   SystemAlignment,
   XmlLayoutBreaks,
@@ -44,12 +47,6 @@ import {
 } from './samples-client.ts'
 import './CompareScreen.css'
 
-/** MusicXML の楽譜の大きさの倍率の始めの値（左の PDF の段に近い密度．横幅 1280px で 1 段に 3〜4 小節） */
-const NOTATION_SCALE = 0.5
-/** 1 段が幅に収まらず折り返したときに，倍率に掛けて小さくする割合 */
-const NOTATION_SCALE_STEP = 0.9
-/** これより小さくはしない倍率（読めなくなるため．収まらない段は折り返したままにする） */
-const MIN_NOTATION_SCALE = 0.25
 /** 開いている楽譜を URL に残す問い合わせの名前（再読み込みしても同じ曲を開くため） */
 const SCORE_QUERY_KEY = 'score'
 /** 「今見ている段」を決める基準の線の位置（左のペインの見えている高さに対する，上端からの割合） */
@@ -153,7 +150,7 @@ function CompareScreen() {
   /** 右の楽譜でクリックした（または一時停止した）再生位置．次の再生はここから始める．無ければ今の段の最初から */
   const [pendingStepIndex, setPendingStepIndex] = useState<number | null>(null)
   /** 1 段が幅に収まるよう小さくした倍率（どの改行の指定に対してのものか）．無ければ始めの倍率 */
-  const [fittedScale, setFittedScale] = useState<{ breaksKey: string; scale: number } | null>(null)
+  const [fittedScale, setFittedScale] = useState<FittedNotationScale | null>(null)
   const pdfPaneRef = useRef<HTMLElement | null>(null)
   const systemElementsRef = useRef<(HTMLButtonElement | null)[]>([])
   const engineSnapshot = usePlayback()
@@ -231,10 +228,7 @@ function CompareScreen() {
     return breaks.length === 0 ? null : breaks
   }, [systemRanges])
   const systemBreaksKey = systemBreaks?.join(',') ?? ''
-  const notationScale =
-    fittedScale !== null && fittedScale.breaksKey === systemBreaksKey
-      ? fittedScale.scale
-      : NOTATION_SCALE
+  const notationScale = notationScaleFor(fittedScale, systemBreaksKey)
   // 再生エンジンが別の楽譜（切り替える前の楽譜等）の様子を持っている間は，この楽譜の様子として扱わない
   const playback =
     currentPlaybackScore !== null && engineSnapshot.score === currentPlaybackScore
@@ -391,8 +385,8 @@ function CompareScreen() {
   const handleNotationLayout = (boxes: MeasureBox[]) => {
     if (systemBreaks === null) return
     if (!hasUnplannedRowStarts(rowStartSourceIndexes(boxes), systemRanges)) return
-    const nextScale = notationScale * NOTATION_SCALE_STEP
-    if (nextScale < MIN_NOTATION_SCALE) return
+    const nextScale = shrunkNotationScale(notationScale)
+    if (nextScale === null) return
     setFittedScale({ breaksKey: systemBreaksKey, scale: nextScale })
   }
 
