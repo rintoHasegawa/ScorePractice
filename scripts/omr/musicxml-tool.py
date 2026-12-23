@@ -10,10 +10,11 @@
   python3 scripts/omr/musicxml-tool.py rests <入力.musicxml> <出力.musicxml>
   python3 scripts/omr/musicxml-tool.py dump <入力.musicxml または .mxl> [最初の小節 最後の小節]
 
-check は，楽譜の画像を見なくても分かる誤りを探す（小節の長さ，タイの対応，和音のトレモロ等）．
+check は，楽譜の画像を見なくても分かる誤りを探す（小節の長さ，タイの対応と印の重複，和音のトレモロ等）．
 見つけた問題は「問題:」の行に出し，1 つでもあれば終了コード 1 で終わる．
 8va のずれや抜けた音のように，長さが合っていても起きる誤りは見つけられない
 （.claude/skills/convert-score/reference.md の確認項目を画像と見比べて確かめる）．
+タイ・スラーが楽譜どおりかは，check-arcs.py で PDF の弧と突き合わせる．
 
 beam は，連桁（<beam>）が 1 つも無い声部に，拍ごとの連桁を付ける（音は変えない）．
 小節を書き直すと連桁が抜け，アプリの楽譜で 8 分・16 分音符が 1 つずつ旗で表示されるため．
@@ -605,6 +606,14 @@ def check(path: Path) -> int:
                     staff = text_of(child, "staff") or "1"
                     voice_name = text_of(child, "voice") or "1"
                     name = pitch_name(child)
+                    # 同じ向きの印が 2 つある音は，アプリ（OSMD）がタイとして読まず，打ち直しになる
+                    for path, mark in (("tie", "tie"), ("notations/tied", "tied")):
+                        types = [element.attrib.get("type") for element in child.findall(path)]
+                        for tie_type in ("start", "stop"):
+                            if types.count(tie_type) > 1:
+                                problems.append(
+                                    f"{where} 譜表{staff} {name}: <{mark} type=\"{tie_type}\"> が二重に付いている"
+                                )
                     if name is not None:
                         # 和音の 2 音目以降は，直前の音と同じ位置で鳴る
                         onset = measure_start + (chord_onset if is_chord else cursor)
