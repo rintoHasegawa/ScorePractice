@@ -168,6 +168,9 @@ function samplesServer(): Plugin {
 
 export default defineConfig({
   base,
+  // 依存の変換結果を置く場所．比較ページの e2e のサーバー（playwright.config.ts）は，同時に動く e2e のサーバーと
+  // 書き込み先を取り合わないよう，環境変数 SCORE_VITE_CACHE_DIR で別にする（無ければ Vite の既定の node_modules/.vite）
+  cacheDir: process.env.SCORE_VITE_CACHE_DIR,
   plugins: [
     react(),
     pdfjsAssets(),

@@ -35,13 +35,19 @@ const PLAYBACK_SPECS = [
 /** 練習モードの e2e */
 const PRACTICE_SPECS = [...PLAYBACK_SPECS, 'playback-score', 'practice-notation'] as const
 
+/** 開発用の比較ページ（compare.html）の e2e．アプリ（index.html）とは別の入口で，別の開発サーバーで動かす */
+const COMPARE_SPEC = 'compare'
+
+/** 比較ページの e2e が使う自作の楽譜（samples/ と同じ形のフォルダ．ファイル名からは使うテストを引けない） */
+const COMPARE_FIXTURE_DIR = 'src/test-fixtures/compare-samples/'
+
 /**
  * パスの先頭 → 関係する e2e（e2e/<名前>.spec.ts）．上から順に見て，最初に合ったものを使う．
  * ここに無い src/ のファイル（App.tsx・features/library/ 等）は，すべての画面に関わるものとして扱う．
  */
 const E2E_AREAS: readonly (readonly [prefix: string, specs: readonly string[]])[] = [
-  // 開発用の比較ページには e2e が無い
-  ['src/screens/compare/', []],
+  ['src/screens/compare/', [COMPARE_SPEC]],
+  ['compare.html', [COMPARE_SPEC]],
   [
     'src/screens/home/',
     [
@@ -67,8 +73,9 @@ const E2E_AREAS: readonly (readonly [prefix: string, specs: readonly string[]])[
   ],
   ['src/features/piano-roll/', ['melody', 'piano-roll', 'settings-persistence']],
   ['src/screens/score/PracticeRollPane.', ['melody', 'piano-roll', 'settings-persistence']],
-  ['src/features/playback/', PLAYBACK_SPECS],
-  ['src/features/notation/', PRACTICE_SPECS],
+  // 比較ページも，再生と楽譜の表示（段の改行の指定を含む）を使う
+  ['src/features/playback/', [...PLAYBACK_SPECS, COMPARE_SPEC]],
+  ['src/features/notation/', [...PRACTICE_SPECS, COMPARE_SPEC]],
   ['src/screens/score/Practice', PRACTICE_SPECS],
   ['src/features/wake-lock/', ['error-boundary', 'wake-lock']],
 ]
@@ -93,7 +100,7 @@ function isCheckOnly(file: string): boolean {
     /\.test\.tsx?$/.test(file) ||
     file.startsWith('scripts/omr/') ||
     /^scripts\/[^/]+\.py$/.test(file) ||
-    ['compare.html', '.oxlintrc.json', '.prettierrc.json', '.prettierignore'].includes(file) ||
+    ['.oxlintrc.json', '.prettierrc.json', '.prettierignore'].includes(file) ||
     // ci.yml 以外のワークフロー（公開等）は，PR のチェックの動きに関わらない
     (file.startsWith('.github/workflows/') && file !== '.github/workflows/ci.yml')
   )
@@ -175,12 +182,16 @@ function helperSpecsOf(
   return specs.length > 0 ? specs.map((file) => file.slice('e2e/'.length)) : null
 }
 
-/** テスト用の楽譜を使うテストのファイル名．名前（拡張子を除く）が書かれているファイルから求める */
+/**
+ * テスト用の楽譜を使うテストのファイル名．名前（拡張子を除く）が書かれているファイルから求める．
+ * 比較ページの楽譜のフォルダの中は，比較ページの e2e が使う
+ */
 function fixtureSpecsOf(
   file: string,
   sources: SourceFiles,
   importers: ReadonlyMap<string, string[]>,
 ): readonly string[] | null {
+  if (file.startsWith(COMPARE_FIXTURE_DIR)) return [`${COMPARE_SPEC}.spec.ts`]
   const stem = file.slice(file.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')
   const users = [...sources]
     .filter(([source, content]) => source.startsWith('e2e/') && content.includes(stem))
@@ -226,7 +237,8 @@ export function selectTestScope(
       causes.push(file)
       continue
     }
-    if (specs.length > 0) touchesApp = true
+    // 比較ページだけに関わる変更は，アプリの画面（対応表に無い e2e が確かめうるもの）には関わらない
+    if (specs.some((spec) => spec !== COMPARE_SPEC)) touchesApp = true
     for (const spec of specs) selected.add(`${spec}.spec.ts`)
   }
   if (causes.length > 0) return { check: true, e2e: 'all', e2eAllCauses: causes }

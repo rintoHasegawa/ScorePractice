@@ -1,0 +1,16 @@
+systems/p1-s1.png  小節の画像 2 枚（通し番号 1〜2）
+systems/p1-s2.png  小節の画像 3 枚（通し番号 3〜5）
+systems/p1-s3.png  小節の画像 1 枚（通し番号 6〜6）
+systems/p1-s4.png  小節の画像 2 枚（通し番号 7〜8）
+systems/p1-s5.png  小節の画像 2 枚（通し番号 9〜10）
+systems/p1-s6.png  小節の画像 3 枚（通し番号 11〜13）
+systems/p1-s7.png  小節の画像 1 枚（通し番号 14〜14）
+systems/p1-s8.png  小節の画像 2 枚（通し番号 15〜16）
+systems/p1-s9.png  小節の画像 2 枚（通し番号 17〜18）
+systems/p1-s10.png  小節の画像 3 枚（通し番号 19〜21）
+systems/p1-s11.png  小節の画像 1 枚（通し番号 22〜22）
+systems/p1-s12.png  小節の画像 2 枚（通し番号 23〜24）
+systems/p1-s13.png  小節の画像 2 枚（通し番号 25〜26）
+systems/p1-s14.png  小節の画像 3 枚（通し番号 27〜29）
+systems/p1-s15.png  小節の画像 1 枚（通し番号 30〜30）
+systems/p1-s16.png  小節の画像 2 枚（通し番号 31〜32）
