@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { defineConfig } from '@playwright/test'
 
 // 画面を実際に動かして確かめるテスト（e2e）の設定．
@@ -6,7 +7,21 @@ import { defineConfig } from '@playwright/test'
 // ポートは環境変数 E2E_PORT で変えられる（ワークツリーで別のサーバーと取り合わないため．既定は 5199）
 const PORT = Number(process.env.E2E_PORT ?? 5199)
 
+// 開発用の比較ページ（compare.html）の e2e は，楽譜の場所（SCORE_SAMPLES_DIR）を自作の楽譜にした別の開発サーバーで動かす．
+// ポートは環境変数 E2E_COMPARE_PORT で変えられる（既定は 5197．scripts/omr/playwright.config.ts の 5198 とも別）
+const COMPARE_PORT = Number(process.env.E2E_COMPARE_PORT ?? 5197)
+
+/** 比較ページの e2e のテスト（このファイルだけを比較ページのサーバーで動かす） */
+const COMPARE_SPEC = 'compare.spec.ts'
+
+/** 比較ページの e2e で samples/ の代わりに使う，自作の楽譜（samples/ と同じ形） */
+const COMPARE_SAMPLES_DIR = path.resolve(import.meta.dirname, 'src/test-fixtures/compare-samples')
+
 const isCI = process.env.CI !== undefined
+
+/** 開発サーバーの起動の仕方（ポートだけ変えて 2 つ立てる） */
+const devServerCommand = (port: number, extraArgs = '') =>
+  `npm run dev -- --port ${port} --strictPort${extraArgs}`
 
 export default defineConfig({
   testDir: './e2e',
@@ -23,17 +38,44 @@ export default defineConfig({
   reporter: [['list']],
   outputDir: './e2e-results',
   use: {
-    baseURL: `http://localhost:${PORT}/`,
     // Lenovo Idea Tab Pro を縦向きに置いたときに近い大きさ．
     viewport: { width: 800, height: 1280 },
     hasTouch: true,
     screenshot: 'only-on-failure',
   },
-  webServer: {
-    command: `npm run dev -- --port ${PORT} --strictPort`,
-    port: PORT,
-    // 手元の .env.local に値があっても，クライアント ID の組み込みなしで動かす（実行時の環境変数は .env のファイルより優先される）
-    env: { VITE_GOOGLE_CLIENT_ID: '' },
-    reuseExistingServer: true,
-  },
+  projects: [
+    {
+      name: 'app',
+      testIgnore: COMPARE_SPEC,
+      use: { baseURL: `http://localhost:${PORT}/` },
+    },
+    {
+      name: 'compare',
+      testMatch: COMPARE_SPEC,
+      use: { baseURL: `http://localhost:${COMPARE_PORT}/` },
+    },
+  ],
+  webServer: [
+    {
+      command: devServerCommand(PORT),
+      port: PORT,
+      // 手元の .env.local に値があっても，クライアント ID の組み込みなしで動かす（実行時の環境変数は .env のファイルより優先される）
+      env: { VITE_GOOGLE_CLIENT_ID: '' },
+      reuseExistingServer: true,
+    },
+    {
+      // 同じ作業フォルダの 2 つ目の開発サーバーのため，Vite のプロセスロックを外す（--bypass-lock）．
+      // ロックが守る依存の変換結果は，SCORE_VITE_CACHE_DIR で 1 つ目のサーバーと別の場所に置く（vite.config.ts）
+      command: devServerCommand(COMPARE_PORT, ' --bypass-lock'),
+      port: COMPARE_PORT,
+      env: {
+        VITE_GOOGLE_CLIENT_ID: '',
+        SCORE_SAMPLES_DIR: COMPARE_SAMPLES_DIR,
+        SCORE_VITE_CACHE_DIR: path.resolve(import.meta.dirname, 'node_modules/.vite-e2e-compare'),
+      },
+      // 既に動いているサーバー（別の作業や，samples/ を指す手元のサーバー）を拾うと，自作の楽譜が出ないため使い回さない．
+      // ポートが使用中なら起動に失敗する（E2E_COMPARE_PORT で番号を変える）
+      reuseExistingServer: false,
+    },
+  ],
 })

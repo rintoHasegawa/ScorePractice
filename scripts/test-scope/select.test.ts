@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { MAPPED_SPECS, selectTestScope } from './select.ts'
 
 const SPECS = [
+  'compare.spec.ts',
   'drive-sync.spec.ts',
   'loop.spec.ts',
   'melody.spec.ts',
@@ -23,6 +24,9 @@ const SOURCES = new Map([
   ['src/domain/unused.ts', ''],
   ['src/screens/compare/CompareScreen.tsx', "import { c } from '../../domain/compare.ts'"],
   ['src/domain/compare.ts', ''],
+  ['src/screens/compare/CompareView.tsx', "import { both } from '../../domain/both.ts'"],
+  ['src/screens/home/HomeScreen.tsx', "import { both } from '../../domain/both.ts'"],
+  ['src/domain/both.ts', ''],
   ['src/features/library/store.ts', "import type { Key } from '../../domain/key.ts'"],
   ['e2e/loop.spec.ts', "import { loop } from './helpers/loop.ts'"],
   ['e2e/spread.spec.ts', "open('four-pages.pdf')"],
@@ -61,8 +65,12 @@ describe('selectTestScope', () => {
     expect(scopeOf('src/domain/key.ts').e2e).toEqual(ROLL_SPECS)
   })
 
-  test('比較ページだけが使う domain の変更では，e2e を省略する', () => {
-    expect(scopeOf('src/domain/compare.ts')).toEqual({ check: true, e2e: [], e2eAllCauses: [] })
+  test('比較ページだけが使う domain の変更では，比較ページの e2e だけを動かす', () => {
+    expect(scopeOf('src/domain/compare.ts')).toEqual({
+      check: true,
+      e2e: ['compare.spec.ts'],
+      e2eAllCauses: [],
+    })
   })
 
   test('e2e のテストだけの変更では，そのテストだけを動かす', () => {
@@ -99,6 +107,81 @@ describe('selectTestScope', () => {
       e2eAllCauses: [file],
     })
   })
+})
+
+describe('selectTestScope（比較ページ）', () => {
+  test.each([
+    ['比較ページの画面', 'src/screens/compare/CompareScreen.tsx'],
+    ['比較ページの入口', 'compare.html'],
+    [
+      '比較ページの楽譜（MusicXML）',
+      'src/test-fixtures/compare-samples/claude/compare-systems.musicxml',
+    ],
+    [
+      '比較ページの段の一覧',
+      'src/test-fixtures/compare-samples/work/compare-systems/crops/index.txt',
+    ],
+    // 名前が他のテストに書かれていても，比較ページの楽譜のフォルダの中は比較ページの e2e だけが使う
+    [
+      '比較ページの楽譜（他のテストと同じ名前）',
+      'src/test-fixtures/compare-samples/four-pages.pdf',
+    ],
+    ['比較ページの e2e', 'e2e/compare.spec.ts'],
+  ])('%s の変更では，比較ページの e2e だけを動かす', (_, file) => {
+    expect(scopeOf(file)).toEqual({ check: true, e2e: ['compare.spec.ts'], e2eAllCauses: [] })
+  })
+
+  test('比較ページの画面の単体テストだけの変更では，e2e を省略する', () => {
+    expect(scopeOf('src/screens/compare/samples-server.test.ts')).toEqual({
+      check: true,
+      e2e: [],
+      e2eAllCauses: [],
+    })
+  })
+
+  test('比較ページの楽譜を作るスクリプトだけの変更では，e2e を省略する', () => {
+    expect(scopeOf('scripts/generate-test-compare-samples.py').e2e).toEqual([])
+  })
+
+  test.each([
+    ['楽譜の表示', 'src/features/notation/OsmdView.tsx'],
+    ['再生', 'src/features/playback/player.ts'],
+  ])('%s の変更では，比較ページの e2e も動かす', (_, file) => {
+    expect(scopeOf(file).e2e).toContain('compare.spec.ts')
+  })
+
+  test('楽譜の表示の変更では，対応表に無い e2e も動かす', () => {
+    expect(scopeOf('src/features/notation/OsmdView.tsx').e2e).toContain('new-feature.spec.ts')
+  })
+
+  test.each([
+    ['ピアノロール', 'src/features/piano-roll/PianoRoll.tsx'],
+    ['練習モードの画面', 'src/screens/score/PracticeMode.tsx'],
+    ['表示モードの画面', 'src/screens/score/ViewMode.tsx'],
+    ['ホーム画面', 'src/screens/home/HomeScreen.tsx'],
+  ])('アプリの%s だけの変更では，比較ページの e2e を動かさない', (_, file) => {
+    expect(scopeOf(file).e2e).not.toContain('compare.spec.ts')
+  })
+
+  test('比較ページとホーム画面が使う domain の変更では，両方の e2e を動かす', () => {
+    const e2e = scopeOf('src/domain/both.ts').e2e
+    expect(e2e).toContain('compare.spec.ts')
+    expect(e2e).toContain('settings-persistence.spec.ts')
+  })
+
+  test('比較ページとアプリの機能を一緒に変えると，対応表に無い e2e も動かす', () => {
+    expect(scopeOf('compare.html', 'src/features/piano-roll/PianoRoll.tsx').e2e).toEqual([
+      'compare.spec.ts',
+      ...ROLL_SPECS,
+    ])
+  })
+
+  test.each(['vite.config.ts', 'playwright.config.ts'])(
+    '%s の変更では，e2e をすべて動かす',
+    (file) => {
+      expect(scopeOf(file)).toEqual({ check: true, e2e: 'all', e2eAllCauses: [file] })
+    },
+  )
 })
 
 test('対応表にある e2e のテストは，すべて実在する', () => {

@@ -85,11 +85,16 @@
 
 | コマンド | 内容 |
 | --- | --- |
-| `npm run e2e` | `e2e/` のテストをすべて実行する（開発サーバーはポート 5199 で自動的に起動・終了する） |
+| `npm run e2e` | `e2e/` のテストをすべて実行する（開発サーバーはポート 5199（比較ページの e2e 用は 5197）で自動的に起動・終了する） |
 | `npx playwright test e2e/smoke.spec.ts` | 特定のファイルだけを実行する（パスを差し替える） |
 | `npx playwright install --with-deps chromium` | テスト用のブラウザを入れる（初回と，Playwright を更新したとき） |
 
 - ポートは環境変数 `E2E_PORT` で変えられる（例: `E2E_PORT=5299 npm run e2e`．ワークツリーで別の作業のサーバーと同時に動かすとき．既に動いているサーバーを再利用するため，同じポートだと別のブランチのサーバーに対してテストしてしまう）
+- 開発用の比較ページ（`compare.html`）の e2e（`e2e/compare.spec.ts`）は，楽譜の場所（`SCORE_SAMPLES_DIR`）を自作の楽譜（`src/test-fixtures/compare-samples/`）にした 2 つ目の開発サーバーで動かす．`npm run e2e` で一緒に起動・終了する（ポート 5197．`playwright.config.ts` の project `compare`．ほかのテストは project `app` でポート 5199 のサーバーを使う）
+  - 比較ページだけを動かす: `npx playwright test e2e/compare.spec.ts`
+  - ポートは環境変数 `E2E_COMPARE_PORT` で変えられる．このサーバーは使い回さない（`SCORE_SAMPLES_DIR` が違う手元のサーバーを拾わないため）ので，ポートが使用中だと起動に失敗する．ワークツリーで別の作業の e2e と同時に動かすときは，`E2E_PORT` とあわせて変える（例: `E2E_PORT=5291 E2E_COMPARE_PORT=5292 npm run e2e`）
+  - 同じ作業フォルダの 2 つ目の開発サーバーのため，Vite のプロセスロックを外して（`--bypass-lock`）起動し，依存の変換結果は `node_modules/.vite-e2e-compare/` に分けて置く（環境変数 `SCORE_VITE_CACHE_DIR`．`vite.config.ts`）
+  - 自作の楽譜は `python3 scripts/generate-test-compare-samples.py` で生成し直す（下の「その他」）
 - 設定は `playwright.config.ts`．画面はタブレットの縦向き相当（800 × 1280，タッチあり）
 - 失敗したときの画面の写しは `e2e-results/` に出る（git の対象外）
 - 別の開発サーバー（`npm run dev`）が同じ作業フォルダで動いていると，e2e 用のサーバーが起動せずに止まる．先にそのサーバーを止めるか，`VITE_GOOGLE_CLIENT_ID= npm run dev -- --port 5199 --strictPort --bypass-lock` で e2e 用のサーバーを自分で立ててから `npm run e2e` を実行する
@@ -183,6 +188,7 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 - 帯の「再生」で，今の段の最初の小節から楽譜どおりのテンポで両手を鳴らす（カウントなし）．右の楽譜の小節をクリックしておくと，そこから鳴らす．再生中は右のカーソルと左の段が鳴っている所を追いかける．再生中に左の段・右の小節をクリックすると，そこから鳴らし直す．「停止」で止めた所から，次の「再生」で続ける
 - 手で選んだ対応は，曲ごとにブラウザ（localStorage）に保存する．見つけた誤りは Claude に直接伝える
 - 開発サーバーは `samples/` の中のファイル（PDF・MusicXML・PNG・テキスト）だけを `/__samples/` で返す
+- 画面の動き（段の画像と楽譜の表示・スクロールの連動・段の改行・再生の追従）は `e2e/compare.spec.ts` で確かめる（上の「画面を動かすテスト」）
 
 ### samples の楽譜をアプリに取り込む (Samples Import)
 
@@ -208,4 +214,5 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 | `python3 scripts/generate-icons.py` | PWA 用の仮アイコン（`public/icons/`）を生成し直す |
 | `python3 scripts/generate-test-pdf.py` | テスト用の PDF（`src/test-fixtures/` の `four-pages.pdf`・`three-pages.pdf`・`one-page.pdf`・`mixed-sizes.pdf`・`broken.pdf`）を生成し直す |
 | `python3 scripts/generate-test-musicxml.py` | テスト用の MusicXML（`src/test-fixtures/*.musicxml`・`basic-two-hands.mxl`）を生成し直す |
+| `python3 scripts/generate-test-compare-samples.py` | 比較ページの e2e 用の楽譜（`src/test-fixtures/compare-samples/`．samples/ と同じ形の MusicXML・`crops/index.txt`・段の画像）を生成し直す |
 | `python3 scripts/download-piano-samples.py` | ピアノ音源（Salamander Grand Piano を短 3 度おきに間引いた 30 個．`public/audio/piano/`）を取得し直す（ネットワークが必要） |
