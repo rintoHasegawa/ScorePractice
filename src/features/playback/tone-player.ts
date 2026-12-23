@@ -17,6 +17,7 @@ import {
 } from 'tone'
 import type { ToneAudioNode } from 'tone'
 import { AppError } from '../../domain/app-error.ts'
+import { SECONDS_PER_MINUTE } from '../../domain/beats.ts'
 import { chordStrikeIndexToResume, chordStrikes } from '../../domain/chords.ts'
 import type { ChordStrike } from '../../domain/chords.ts'
 import { melodyNoteIndicesSoundingAt } from '../../domain/melody.ts'
@@ -66,9 +67,6 @@ const CHORD_VELOCITY = 0.5
 
 /** 秒をミリ秒に直す */
 const MS_PER_SEC = 1000
-
-/** 1 分の秒数（テンポから 1 拍の秒数を求める） */
-const SEC_PER_MIN = 60
 
 /** クリック音の高さ（Hz）．小節の 1 拍目は高くして聞き分けられるようにする */
 const CLICK_DOWNBEAT_FREQUENCY_HZ = 1760
@@ -649,7 +647,7 @@ export class TonePlayer {
     beginTime: number,
     startBeat: number,
   ): number {
-    const secPerBeat = SEC_PER_MIN / bpm
+    const secPerBeat = SECONDS_PER_MINUTE / bpm
     const synth = createClickSynth()
     this.#countInSynth = synth
     for (const click of countIn.clicks) {

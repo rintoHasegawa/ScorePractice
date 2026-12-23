@@ -1,7 +1,7 @@
 // 落ちる音符の表示の計算（SPEC_01「落ちる音符の表示」，SPEC_02「落ちる音符の表示」）．
 // 表示する並び（ループ中はループ用の再生用データ），再生位置（拍数），縦の縮尺，画面に出す帯・小節線・拍の線の位置，
 // 今鳴っている音，指のドラッグ・ホイールでの位置の移動と小節の頭への吸い付けを求める．位置は描く領域の左上からの px．
-import { BEAT_EPSILON, isSameBeat } from './beats.ts'
+import { BEAT_EPSILON, SECONDS_PER_MINUTE, isSameBeat } from './beats.ts'
 import { buildLoopPlayback, loopStepIndexOf } from './loop-playback.ts'
 import type { LoopPlayback } from './loop-playback.ts'
 import type { LoopRange } from './loop-range.ts'
@@ -55,9 +55,6 @@ export const ROLL_FALL_SPEED_LABELS: Readonly<Record<RollFallSpeed, string>> = {
 export function parseRollFallSpeed(value: unknown): RollFallSpeed {
   return ROLL_FALL_SPEEDS.find((speed) => speed === value) ?? DEFAULT_ROLL_FALL_SPEED
 }
-
-/** 1 分の秒数（テンポ（4 分音符 / 分）を 1 秒あたりの拍数に直す） */
-const SECONDS_PER_MINUTE = 60
 
 /** 縦の縮尺の下限・上限（1 拍あたりの px） */
 export const MIN_PX_PER_BEAT = 16
