@@ -16,6 +16,8 @@ interface PianoRollProps {
   keyboardRange: KeyboardRange
   /** 止まっている間（カウント中を含む）の再生位置（表示する並びの拍数） */
   positionBeats: number
+  /** 縦の縮尺を決める基準テンポ（4 分音符 / 分．曲の最初のテンポ．上書きしていればその値） */
+  baseBpm: number
   /** 再生中か（true の間は，getLivePositionBeats で読んだ位置を 1 フレームごとに描く） */
   isPlaying: boolean
   /** 再生中の今の位置（表示する並びの拍数．ループ中は範囲の終わりを越えることがある）．読めなければ null */
@@ -78,6 +80,7 @@ function PianoRoll({
   timeline,
   keyboardRange,
   positionBeats,
+  baseBpm,
   isPlaying,
   getLivePositionBeats,
   audibleHands,
@@ -147,6 +150,7 @@ function PianoRoll({
       positionBeats: currentPosition(),
       widthPx: size.widthPx,
       heightPx: size.heightPx,
+      baseBpm,
       audibleHands,
     })
     drawPianoRoll(ctx, frame)

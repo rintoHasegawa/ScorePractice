@@ -5,7 +5,7 @@ import type { KeyboardRange } from './piano-keyboard.ts'
 import {
   MAX_PX_PER_BEAT,
   MIN_PX_PER_BEAT,
-  VISIBLE_MEASURES,
+  FALL_SPEED_PX_PER_SECOND,
   isNoteSoundingAt,
   measureNumberOffsetOf,
   nearestMeasureIndex,
@@ -15,7 +15,6 @@ import {
   positionAfterDrag,
   rollPositionOfStep,
   rollSeekTargetOf,
-  typicalMeasureBeats,
   wrapLivePosition,
 } from './piano-roll.ts'
 import type { NoteBar, PianoRollFrame, PianoRollFrameInput } from './piano-roll.ts'
@@ -24,7 +23,7 @@ import type { CursorStep, Hand, MeasureInfo, NoteEvent, PlaybackScore } from './
 // 落ちる音符の表示（SPEC_01「落ちる音符の表示」「指での位置の移動」，SPEC_02「落ちる音符の表示（練習モード）」）の計算を確かめる．
 // - 表示する並びは，ループなしなら読み込んだ再生用データ，ループ中はループ用の再生用データ（範囲の頭 = 0 拍）
 // - 位置 t の音の帯の下端は，鍵盤の上端から (t − 再生位置) × 縮尺 だけ上（帯の下端が鍵盤に届いた瞬間が鳴り始め）
-// - 縦の縮尺は，一番多い長さの小節が 2.5 小節分見えるように決める
+// - 縦の縮尺は，基準テンポ（100%）で 1 秒あたり 300 px 落ちるように決める（領域の高さに依らない．1 拍あたり 16〜240 px）
 // - 小節番号は楽譜に書かれる番号（弱起は 0）
 // - ドラッグは指を下へ動かすと先へ進み，離すと一番近い小節の頭に吸い付く．ループ中は範囲の中だけで動く
 
@@ -62,9 +61,12 @@ function fourMeasures(notes: NoteEvent[] = []): PlaybackScore {
 /** C4〜C5 の鍵盤（白鍵 8 個） */
 const KEYBOARD: KeyboardRange = { lowestMidi: 60, highestMidi: 72 }
 
+/** 既定の基準テンポ（♩= 240 なら縮尺は 300 × 60 ÷ 240 = 75 px/拍） */
+const BASE_BPM = 240
+
 /**
- * 幅 800 px・高さ 1000 px で描いた 1 枚分を求める．
- * 白鍵の幅は 100 px，鍵盤の高さは 4 分の 1 の 250 px（鍵盤の上端 750 px），4/4 拍子なら縮尺は 750 / 10 = 75 px/拍
+ * 幅 800 px・高さ 1000 px・基準テンポ ♩= 240 で描いた 1 枚分を求める．
+ * 白鍵の幅は 100 px，鍵盤の高さは 4 分の 1 の 250 px（鍵盤の上端 750 px），縮尺は 75 px/拍（見えるのは 10 拍分）
  */
 function frameOf(
   score: PlaybackScore,
@@ -76,6 +78,7 @@ function frameOf(
     positionBeats: options.positionBeats ?? 0,
     widthPx: options.widthPx ?? 800,
     heightPx: options.heightPx ?? 1000,
+    baseBpm: options.baseBpm ?? BASE_BPM,
     audibleHands: options.audibleHands ?? ['right', 'left'],
   })
 }
@@ -239,79 +242,59 @@ describe('wrapLivePosition', () => {
   })
 })
 
-describe('typicalMeasureBeats', () => {
-  test('小節が無ければ 4 拍', () => {
-    expect(typicalMeasureBeats([])).toBe(4)
-  })
-
-  test('一番多い長さの小節の拍数になる', () => {
-    const measures = [measureAt(0, 0, 3), measureAt(1, 3, 3), measureAt(2, 6, 3), measureAt(3, 9)]
-    expect(typicalMeasureBeats(measures)).toBeCloseTo(3)
-  })
-
-  test('弱起の短い小節は，数が少なければ選ばれない', () => {
-    const measures = [measureAt(0, 0, 1), measureAt(1, 1), measureAt(2, 5)]
-    expect(typicalMeasureBeats(measures)).toBeCloseTo(4)
-  })
-
-  test('同じ数の長さが並んだら，長い方', () => {
-    const measures = [measureAt(0, 0, 3), measureAt(1, 3, 3), measureAt(2, 6), measureAt(3, 10)]
-    expect(typicalMeasureBeats(measures)).toBeCloseTo(4)
-  })
-
-  test('拍子が途中で変わる曲は，数の多い拍子の長さになる', () => {
-    // 6/8 拍子（3 拍）が 3 小節，4/4 拍子が 2 小節
-    const measures = [
-      measureAt(0, 0),
-      measureAt(1, 4),
-      { ...measureAt(2, 8, 3), beatsPerMeasure: 6, beatUnit: 8 },
-      { ...measureAt(3, 11, 3), beatsPerMeasure: 6, beatUnit: 8 },
-      { ...measureAt(4, 14, 3), beatsPerMeasure: 6, beatUnit: 8 },
-    ]
-    expect(typicalMeasureBeats(measures)).toBeCloseTo(3)
-  })
-
-  test('小数の誤差のある同じ長さは，同じ長さとして数える', () => {
-    const measures = [measureAt(0, 0, 0.1 + 0.2), measureAt(1, 1, 0.3), measureAt(2, 2)]
-    expect(typicalMeasureBeats(measures)).toBeCloseTo(0.3)
-  })
-
-  test('長さの無い小節は数えない', () => {
-    const measures = [measureAt(0, 0, 0), measureAt(1, 0, 0), measureAt(2, 0, 3)]
-    expect(typicalMeasureBeats(measures)).toBeCloseTo(3)
-  })
-})
-
 describe('pixelsPerBeatOf', () => {
-  const fourFour = [measureAt(0, 0), measureAt(1, 4)]
-
-  test('帯の落ちる領域に，よく出る長さの小節が 2.5 小節分見える縮尺になる', () => {
-    expect(VISIBLE_MEASURES).toBeCloseTo(2.5)
-    // 4 拍 × 2.5 = 10 拍が 750 px に入る
-    expect(pixelsPerBeatOf(fourFour, 750)).toBeCloseTo(75)
+  test('落ちる速さは，基準テンポで 1 秒あたり 300 px', () => {
+    expect(FALL_SPEED_PX_PER_SECOND).toBe(300)
   })
 
-  test('3/4 拍子の曲は，3 拍の小節が 2.5 小節分見える縮尺になる', () => {
-    const threeFour = [measureAt(0, 0, 3), measureAt(1, 3, 3)]
-    expect(pixelsPerBeatOf(threeFour, 750)).toBeCloseTo(100)
+  test('♩= 100 なら，1 拍（0.6 秒）で 180 px', () => {
+    expect(pixelsPerBeatOf(100)).toBeCloseTo(180)
   })
 
-  test('とても高い領域でも，上限（240 px/拍）を超えない', () => {
+  test('♩= 120 なら，1 拍（0.5 秒）で 150 px', () => {
+    expect(pixelsPerBeatOf(120)).toBeCloseTo(150)
+  })
+
+  test('基準テンポが速いほど，1 拍あたりの px は小さい（落ちる速さは同じ）', () => {
+    expect(pixelsPerBeatOf(200)).toBeCloseTo(90)
+  })
+
+  test('♩= 75 なら，上限ちょうど（240 px/拍）', () => {
     expect(MAX_PX_PER_BEAT).toBe(240)
-    expect(pixelsPerBeatOf(fourFour, 100000)).toBeCloseTo(240)
+    expect(pixelsPerBeatOf(75)).toBeCloseTo(240)
   })
 
-  test('上限ちょうどの高さなら上限の縮尺', () => {
-    expect(pixelsPerBeatOf(fourFour, 2400)).toBeCloseTo(240)
+  test('♩= 75 より遅いと，上限（240 px/拍）に切り詰める', () => {
+    expect(pixelsPerBeatOf(60)).toBeCloseTo(240)
   })
 
-  test('とても低い領域でも，下限（16 px/拍）を下回らない', () => {
+  test('とても遅い基準テンポでも，上限を超えない', () => {
+    expect(pixelsPerBeatOf(1)).toBeCloseTo(240)
+  })
+
+  test('♩= 1125 なら，下限ちょうど（16 px/拍）', () => {
     expect(MIN_PX_PER_BEAT).toBe(16)
-    expect(pixelsPerBeatOf(fourFour, 50)).toBeCloseTo(16)
+    expect(pixelsPerBeatOf(1125)).toBeCloseTo(16)
   })
 
-  test('下限ちょうどの高さなら下限の縮尺', () => {
-    expect(pixelsPerBeatOf(fourFour, 160)).toBeCloseTo(16)
+  test('とても速い基準テンポでも，下限（16 px/拍）を下回らない', () => {
+    expect(pixelsPerBeatOf(5000)).toBeCloseTo(16)
+  })
+
+  test('基準テンポが 0 なら，誤りとして投げる', () => {
+    expect(() => pixelsPerBeatOf(0)).toThrow(Error)
+  })
+
+  test('基準テンポが負なら，誤りとして投げる', () => {
+    expect(() => pixelsPerBeatOf(-100)).toThrow(Error)
+  })
+
+  test('基準テンポが NaN なら，誤りとして投げる', () => {
+    expect(() => pixelsPerBeatOf(Number.NaN)).toThrow(Error)
+  })
+
+  test('基準テンポが Infinity なら，誤りとして投げる', () => {
+    expect(() => pixelsPerBeatOf(Number.POSITIVE_INFINITY)).toThrow(Error)
   })
 })
 
@@ -461,8 +444,39 @@ describe('pianoRollFrameOf: 鍵盤と縮尺', () => {
     for (const key of frame.keys) expect(key.topPx).toBeCloseTo(750)
   })
 
-  test('縦の縮尺は，帯の落ちる領域に 2.5 小節分が見える値になる', () => {
-    expect(frameOf(fourMeasures()).pxPerBeat).toBeCloseTo(75)
+  test('縦の縮尺は，渡した基準テンポで決まる（♩= 100 なら 180 px/拍）', () => {
+    expect(frameOf(fourMeasures(), { baseBpm: 100 }).pxPerBeat).toBeCloseTo(180)
+  })
+
+  test('縦の縮尺は，再生用データのテンポではなく渡した基準テンポで決まる', () => {
+    // 再生用データのテンポは ♩= 120（150 px/拍になるはずのもの）
+    expect(frameOf(fourMeasures(), { baseBpm: 240 }).pxPerBeat).toBeCloseTo(75)
+  })
+
+  test('縦の縮尺は，描く領域の高さに依らない（半分の高さでも同じ）', () => {
+    const full = frameOf(fourMeasures(), { heightPx: 1000 })
+    const half = frameOf(fourMeasures(), { heightPx: 500 })
+    expect(half.pxPerBeat).toBeCloseTo(full.pxPerBeat)
+  })
+
+  test('描く領域が低いと，見える先が短くなる（同じ音の帯が高い領域では見え，低い領域では見えない）', () => {
+    // 高さ 1000 px なら 0〜10 拍が見える．高さ 500 px では帯の落ちる領域が 500 px 未満で，7 拍に届かない
+    const score = fourMeasures([note(8, 1, 60)])
+    expect(frameOf(score, { heightPx: 1000 }).bars).toHaveLength(1)
+    expect(frameOf(score, { heightPx: 500 }).bars).toHaveLength(0)
+  })
+
+  test('縦の縮尺は，途中でテンポが変わる曲でも曲全体で一定', () => {
+    const score: PlaybackScore = {
+      ...fourMeasures(),
+      tempos: [
+        { time: 0, bpm: 120 },
+        { time: 8, bpm: 60 },
+      ],
+    }
+    const head = frameOf(score, { baseBpm: 120, positionBeats: 0 })
+    const later = frameOf(score, { baseBpm: 120, positionBeats: 10 })
+    expect(later.pxPerBeat).toBeCloseTo(head.pxPerBeat)
   })
 
   test('鍵盤の範囲は，渡した範囲のまま', () => {
@@ -474,8 +488,20 @@ describe('pianoRollFrameOf: 鍵盤と縮尺', () => {
     expect(frameOf(fourMeasures()).keys).toHaveLength(13)
   })
 
-  test('ループ中も縮尺は同じ（範囲の小節の長さが同じなら）', () => {
+  test('ループ中も，縮尺は渡した基準テンポで決まる', () => {
     expect(frameOf(fourMeasures(), { loop: { start: 1, end: 1 } }).pxPerBeat).toBeCloseTo(75)
+  })
+
+  test('ループの範囲の頭でテンポが変わっていても，縮尺は渡した基準テンポで決まる', () => {
+    const score: PlaybackScore = {
+      ...fourMeasures(),
+      tempos: [
+        { time: 0, bpm: 120 },
+        { time: 8, bpm: 60 },
+      ],
+    }
+    const frame = frameOf(score, { baseBpm: 120, loop: { start: 2, end: 3 } })
+    expect(frame.pxPerBeat).toBeCloseTo(150)
   })
 })
 
