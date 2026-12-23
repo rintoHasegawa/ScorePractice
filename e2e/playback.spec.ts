@@ -17,8 +17,11 @@ import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
 import {
   noteTimeErrorsAt,
   renderCountOf,
+  scoreOf,
   waitForRedraw,
   waitForScrollToSettle,
+  waitForStep,
+  waitUntilStopped,
 } from './helpers/practice.ts'
 import { boxOf, openTouchSession, swipe } from './helpers/touch.ts'
 
@@ -88,34 +91,6 @@ function sortedByTime(notes: PlaybackRecord['notes']): PlaybackRecord['notes'] {
   return [...notes].sort((a, b) => a.audioTime - b.audioTime || a.noteIndex - b.noteIndex)
 }
 
-/** 記録から予約している楽譜を取り出す．無ければテストを失敗させる */
-function scoreOf(record: PlaybackRecord): PlaybackScore {
-  if (record.score === null) throw new Error('予約している楽譜がありません')
-  return record.score
-}
-
-/**
- * starts[startIndex] から始めた再生で鳴らした音について，鳴った時刻とテンポから計算した時刻の差（秒）を返す．
- * 計算した時刻 = 始めた時刻 + 始めた位置からその音の位置までを tempos で秒に直したもの．
- */
-function noteTimeErrors(record: PlaybackRecord, startIndex = 0): number[] {
-  const score = scoreOf(record)
-  const start = record.starts[startIndex]
-  if (start === undefined) throw new Error('再生を始めた記録がありません')
-  const next = record.starts[startIndex + 1]
-  return record.notes
-    .filter(
-      (n) => n.audioTime >= start.audioTime && (next === undefined || n.audioTime < next.audioTime),
-    )
-    .map((n) => {
-      const note = score.notes[n.noteIndex]
-      if (note === undefined) throw new Error(`記録の音の添字が範囲外です: ${n.noteIndex}`)
-      return (
-        n.audioTime - (start.audioTime + secondsBetween(score.tempos, start.startBeat, note.time))
-      )
-    })
-}
-
 /** openFast で開いた楽譜の，テンポの倍率（基準テンポ ÷ 楽譜の最初のテンポ） */
 function fastFactorOf(record: PlaybackRecord): number {
   return FAST_BASE_BPM / (scoreOf(record).tempos[0]?.bpm ?? Number.NaN)
@@ -124,18 +99,6 @@ function fastFactorOf(record: PlaybackRecord): number {
 /** 時刻の差がすべて許容の幅に収まっていることを確かめる */
 function expectWithinTolerance(errors: number[]): void {
   for (const error of errors) expect(Math.abs(error)).toBeLessThanOrEqual(NOTE_TIME_TOLERANCE_SEC)
-}
-
-/** 曲の最後まで再生して止まるまで待つ */
-async function waitUntilEnd(parts: PracticeParts, timeoutMs: number): Promise<void> {
-  await expect(parts.mode).toHaveAttribute('data-playback-state', 'stopped', {
-    timeout: timeoutMs,
-  })
-}
-
-/** 再生位置が minStep 以上に進むまで待つ */
-async function waitForStep(parts: PracticeParts, minStep: number): Promise<void> {
-  await expect.poll(() => stepIndexOf(parts), { timeout: 20_000 }).toBeGreaterThanOrEqual(minStep)
 }
 
 /** 鳴らした音の数 */
@@ -282,7 +245,7 @@ test.describe('再生と一時停止・停止', () => {
   }) => {
     const parts = await openFast(page, 'no-tempo.musicxml')
     await startPlayback(parts)
-    await waitUntilEnd(parts, 15_000)
+    await waitUntilStopped(parts, 15_000)
     await expect(parts.mode).toHaveAttribute('data-step-index', '0')
     await expect(parts.viewer).toHaveAttribute('data-cursor-step', '0')
     await expect(parts.playButton).toBeEnabled()
@@ -307,7 +270,7 @@ test.describe('再生と一時停止・停止', () => {
     // 4 番目の位置（1 小節目の 4 拍目）: 短い音が終わってから 1 秒後で，その余韻は消えている
     await waitForStep(parts, 3)
     const heldLevel = await outputLevelOf(page)
-    await waitUntilEnd(parts, 15_000)
+    await waitUntilStopped(parts, 15_000)
     expect(heldLevel).toBeGreaterThan(SILENT_LEVEL)
   })
 
@@ -316,7 +279,7 @@ test.describe('再生と一時停止・停止', () => {
   }) => {
     const parts = await openFast(page, 'unison-voices-tie.musicxml')
     await startPlayback(parts)
-    await waitUntilEnd(parts, 15_000)
+    await waitUntilStopped(parts, 15_000)
     const record = await requireRecord(page)
     const score = scoreOf(record)
     expect(record.notes.map((n) => score.notes[n.noteIndex]?.time)).toEqual([0, 0])
@@ -349,7 +312,7 @@ test.describe('再生と一時停止・停止', () => {
 
     await parts.playButton.click()
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
-    await waitUntilEnd(parts, 20_000)
+    await waitUntilStopped(parts, 20_000)
 
     const record = await requireRecord(page)
     const score = scoreOf(record)
@@ -410,12 +373,12 @@ test.describe('鳴る時刻', () => {
     const readFrameTimes = await recordFrameTimes(page)
     const parts = await openWithoutCountIn(page, 'no-tempo.musicxml')
     await startPlayback(parts)
-    await waitUntilEnd(parts, 15_000)
+    await waitUntilStopped(parts, 15_000)
     const record = await requireRecord(page)
     const frameTimes = await readFrameTimes()
     const score = scoreOf(record)
     expect(score.tempos).toEqual([{ time: 0, bpm: 120 }])
-    const errors = noteTimeErrors(record)
+    const errors = noteTimeErrorsAt(record, 1)
     expect(errors).toHaveLength(score.notes.length)
     expectWithinTolerance(errors)
 
@@ -442,7 +405,7 @@ test.describe('鳴る時刻', () => {
     const parts = await openPractice(page, 'no-tempo.musicxml')
     const readResult = await blockDrawingAtLastNote(page)
     await startPlayback(parts)
-    await waitUntilEnd(parts, 15_000)
+    await waitUntilStopped(parts, 15_000)
 
     const score = scoreOf(await requireRecord(page))
     const { isBlocked, cursorSteps } = await readResult()
@@ -455,12 +418,12 @@ test.describe('鳴る時刻', () => {
   }) => {
     const parts = await openWithoutCountIn(page, 'time-and-tempo-change.musicxml')
     await startPlayback(parts)
-    await waitUntilEnd(parts, 30_000)
+    await waitUntilStopped(parts, 30_000)
     const record = await requireRecord(page)
     const score = scoreOf(record)
     // テストの前提: 120 → 100 → 80 → 60 の 4 つのテンポを持つ楽譜
     expect(score.tempos.map((t) => t.bpm)).toEqual([120, 100, 80, 60])
-    const errors = noteTimeErrors(record)
+    const errors = noteTimeErrorsAt(record, 1)
     expect(errors).toHaveLength(score.notes.length)
     expectWithinTolerance(errors)
   })
@@ -470,7 +433,7 @@ test.describe('鳴る時刻', () => {
   }) => {
     const parts = await openFast(page, 'repeat-with-volta.musicxml')
     await startPlayback(parts)
-    await waitUntilEnd(parts, 40_000)
+    await waitUntilStopped(parts, 40_000)
     const record = await requireRecord(page)
     const score = scoreOf(record)
     // カーソルが通った小節（楽譜上の番号）が，繰り返しと 1 番・2 番かっこを展開した順になる
