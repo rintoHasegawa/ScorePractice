@@ -54,7 +54,7 @@
 
 - 他のセッションが起動したサーバーは止めない．使いたいポートが使用中なら，別の番号を選ぶか人間に相談する
 - 確認用のサーバーを動かしたまま e2e を実行するときは，`E2E_PORT=<確認用のポート> npm run e2e` で使い回す（同じ作業ディレクトリでは 2 つ目の開発サーバーを起動できないため）
-  - `.env.local` でクライアント ID を組み込んだサーバーは使い回せない（ドライブの設定の e2e が失敗する）．下の「テスト」のとおり，`VITE_GOOGLE_CLIENT_ID=` と `--bypass-lock` を付けて e2e 用のサーバーを別に立てる
+  - `.env.local` でクライアント ID を組み込んだサーバーは使い回せない（ドライブの設定の e2e が失敗する）．下の「画面を動かすテスト」のとおり，`VITE_GOOGLE_CLIENT_ID=` と `--bypass-lock` を付けて e2e 用のサーバーを別に立てる
 
 ### 止めるとき (Stopping)
 
@@ -93,13 +93,13 @@
 - 開発用の比較ページ（`compare.html`）の e2e（`e2e/compare.spec.ts`）は，楽譜の場所（`SCORE_SAMPLES_DIR`）を自作の楽譜（`src/test-fixtures/compare-samples/`）にした 2 つ目の開発サーバーで動かす．`npm run e2e` で一緒に起動・終了する（ポート 5197．`playwright.config.ts` の project `compare`．ほかのテストは project `app` でポート 5199 のサーバーを使う）
   - 比較ページだけを動かす: `npx playwright test e2e/compare.spec.ts`
   - ポートは環境変数 `E2E_COMPARE_PORT` で変えられる．このサーバーは使い回さない（`SCORE_SAMPLES_DIR` が違う手元のサーバーを拾わないため）ので，ポートが使用中だと起動に失敗する．ワークツリーで別の作業の e2e と同時に動かすときは，`E2E_PORT` とあわせて変える（例: `E2E_PORT=5291 E2E_COMPARE_PORT=5292 npm run e2e`）
-  - 同じ作業フォルダの 2 つ目の開発サーバーのため，Vite のプロセスロックを外して（`--bypass-lock`）起動し，依存の変換結果は `node_modules/.vite-e2e-compare/` に分けて置く（環境変数 `SCORE_VITE_CACHE_DIR`．`vite.config.ts`）
+  - 同じ作業ディレクトリの 2 つ目の開発サーバーのため，Vite のプロセスロックを外して（`--bypass-lock`）起動し，依存の変換結果は `node_modules/.vite-e2e-compare/` に分けて置く（環境変数 `SCORE_VITE_CACHE_DIR`．`vite.config.ts`）
   - 自作の楽譜は `python3 scripts/generate-test-compare-samples.py` で生成し直す（下の「その他」）
 - 設定は `playwright.config.ts`．画面はタブレットの縦向き相当（800 × 1280，タッチあり）
 - テストは同時にいくつか動かす（テスト単位で分ける．`fullyParallel`）．数は，手元では CPU の数の半分（2〜6．8 コアなら 4），CI では 2．環境変数 `E2E_WORKERS` で変えられる（例: 再生のテストが揺れるときに `E2E_WORKERS=1 npm run e2e` で 1 つずつ順に動かす．`npm run e2e:changed` にも効く）
   - 同じマシンで別の作業の e2e が動いていて CPU が混んでいると，実時間で進む再生のテストが揺れやすい．そのときは `E2E_WORKERS` を下げる
 - 失敗したときの画面の写しは `e2e-results/` に出る（git の対象外）
-- 別の開発サーバー（`npm run dev`）が同じ作業フォルダで動いていると，e2e 用のサーバーが起動せずに止まる．先にそのサーバーを止めるか，`VITE_GOOGLE_CLIENT_ID= npm run dev -- --port 5199 --strictPort --bypass-lock` で e2e 用のサーバーを自分で立ててから `npm run e2e` を実行する
+- 別の開発サーバー（`npm run dev`）が同じ作業ディレクトリで動いていると，e2e 用のサーバーが起動せずに止まる．先にそのサーバーを止めるか，`VITE_GOOGLE_CLIENT_ID= npm run dev -- --port 5199 --strictPort --bypass-lock` で e2e 用のサーバーを自分で立ててから `npm run e2e` を実行する
 - e2e 用のサーバーは，クライアント ID の組み込みなし（`VITE_GOOGLE_CLIENT_ID` が空）で起動する．手元の `.env.local` の値は使われない（サーバーを自分で立てるときは，上のコマンドのように空にして起動する）
 - `npm run check` には含めていない（時間がかかるため）．画面に関わる変更をしたときは，関係するものだけを動かす `npm run e2e:changed` を実行する（下の「変更に関係するものだけを動かす」）
 - 音が実際に鳴っているか，操作の感触はこのテストでは分からない．タブレット実機で人が確かめる
@@ -186,7 +186,7 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 - 変換の道具の単体テストは，`npm run check` にも CI にも含まれない．`scripts/omr/` を変えたら手で実行する
 - `rests` は，手がかりにする隣の音符・休符が無い空き（何も書かれていない譜表等）と，1 つの休符で書けない長さの空きを埋めない．その数を「足せなかった空き: N」と表示するので，0 でなければ手で休符を書く（先に楽譜の画像で休符であることを確かめる）
 - アプリでの読み込み確認は，開発サーバーを 5198 番で自動で起動する（`OMR_PORT` で変えられる．`npm run e2e` の 5199 番とは別）
-- ポートは別でも，別の開発サーバー（`npm run dev`・`npm run e2e` が起動したもの）が同じ作業フォルダで動いていると，Vite が同じプロジェクトの 2 つ目の開発サーバーを起動させないため，読み込み確認用のサーバーが起動せずに止まる（逆に読み込み確認の実行中は `npm run e2e` が同じ理由で止まる）．先にそのサーバーを止めるか，`npm run dev -- --port 5198 --strictPort --bypass-lock` で読み込み確認用のサーバーを自分で立ててから実行する
+- ポートは別でも，別の開発サーバー（`npm run dev`・`npm run e2e` が起動したもの）が同じ作業ディレクトリで動いていると，Vite が同じプロジェクトの 2 つ目の開発サーバーを起動させないため，読み込み確認用のサーバーが起動せずに止まる（逆に読み込み確認の実行中は `npm run e2e` が同じ理由で止まる）．先にそのサーバーを止めるか，`npm run dev -- --port 5198 --strictPort --bypass-lock` で読み込み確認用のサーバーを自分で立ててから実行する
 
 ### 変換した楽譜を人が見比べる (Compare Page)
 
@@ -197,8 +197,8 @@ PDF の楽譜を，アプリで再生できる MusicXML（`.mxl`）に変換す�
 | `npm run dev` | 開発サーバーを起動し，`http://localhost:5173/compare.html` を開く |
 | `SCORE_SAMPLES_DIR=/workspaces/ScorePractice/samples npm run dev` | samples のフォルダを指定して起動する（ワークツリーは `samples/` を持たないため，元のリポジトリの `samples/` を絶対パスで指す） |
 
-- ※ Claude のシェルから起動した開発サーバーが IPv6（`::1`）だけで待ち受け，Windows のブラウザから開くと `ERR_EMPTY_RESPONSE` になったことがある．その場合は `-- --host 127.0.0.1` を付けて起動する．5173 番を別のワークツリーの開発サーバーが使っているときは，`-- --port 5180 --strictPort --bypass-lock` 等で番号を変え，VS Code の「ポート」タブで転送する
-
+- Claude のシェルから起動した開発サーバーが IPv6（`::1`）だけで待ち受け，Windows のブラウザから開くと `ERR_EMPTY_RESPONSE` になったことがある．その場合は `-- --host 127.0.0.1` を付けて起動する
+- 5173 番を別のワークツリーの開発サーバーが使っているときは，`-- --port 5180 --strictPort --bypass-lock` 等で番号を変え，VS Code の「ポート」タブで転送する
 - 上の帯の選択で `samples/claude/` の MusicXML を選ぶ．段の画像は `samples/work/<名前>/crops/` を，PDF は `samples/<名前>.pdf` を名前で対応付ける（合わなければ帯の選択で選ぶ）．段の画像が無ければ，作るコマンド（`crop-bars.py`）が画面に出る
 - 選んだ楽譜は URL の `?score=<samples/ からのパス>`（例: `claude/<曲名>.mxl`）に残り，再読み込みしても同じ曲が開く
 - 左は `crops/systems/` の段の画像を縦に並べる（小節線が見つからなかった段も並べる）．左をスクロールすると，上から 4 分の 1 あたりにある段が「今の段」になり，右の楽譜でその段に当たる小節に色が付き，そこまでスクロールする．左の段をクリックしても，その段に合わせる（右を手でスクロールしても左は動かない）
