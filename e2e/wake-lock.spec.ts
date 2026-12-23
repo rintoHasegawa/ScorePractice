@@ -7,7 +7,7 @@ import {
   fixtureAs,
   modeButton,
 } from './helpers/library.ts'
-import { fixturePath } from './helpers/notation.ts'
+import { fixturePath, waitForNotation } from './helpers/notation.ts'
 import { TAP_INTERVAL_MS, tapAt, viewer } from './helpers/pdf-viewer.ts'
 import { practiceParts } from './helpers/playback.ts'
 
@@ -334,7 +334,7 @@ test.describe('画面の点灯（取得が断られる環境）', () => {
 
   test('練習モードでも，楽譜を読み込めてエラーのメッセージは出ない', async ({ page }) => {
     await addAndOpen(page, fixturePath('basic-two-hands.musicxml'))
-    await expect(practiceParts(page).mode).toHaveAttribute('data-status', 'loaded')
+    await waitForNotation(practiceParts(page).mode)
     await expect(scoreScreen(page)).toHaveAttribute('data-wake-lock', 'failed')
     await expect(page.getByRole('alert')).toHaveCount(0)
   })

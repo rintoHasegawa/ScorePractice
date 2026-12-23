@@ -7,8 +7,8 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { expect } from '@playwright/test'
 import type { Locator, Page, Route } from '@playwright/test'
-import { homeScreen, importCountOf, waitUntilIdle } from './library.ts'
-import { fixturePath } from './notation.ts'
+import { importCountOf, waitUntilIdle } from './library.ts'
+import { fixturePath, waitForListLoaded } from './notation.ts'
 
 /** 仮の OAuth クライアント ID */
 export const FAKE_CLIENT_ID = '000000000000-fake-for-e2e.apps.googleusercontent.com'
@@ -374,7 +374,7 @@ export async function fillDriveSettings(
 
 /** 「ドライブと同期」と「ドライブの設定」が押せる（設定を読み出し終えた）まで待つ */
 export async function waitForDriveButtons(page: Page): Promise<void> {
-  await expect(homeScreen(page)).toHaveAttribute('data-list-status', 'loaded')
+  await waitForListLoaded(page)
   await expect(driveSyncButton(page)).toBeEnabled()
 }
 

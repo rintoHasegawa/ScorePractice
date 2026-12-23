@@ -6,8 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { homeScreen, importCountOf, waitUntilIdle } from './library.ts'
-import { fixturePath } from './notation.ts'
+import { importCountOf, waitUntilIdle } from './library.ts'
+import { fixturePath, waitForListLoaded } from './notation.ts'
 
 /** 楽譜のフォルダの直下に置く目印のファイルの名前 */
 export const MARKER_FILE_NAME = 'ScorePractice.txt'
@@ -64,7 +64,7 @@ export async function createScoreFolder(layout: FolderLayout, name = '楽譜'): 
  * 確認の一覧が出たときは，答えずにそのまま返す
  */
 export async function addFolder(page: Page, dir: string): Promise<void> {
-  await expect(homeScreen(page)).toHaveAttribute('data-list-status', 'loaded')
+  await waitForListLoaded(page)
   await waitUntilIdle(page)
   const countBefore = await importCountOf(page)
   await page.getByTestId('add-folder-input').setInputFiles(dir)

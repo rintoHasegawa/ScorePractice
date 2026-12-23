@@ -14,7 +14,12 @@ import {
   viewerScrollOf,
 } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
-import { noteTimeErrorsAt, waitForScrollToSettle } from './helpers/practice.ts'
+import {
+  noteTimeErrorsAt,
+  renderCountOf,
+  waitForRedraw,
+  waitForScrollToSettle,
+} from './helpers/practice.ts'
 import { boxOf, openTouchSession, swipe } from './helpers/touch.ts'
 
 // 練習モードの再生とカーソル（SPEC_01「練習モード > 再生位置の表示と自動スクロール」「再生パネル」の優先度 A，
@@ -36,10 +41,16 @@ import { boxOf, openTouchSession, swipe } from './helpers/touch.ts'
 const NOTE_TIME_TOLERANCE_SEC = 0.005
 
 /**
- * カーソルを動かした時刻（drawnAt）と，その位置の音が鳴る時刻（audioTime）の差の許容の幅（秒）．
- * カーソルは Tone.js の Draw で画面の描画（およそ 60 fps）に合わせて動くため，実測は数 ms．描画の 3 コマ分（約 50 ms）とする．
+ * カーソルが音より先に動いてよい幅（秒）．カーソルは Tone.js の Draw で画面の描画に合わせて動くため，
+ * 1 コマ（約 17 ms）足らず先に動くことがある．余裕を見て 50 ms とする．
  */
-const CURSOR_DRAW_TOLERANCE_SEC = 0.05
+const CURSOR_EARLY_TOLERANCE_SEC = 0.05
+
+/**
+ * 音が鳴る時刻から，カーソルが動くまでに描いてよい画面のコマ数（60 fps なら 3 コマで約 50 ms）．
+ * 時間でなくコマ数で見る（負荷が高いと 1 コマが 50 ms を超え，次のコマで動かしていても時間では遅れて見えるため）．
+ */
+const CURSOR_DRAW_MAX_FRAMES = 3
 
 /** 音源の読み込みと再生の開始を待つ時間（ミリ秒．30 個の音源を読み込むため長めにする） */
 const PLAYBACK_START_TIMEOUT_MS = 30_000
@@ -52,6 +63,9 @@ const SILENT_LEVEL = 0.001
 
 /** 「表示範囲の上から 3 分の 1 あたり」とみなす幅（表示範囲の高さに対する割合．±5%） */
 const ANCHOR_TOLERANCE_RATIO = 0.05
+
+/** 段が移って自動スクロールが起きる・終わるまで待つ時間（ミリ秒．♩= 120 の楽譜で，段は約 4 秒ごとに移る） */
+const AUTO_SCROLL_TIMEOUT_MS = 30_000
 
 /** 拍数の比較で無視する誤差 */
 const BEAT_EPSILON = 1e-6
@@ -127,6 +141,85 @@ async function waitForStep(parts: PracticeParts, minStep: number): Promise<void>
 /** 鳴らした音の数 */
 async function playedCountOf(page: Page): Promise<number> {
   return (await readRecord(page))?.notes.length ?? 0
+}
+
+/**
+ * 画面を描くコマごとの AudioContext の時刻（秒）を記録し始める．アプリを開く前に呼ぶ．
+ * 戻り値の関数で，それまでの記録を読み出す
+ */
+async function recordFrameTimes(page: Page): Promise<() => Promise<number[]>> {
+  await page.addInitScript(() => {
+    const frameTimes: number[] = []
+    ;(window as unknown as { __frameAudioTimes: number[] }).__frameAudioTimes = frameTimes
+    const contexts: AudioContext[] = []
+    window.AudioContext = class extends AudioContext {
+      constructor(options?: AudioContextOptions) {
+        super(options)
+        contexts.push(this)
+      }
+    }
+    const recordFrame = () => {
+      const running = contexts.find((context) => context.state === 'running')
+      if (running !== undefined) frameTimes.push(running.currentTime)
+      requestAnimationFrame(recordFrame)
+    }
+    requestAnimationFrame(recordFrame)
+  })
+  return () =>
+    page.evaluate(() => [
+      ...(window as unknown as { __frameAudioTimes: number[] }).__frameAudioTimes,
+    ])
+}
+
+/**
+ * 画面の処理を止める時間（ミリ秒）．カーソルの移動が大きく遅れ（音の先読みの約 0.1 秒を引いても 0.5 秒以上），
+ * no-tempo の最後の音（2 秒）が鳴り終わる前に終わる長さにする
+ */
+const DRAW_BLOCK_MS = 700
+
+/** ホイールを回した知らせの後に，画面の処理を止める時間（ミリ秒．手の操作とスクロールの知らせが 1 秒より離れるようにする） */
+const WHEEL_BLOCK_MS = 1200
+
+/**
+ * 最後の音が予約されたらすぐ，画面の処理を DRAW_BLOCK_MS だけ止める．再生を押す前に呼ぶ．
+ * 時計を見て止めると機械の速さで止める時点がずれるため，音の記録が足されたことをきっかけにする．
+ * 戻り値の関数で，処理を止めたかと，カーソルが動いた位置（steps の添字）を読み出す
+ */
+async function blockDrawingAtLastNote(
+  page: Page,
+): Promise<() => Promise<{ isBlocked: boolean; cursorSteps: number[] }>> {
+  const handle = await page.evaluateHandle((blockMs) => {
+    const result = { isBlocked: false, cursorSteps: [] as number[] }
+    const viewer = document.querySelector('[data-testid="notation-viewer"]')
+    const mode = document.querySelector('[data-testid="practice-mode"]')
+    if (viewer === null || mode === null) throw new Error('練習モードが表示されていません')
+    new MutationObserver(() => {
+      result.cursorSteps.push(Number(viewer.getAttribute('data-cursor-step')))
+    }).observe(viewer, { attributeFilter: ['data-cursor-step'] })
+
+    const block = () => {
+      const until = performance.now() + blockMs
+      while (performance.now() < until);
+      result.isBlocked = true
+    }
+    const stateObserver = new MutationObserver(() => {
+      const log = window.__scorePracticePlayback
+      if (mode.getAttribute('data-playback-state') !== 'playing' || !log?.score) return
+      stateObserver.disconnect()
+      const lastNoteTime = Math.max(...log.score.notes.map((note) => note.time))
+      const { notes, score } = log
+      const push = notes.push.bind(notes)
+      notes.push = (...added) => {
+        const isLast = added.some((n) => score.notes[n.noteIndex]?.time === lastNoteTime)
+        // 同じ時刻の音とカーソルの予約が済んでから止める
+        if (isLast && !result.isBlocked) queueMicrotask(block)
+        return push(...added)
+      }
+    })
+    stateObserver.observe(mode, { attributeFilter: ['data-playback-state'] })
+    return result
+  }, DRAW_BLOCK_MS)
+  return () => handle.jsonValue()
 }
 
 /** 楽譜の上にマウスを置いて（タップはせずに）ホイールで下へスクロールする */
@@ -290,10 +383,12 @@ test.describe('鳴る時刻', () => {
   test('各音とカーソルは，曲のテンポ（書かれていなければ ♩= 120）から計算した時刻に鳴る・動く', async ({
     page,
   }) => {
+    const readFrameTimes = await recordFrameTimes(page)
     const parts = await openWithoutCountIn(page, 'no-tempo.musicxml')
     await startPlayback(parts)
     await waitUntilEnd(parts, 15_000)
     const record = await requireRecord(page)
+    const frameTimes = await readFrameTimes()
     const score = scoreOf(record)
     expect(score.tempos).toEqual([{ time: 0, bpm: 120 }])
     const errors = noteTimeErrors(record)
@@ -308,8 +403,27 @@ test.describe('鳴る時刻', () => {
       const stepTime = score.steps[step.stepIndex]?.time ?? Number.NaN
       const expected = start.audioTime + secondsBetween(score.tempos, 0, stepTime)
       expect(Math.abs(step.audioTime - expected)).toBeLessThanOrEqual(NOTE_TIME_TOLERANCE_SEC)
-      expect(Math.abs(step.drawnAt - step.audioTime)).toBeLessThanOrEqual(CURSOR_DRAW_TOLERANCE_SEC)
+      expect(step.drawnAt).toBeGreaterThanOrEqual(step.audioTime - CURSOR_EARLY_TOLERANCE_SEC)
+      const framesUntilDrawn = frameTimes.filter((t) => t > step.audioTime && t < step.drawnAt)
+      expect(framesUntilDrawn.length).toBeLessThanOrEqual(CURSOR_DRAW_MAX_FRAMES)
     }
+    // コマの記録が，再生の頭から終わりまで取れている（取れていなければ，上のコマ数の確認が素通りする）
+    expect(frameTimes[0]).toBeLessThan(record.steps[0]?.audioTime ?? Number.NaN)
+    expect(frameTimes.at(-1)).toBeGreaterThan(record.steps.at(-1)?.drawnAt ?? Number.NaN)
+  })
+
+  test('最後の音が鳴るときに画面の処理が長く止まっても，カーソルは最後の音まで動く', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, 'no-tempo.musicxml')
+    const readResult = await blockDrawingAtLastNote(page)
+    await startPlayback(parts)
+    await waitUntilEnd(parts, 15_000)
+
+    const score = scoreOf(await requireRecord(page))
+    const { isBlocked, cursorSteps } = await readResult()
+    expect(isBlocked).toBe(true)
+    expect(cursorSteps).toContain(score.steps.length - 1)
   })
 
   test('曲の途中でテンポが変わる楽譜でも，各部分のテンポから計算した時刻に鳴る', async ({
@@ -359,24 +473,25 @@ test.describe('自動スクロール', () => {
     await expect(parts.mode).toHaveAttribute('data-following', 'true')
     // 段の上端が表示範囲の 3 分の 1 より下にある段に移ると，最初の自動スクロールが起きる
     await expect
-      .poll(async () => (await viewerScrollOf(parts.viewer)).scrollTop, { timeout: 30_000 })
+      .poll(async () => (await viewerScrollOf(parts.viewer)).scrollTop, {
+        timeout: AUTO_SCROLL_TIMEOUT_MS,
+      })
       .toBeGreaterThan(0)
-    // なめらかなスクロールが止まるまで待つ
+    // なめらかなスクロールが止まったときの位置を確かめる．再生は続いているため，止まったのを見てから
+    // 位置を測るまでに次の段へ移ることがある．止まっていたことと位置を，同じ測定で確かめる
     await expect
       .poll(
         async () => {
-          const before = (await viewerScrollOf(parts.viewer)).scrollTop
+          const before = await viewerScrollOf(parts.viewer)
           await page.waitForTimeout(200)
-          return (await viewerScrollOf(parts.viewer)).scrollTop - before
+          const after = await viewerScrollOf(parts.viewer)
+          const isSettled = after.scrollTop === before.scrollTop && after.scrollTop > 0
+          if (!isSettled || after.cursorTop === null) return Number.POSITIVE_INFINITY
+          return Math.abs(after.cursorTop / after.clientHeight - 1 / 3)
         },
-        { timeout: 5_000 },
+        { timeout: AUTO_SCROLL_TIMEOUT_MS },
       )
-      .toBe(0)
-    const scroll = await viewerScrollOf(parts.viewer)
-    expect(scroll.cursorTop).not.toBeNull()
-    expect(Math.abs((scroll.cursorTop ?? 0) / scroll.clientHeight - 1 / 3)).toBeLessThanOrEqual(
-      ANCHOR_TOLERANCE_RATIO,
-    )
+      .toBeLessThanOrEqual(ANCHOR_TOLERANCE_RATIO)
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
   })
 
@@ -434,6 +549,56 @@ test.describe('自動スクロール', () => {
     await expect(parts.mode).toHaveAttribute('data-following', 'false')
     await expect(parts.followButton).toBeVisible()
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'playing')
+  })
+
+  test('手でスクロールした直後に画面の処理が長く止まっても，自動スクロールが止まる', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, 'long-score.musicxml')
+    await startPlayback(parts)
+    // ホイールの知らせとスクロールの知らせの間で，画面の処理を止める
+    await parts.viewer.evaluate((element, blockMs) => {
+      const block = () => {
+        const until = performance.now() + blockMs
+        while (performance.now() < until);
+      }
+      element.addEventListener('wheel', block, { once: true, passive: true })
+    }, WHEEL_BLOCK_MS)
+
+    await wheelDown(page, parts, 1500)
+    await expect(parts.mode).toHaveAttribute('data-following', 'false')
+    await expect(parts.followButton).toBeVisible()
+  })
+
+  test('手でスクロールするのと同時に自動スクロールが始まっても，自動スクロールが止まり，手で動かした位置に残る', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, 'long-score.musicxml')
+    await startPlayback(parts)
+    await wheelDown(page, parts, 1500)
+    await expect(parts.mode).toHaveAttribute('data-following', 'false')
+    await waitForScrollToSettle(page, parts.viewer)
+    const before = (await viewerScrollOf(parts.viewer)).scrollTop
+
+    // ホイールの知らせとスクロールの知らせの間で，「再生位置へ」を押して自動スクロールを始める
+    const followButton = await parts.followButton.elementHandle()
+    const wheelResult = await parts.viewer.evaluateHandle((element, button) => {
+      const result = { isFollowClicked: false }
+      const follow = () => {
+        ;(button as HTMLElement).click()
+        result.isFollowClicked = true
+      }
+      element.addEventListener('wheel', follow, { once: true, passive: true })
+      return result
+    }, followButton)
+    await wheelDown(page, parts, 500)
+    await expect.poll(async () => (await wheelResult.jsonValue()).isFollowClicked).toBe(true)
+    await waitForScrollToSettle(page, parts.viewer)
+
+    await expect(parts.mode).toHaveAttribute('data-following', 'false')
+    await expect(parts.followButton).toBeVisible()
+    // 再生位置は上にあるため，自動スクロールが続いていれば before より上へ戻っている
+    expect((await viewerScrollOf(parts.viewer)).scrollTop).toBeGreaterThan(before)
   })
 
   test('止まっている間に手でスクロールしても，自動スクロールは止まらず「再生位置へ」も出ない', async ({
@@ -502,13 +667,11 @@ test.describe('画面の向き', () => {
     await parts.pauseButton.click()
     await expect(parts.mode).toHaveAttribute('data-playback-state', 'paused')
     const pausedStep = await stepIndexOf(parts)
-    const renderCount = Number(await parts.viewer.getAttribute('data-render-count'))
+    const renderCount = await renderCountOf(parts.viewer)
 
     // 横向き（タブレットを横に置いたとき）にする
     await page.setViewportSize({ width: 1280, height: 800 })
-    await expect
-      .poll(async () => Number(await parts.viewer.getAttribute('data-render-count')))
-      .toBeGreaterThan(renderCount)
+    await waitForRedraw(parts.viewer, renderCount)
     await expect(parts.viewer).toHaveAttribute('data-cursor-step', String(pausedStep))
     await expect(parts.mode).toHaveAttribute('data-step-index', String(pausedStep))
     await expect.poll(async () => (await viewerScrollOf(parts.viewer)).cursorTop).not.toBeNull()

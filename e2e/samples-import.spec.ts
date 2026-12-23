@@ -4,13 +4,12 @@ import type { Page } from '@playwright/test'
 import {
   expectHomeScreen,
   homeErrorItems,
-  homeScreen,
   importCountOf,
   listedTitles,
   notice,
   waitUntilIdle,
 } from './helpers/library.ts'
-import { fixturePath } from './helpers/notation.ts'
+import { fixturePath, waitForListLoaded } from './helpers/notation.ts'
 
 // 開発サーバーだけの「samples から追加」（SPEC_01「ホーム画面 > ライブラリ」，ENV_04「samples の楽譜をアプリに取り込む」）を確かめる．
 // - samples/ 直下の PDF と samples/claude/ の MusicXML を開発サーバーから読み，「楽譜を追加」と同じ流れで取り込む
@@ -53,7 +52,7 @@ async function routeSamples(page: Page, files: SampleFiles | null): Promise<void
 
 /** 「samples から追加」を押し，処理が終わる（data-import-count が増える）まで待つ */
 async function addSamples(page: Page): Promise<void> {
-  await expect(homeScreen(page)).toHaveAttribute('data-list-status', 'loaded')
+  await waitForListLoaded(page)
   await waitUntilIdle(page)
   const countBefore = await importCountOf(page)
   await page.getByTestId('add-samples-button').click()

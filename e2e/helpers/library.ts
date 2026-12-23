@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect } from '@playwright/test'
 import type { FileChooser, Locator, Page } from '@playwright/test'
-import { fixturePath } from './notation.ts'
+import { fixturePath, waitForListLoaded } from './notation.ts'
 
 /** ファイル選択で選ぶファイル（名前・種類・中身） */
 export interface FilePayload {
@@ -50,8 +50,8 @@ export function addScoreButton(page: Page): Locator {
 
 /** ホーム画面（一覧を読み終えた状態）が表示されていることを確かめる */
 export async function expectHomeScreen(page: Page): Promise<void> {
+  await waitForListLoaded(page)
   await expect(homeScreen(page)).toBeVisible()
-  await expect(homeScreen(page)).toHaveAttribute('data-list-status', 'loaded')
   await expect(addScoreButton(page)).toBeVisible()
   await expect(page.getByRole('button', { name: '戻る' })).toHaveCount(0)
 }
@@ -94,7 +94,7 @@ export async function addFiles(
   page: Page,
   files: readonly (string | FilePayload)[],
 ): Promise<void> {
-  await expect(homeScreen(page)).toHaveAttribute('data-list-status', 'loaded')
+  await waitForListLoaded(page)
   await waitUntilIdle(page)
   const countBefore = await importCountOf(page)
   await chooseFiles(page, addScoreButton(page), files)
