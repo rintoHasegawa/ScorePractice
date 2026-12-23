@@ -17,6 +17,7 @@
     "e2e": "playwright test",
     "check:changed": "node scripts/test-scope/run.ts --check",
     "e2e:changed": "node scripts/test-scope/run.ts --e2e",
+    "e2e:seconds": "node scripts/test-scope/update-seconds.ts",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
   },
   "dependencies": {
