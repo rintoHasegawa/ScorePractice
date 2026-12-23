@@ -212,21 +212,32 @@ function mergeTiedNotesWithIndex(notes: readonly TiedNoteEvent[]): {
 } {
   const merged: NoteEvent[] = []
   const mergedIndexOf: number[] = []
-  /** 次の音へタイが続いている音（手と高さごと）．merged の添字 */
-  const openTies = new Map<string, number>()
+  /**
+   * 次の音へタイが続いている音（手と高さごと）．merged の添字．
+   * 2 つの声部が同じ高さの音を持つと同時に 2 つ以上になるため，すべて持っておき，終わりの位置が合うものにつなぐ
+   */
+  const openTies = new Map<string, number[]>()
   for (const note of notes) {
     const key = `${note.hand}:${note.midi}`
-    const openIndex = openTies.get(key)
+    const openIndices = openTies.get(key) ?? []
+    const openIndex = note.isTiedFromPrevious
+      ? openIndices.find((index) => {
+          const candidate = merged[index]
+          return (
+            candidate !== undefined && isSameBeat(candidate.time + candidate.duration, note.time)
+          )
+        })
+      : undefined
     const open = openIndex === undefined ? undefined : merged[openIndex]
-    if (
-      note.isTiedFromPrevious &&
-      openIndex !== undefined &&
-      open !== undefined &&
-      isSameBeat(open.time + open.duration, note.time)
-    ) {
+    if (openIndex !== undefined && open !== undefined) {
       merged[openIndex] = { ...open, duration: open.duration + note.duration }
       mergedIndexOf.push(openIndex)
-      if (!note.isTiedToNext) openTies.delete(key)
+      if (!note.isTiedToNext) {
+        openTies.set(
+          key,
+          openIndices.filter((index) => index !== openIndex),
+        )
+      }
       continue
     }
     merged.push({
@@ -238,11 +249,7 @@ function mergeTiedNotesWithIndex(notes: readonly TiedNoteEvent[]): {
       ...(note.isSoft === true ? { isSoft: true } : {}),
     })
     mergedIndexOf.push(merged.length - 1)
-    if (note.isTiedToNext) {
-      openTies.set(key, merged.length - 1)
-    } else {
-      openTies.delete(key)
-    }
+    if (note.isTiedToNext) openTies.set(key, [...openIndices, merged.length - 1])
   }
   return { merged, mergedIndexOf }
 }

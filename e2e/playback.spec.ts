@@ -298,6 +298,30 @@ test.describe('再生と一時停止・停止', () => {
     expect(pitchesOf(sortedByTime(record.notes))).toEqual(scorePitchesInOrder(expectedScore))
   })
 
+  test('2 つの声部が同じ高さの音を同時に鳴らすとき，短い音が終わっても，タイで続く長い音は鳴り続ける', async ({
+    page,
+  }) => {
+    // 声部 1 は 2 小節続く全音符のタイ，声部 2 は 1 小節目の頭の 4 分音符だけ（♩= 120）
+    const parts = await openWithoutCountIn(page, 'unison-voices-tie.musicxml')
+    await startPlayback(parts)
+    // 4 番目の位置（1 小節目の 4 拍目）: 短い音が終わってから 1 秒後で，その余韻は消えている
+    await waitForStep(parts, 3)
+    const heldLevel = await outputLevelOf(page)
+    await waitUntilEnd(parts, 15_000)
+    expect(heldLevel).toBeGreaterThan(SILENT_LEVEL)
+  })
+
+  test('2 つの声部が同じ高さの音を鳴らすとき，タイで続く音は小節をまたいでも打ち直さない', async ({
+    page,
+  }) => {
+    const parts = await openFast(page, 'unison-voices-tie.musicxml')
+    await startPlayback(parts)
+    await waitUntilEnd(parts, 15_000)
+    const record = await requireRecord(page)
+    const score = scoreOf(record)
+    expect(record.notes.map((n) => score.notes[n.noteIndex]?.time)).toEqual([0, 0])
+  })
+
   test('再生中に一時停止を押すと止まり，位置が進まず，新しい音も鳴らない', async ({ page }) => {
     const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     await startPlayback(parts)

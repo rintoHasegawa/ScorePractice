@@ -751,6 +751,12 @@ export class TonePlayer {
     const sounding = this.#soundingNotes.get(noteIndex)
     if (sounding === undefined) return
     this.#soundingNotes.delete(noteIndex)
+    // 同じ高さの別の音（別の声部・別の手の長い音）がまだ鳴っていれば止めない．Sampler は同じ高さの音をまとめて止めるため，
+    // 最後に鳴り終わる音の予約で一緒に止める
+    for (const [otherIndex, other] of this.#soundingNotes) {
+      if (other.sampler === sounding.sampler && this.#score?.notes[otherIndex]?.midi === midi)
+        return
+    }
     sounding.sampler.triggerRelease(frequencyOf(midi), time)
   }
 

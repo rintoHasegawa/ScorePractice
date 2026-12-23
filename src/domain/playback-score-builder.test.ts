@@ -296,6 +296,59 @@ describe('mergeTiedNotes', () => {
     const [note] = mergeTiedNotes([tiedNote(0, 1, 60, { isTiedToNext: true })])
     expect(Object.keys(note ?? {}).sort()).toEqual(['duration', 'hand', 'midi', 'time'])
   })
+
+  describe('同じ手・同じ高さの音が 2 つの声部にあるとき', () => {
+    test('タイの途中に同じ頭のタイの無い音があっても，タイの音は 1 つにまとまる', () => {
+      const result = mergeTiedNotes([
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(0, 1, 60),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true }),
+      ])
+      expect(result).toEqual([
+        { time: 0, duration: 8, midi: 60, hand: 'right' },
+        { time: 0, duration: 1, midi: 60, hand: 'right' },
+      ])
+    })
+
+    test('タイの音を伸ばしている間にタイの無い音が鳴っても，タイの音は 1 つにまとまる', () => {
+      const result = mergeTiedNotes([
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(2, 1, 60),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true }),
+      ])
+      expect(result).toEqual([
+        { time: 0, duration: 8, midi: 60, hand: 'right' },
+        { time: 2, duration: 1, midi: 60, hand: 'right' },
+      ])
+    })
+
+    test('両方の声部がタイで続くと，それぞれ 1 つにまとまる', () => {
+      const result = mergeTiedNotes([
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true, isTiedToNext: true }),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true }),
+        tiedNote(8, 2, 60, { isTiedFromPrevious: true }),
+      ])
+      expect(result).toEqual([
+        { time: 0, duration: 10, midi: 60, hand: 'right' },
+        { time: 0, duration: 8, midi: 60, hand: 'right' },
+      ])
+    })
+
+    test('終わりの位置が違うタイは，それぞれ終わりの位置が合う音につながる', () => {
+      const result = mergeTiedNotes([
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(1, 1, 60, { isTiedToNext: true }),
+        tiedNote(2, 1, 60, { isTiedFromPrevious: true }),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true }),
+      ])
+      expect(result).toEqual([
+        { time: 0, duration: 8, midi: 60, hand: 'right' },
+        { time: 1, duration: 2, midi: 60, hand: 'right' },
+      ])
+    })
+  })
 })
 
 describe('collectTempoMarks', () => {
