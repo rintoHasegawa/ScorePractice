@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
 import type { MeasureBox } from '../src/domain/measure-hit.ts'
 import type { PlaybackScore } from '../src/domain/playback-score.ts'
 import {
@@ -13,6 +12,7 @@ import {
   requireLoopRecord,
   secondsAt,
   setLoop,
+  waitForLoopWraps,
 } from './helpers/loop.ts'
 import type { LoopPlaybackRecord } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
@@ -35,23 +35,11 @@ const NOTE_TIME_TOLERANCE_SEC = 0.005
 /** 時間を短くするための基準テンポ（上限） */
 const FAST_BASE_BPM = 300
 
-/** 範囲の頭に戻るのを待つ時間（ミリ秒．音源の読み込みを含む） */
-const WRAP_TIMEOUT_MS = 40_000
-
 /** 「変わらない」ことを見るために待つ時間（ミリ秒） */
 const NO_CHANGE_WAIT_MS = 500
 
 /** 同梱するピアノ音源の数（SPEC_02「ピアノ音源」） */
 const PIANO_SAMPLE_COUNT = 30
-
-/** 範囲の頭に戻った回数が count 以上になるまで待つ */
-async function waitForWraps(page: Page, count: number): Promise<void> {
-  await expect
-    .poll(async () => (await requireLoopRecord(page)).loopWraps.length, {
-      timeout: WRAP_TIMEOUT_MS,
-    })
-    .toBeGreaterThanOrEqual(count)
-}
 
 /** 楽譜の，再生順で最初にその小節を通るときの小節の添字 */
 function firstMeasureIndexOf(score: PlaybackScore, sourceIndex: number): number {
@@ -409,7 +397,7 @@ test.describe('ループ再生', () => {
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
     await setLoop(page, parts, 1, 2, session)
     await play(parts)
-    await waitForWraps(page, 3)
+    await waitForLoopWraps(page, 3)
     await parts.pauseButton.click()
 
     const record = await requireLoopRecord(page)
@@ -450,7 +438,7 @@ test.describe('ループ再生', () => {
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
     await setLoop(page, parts, 1, 2, session)
     await play(parts)
-    await waitForWraps(page, 2)
+    await waitForLoopWraps(page, 2)
     await parts.pauseButton.click()
 
     const record = await requireLoopRecord(page)
@@ -469,7 +457,7 @@ test.describe('ループ再生', () => {
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
     await setLoop(page, parts, 3, 3, session)
     await play(parts)
-    await waitForWraps(page, 2)
+    await waitForLoopWraps(page, 2)
     await parts.pauseButton.click()
     const record = await requireLoopRecord(page)
     const expected = expectedCycleNotes(original, 3, 3)
@@ -488,7 +476,7 @@ test.describe('ループ再生', () => {
     await setLoop(page, parts, 1, 4, session)
     await recordPlaybackStates(page)
     await play(parts)
-    await waitForWraps(page, 2)
+    await waitForLoopWraps(page, 2)
     await parts.pauseButton.click()
 
     const history = await playbackHistory(page)
@@ -511,7 +499,7 @@ test.describe('ループ再生', () => {
     await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
     await setLoop(page, parts, 1, 1, session)
     await play(parts)
-    await waitForWraps(page, 2)
+    await waitForLoopWraps(page, 2)
     await parts.pauseButton.click()
 
     const record = await requireLoopRecord(page)
@@ -535,7 +523,7 @@ test.describe('ループ再生', () => {
     await setLoop(page, parts, 1, 2, session)
     await recordPlaybackStates(page)
     await play(parts)
-    await waitForWraps(page, 1)
+    await waitForLoopWraps(page, 1)
     await parts.pauseButton.click()
 
     const record = await requireLoopRecord(page)
@@ -609,7 +597,7 @@ test.describe('ループ再生', () => {
     await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
     await recordPlaybackStates(page)
     await play(parts)
-    await waitForWraps(page, 1)
+    await waitForLoopWraps(page, 1)
     await parts.pauseButton.click()
     const record = await requireLoopRecord(page)
     const loopScore = scoreOf(record)

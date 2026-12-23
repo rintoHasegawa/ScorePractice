@@ -3,7 +3,14 @@ import type { Locator, Page } from '@playwright/test'
 import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
 import type { Hand } from '../src/domain/playback-score.ts'
 import { addFiles, expectHomeScreen, fixtureAs, openFromList } from './helpers/library.ts'
-import { FAST_BASE_BPM, configure, openFast, requireLoopRecord, setLoop } from './helpers/loop.ts'
+import {
+  FAST_BASE_BPM,
+  configure,
+  openFast,
+  requireLoopRecord,
+  setLoop,
+  waitForLoopWraps,
+} from './helpers/loop.ts'
 import { openPracticeFromList } from './helpers/open-practice.ts'
 import { openPractice, requireRecord, secondsBetween } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
@@ -66,9 +73,6 @@ const SAVE_SETTLE_MS = 1000
 /** 再生位置を細かく見張る間隔（ミリ秒．切り替える位置を外さないため） */
 const STEP_POLL_INTERVAL_MS = 50
 
-/** ループで範囲の頭に戻るのを待つ時間（ミリ秒） */
-const LOOP_WRAP_TIMEOUT_MS = 40_000
-
 /** 途中から鳴らした音とみなす，もとの鳴り始めからの遅れ（秒） */
 const LATE_START_MIN_SEC = 0.1
 
@@ -116,15 +120,6 @@ async function waitForStepClosely(parts: PracticeParts, minStep: number): Promis
       intervals: [STEP_POLL_INTERVAL_MS],
     })
     .toBeGreaterThanOrEqual(minStep)
-}
-
-/** 範囲の頭に戻った回数が count 以上になるまで待つ */
-async function waitForLoopWraps(page: Page, count: number): Promise<void> {
-  await expect
-    .poll(async () => (await requireLoopRecord(page)).loopWraps.length, {
-      timeout: LOOP_WRAP_TIMEOUT_MS,
-    })
-    .toBeGreaterThanOrEqual(count)
 }
 
 /** 設定画面を開いて表示（落ちる音符）を選び，閉じる */

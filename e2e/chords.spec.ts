@@ -9,6 +9,7 @@ import {
   requireLoopRecord,
   secondsAt,
   setLoop,
+  waitForLoopWraps,
 } from './helpers/loop.ts'
 import { openPracticeFromList } from './helpers/open-practice.ts'
 import { openPractice, requireRecord, stepIndexOf } from './helpers/playback.ts'
@@ -362,9 +363,7 @@ test.describe('再生中・途中からのコード', () => {
     // 3 小節目（楽譜上の 2）だけのループ．書かれたコードは無く，前の小節の 3 拍目の G が続いている
     await setLoop(page, parts, 2, 2, session)
     await play(parts)
-    await expect
-      .poll(async () => (await requireLoopRecord(page)).loopWraps.length, { timeout: 40_000 })
-      .toBeGreaterThanOrEqual(2)
+    await waitForLoopWraps(page, 2)
     await parts.stopButton.click()
 
     const record = await requireLoopRecord(page)
