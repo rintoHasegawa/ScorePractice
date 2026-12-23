@@ -14,7 +14,7 @@ import {
 import { openPracticeFromList } from './helpers/open-practice.ts'
 import { openPractice, requireRecord, secondsBetween } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
-import { play, scoreOf, settingsParts, waitUntilStopped } from './helpers/practice.ts'
+import { play, scoreOf, selectView, settingsParts, waitUntilStopped } from './helpers/practice.ts'
 
 // メロディ（ピアノ以外のパートの音）の再生（SPEC_01「メロディ」「再生パネル」「落ちる音符の表示」「曲ごとに覚えておく設定」，
 // SPEC_02「パートの役割の決め方」「再生の仕組み」「e2e のテストのための口（再生）」）を確かめる．
@@ -120,19 +120,6 @@ async function waitForStepClosely(parts: PracticeParts, minStep: number): Promis
       intervals: [STEP_POLL_INTERVAL_MS],
     })
     .toBeGreaterThanOrEqual(minStep)
-}
-
-/** 設定画面を開いて表示（落ちる音符）を選び，閉じる */
-async function selectRollView(page: Page, parts: PracticeParts): Promise<void> {
-  const s = settingsParts(page)
-  await s.openSettingsButton.click()
-  await expect(s.dialog).toBeVisible()
-  const button = s.dialog.getByRole('button', { name: '表示 落ちる音符', exact: true })
-  await button.click()
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
-  await s.closeButton.click()
-  await expect(s.dialog).toBeHidden()
-  await expect(parts.mode).toHaveAttribute('data-view', 'roll')
 }
 
 /** 最後に描いた内容．まだ描いていなければ null */
@@ -452,7 +439,7 @@ test.describe('落ちる音符の表示とメロディ', () => {
   /** 楽譜を開いて落ちる音符の表示にし，曲の頭の表示が描かれるのを待つ */
   async function openRoll(page: Page): Promise<{ parts: PracticeParts; roll: Locator }> {
     const parts = await openPractice(page, MELODY_XML)
-    await selectRollView(page, parts)
+    await selectView(page, parts, 'roll')
     const roll = page.getByTestId('piano-roll')
     await expect(roll).toBeVisible()
     await expect.poll(async () => (await snapshotOf(page)) !== null).toBe(true)

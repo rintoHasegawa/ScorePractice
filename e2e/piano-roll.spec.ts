@@ -16,10 +16,13 @@ import { openPractice, requireRecord, viewerScrollOf } from './helpers/playback.
 import type { PracticeParts } from './helpers/playback.ts'
 import {
   PLAYING_TIMEOUT_MS,
+  VIEW_LABELS,
   play,
   scoreOf,
+  selectView,
   settingsParts,
   tapMeasure,
+  viewButton,
   waitForScrollToSettle,
   waitForStep,
   waitUntilPlaying,
@@ -94,15 +97,6 @@ const WHEEL_NOTCH_PX = 100
 const PORTRAIT = { width: 800, height: 1280 }
 const LANDSCAPE = { width: 1280, height: 800 }
 
-type ViewName = 'score' | 'roll' | 'split'
-
-/** 表示の種類と，設定画面のボタンの名前 */
-const VIEW_LABELS: Readonly<Record<ViewName, string>> = {
-  score: '楽譜',
-  roll: '落ちる音符',
-  split: '半々',
-}
-
 /** 落ちる音符の部品 */
 interface RollParts {
   roll: Locator
@@ -115,26 +109,6 @@ function rollParts(page: Page): RollParts {
     roll: page.getByTestId('piano-roll'),
     canvas: page.getByTestId('piano-roll-canvas'),
   }
-}
-
-/** 設定画面の「表示」のボタン */
-function viewButton(page: Page, view: ViewName): Locator {
-  return page
-    .getByRole('dialog')
-    .getByRole('button', { name: `表示 ${VIEW_LABELS[view]}`, exact: true })
-}
-
-/** 設定画面を開いて表示を選び，閉じる */
-async function selectView(page: Page, parts: PracticeParts, view: ViewName): Promise<void> {
-  const s = settingsParts(page)
-  await s.openSettingsButton.click()
-  await expect(s.dialog).toBeVisible()
-  await viewButton(page, view).click()
-  await expect(viewButton(page, view)).toHaveAttribute('aria-pressed', 'true')
-  await expect(s.dialog.getByTestId('practice-view-setting')).toHaveAttribute('data-view', view)
-  await s.closeButton.click()
-  await expect(s.dialog).toBeHidden()
-  await expect(parts.mode).toHaveAttribute('data-view', view)
 }
 
 /** 最後に描いた内容．まだ描いていなければテストを失敗させる */
