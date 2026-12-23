@@ -320,6 +320,8 @@ function PianoRoll({
       if (event.pointerType === 'mouse' && event.button !== 0) return
       if (!event.isPrimary || !canMove()) {
         dragRef.current = null
+        // ドラッグの途中で 2 本目の指が触れたときに，動かした先の表示のまま残さない
+        draw(false)
         return
       }
       // ホイールの途中で触れたら，先に移り先の小節の頭に落ち着かせる

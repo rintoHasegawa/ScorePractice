@@ -913,6 +913,31 @@ test.describe('指での位置の移動', () => {
     await expect(parts.mode).toHaveAttribute('data-step-index', '0')
   })
 
+  test('ドラッグの途中で 2 本目の指が触れたら，取りやめて元の位置の表示に戻る', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.15)
+    const to = { x: from.x, y: from.y + 2.5 * pxPerBeat }
+    await touchAndMove(session, from, to)
+    await expect.poll(() => positionOf(roll)).toBeCloseTo(2.5, 1)
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [
+        { x: to.x, y: to.y, id: 1 },
+        { x: to.x + 100, y: to.y, id: 2 },
+      ],
+    })
+    await release(page, session)
+    // 再生位置は動いていないので，表示も元の位置（曲の頭）に戻る
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(0))
+    await expect(parts.mode).toHaveAttribute('data-step-index', '0')
+  })
+
   test('一時停止中もドラッグで位置が動く', async ({ page }) => {
     const parts = await openPractice(page, LONG_XML)
     await configure(page, { isCountInEnabled: false })
