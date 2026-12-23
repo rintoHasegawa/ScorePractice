@@ -25,6 +25,9 @@
 - glissando-octave-shift.musicxml: 宙で終わるグリッサンドの波線の表示（15ma の中の下行・8va の中の上行（終わりは変化記号付き）・
   記号の無い所の下行（小節の最後の音符））
 - glissando-accidental.musicxml: 宙で終わるグリッサンドの直後（4 分音符の間）に，臨時記号（♯・♭・♮）の付いた音符を置く小節
+- glissando-line-types.musicxml: 終わりの音があるグリッサンドの線の種類（line-type 無し・solid・wavy・
+  start に無く stop が wavy・start が solid で stop が wavy）
+- glissando-across-systems.musicxml: 段をまたぐ波線のグリッサンド（1 段目の最後の音から 2 段目の最初の音へ）
 - triplets.musicxml: 3 連符（8 分・4 分・16 分）を含む小節（再生順の小節が重複しないことの確認用）
 - melody-and-piano.musicxml: 歌（1 段）＋ピアノ（2 段）の 2 パート．メロディ（C5〜A5）・右手（C4〜B4）・左手（C3 以下）で
   音の高さと数を分け，メロディだけが鳴る位置（1 小節目）とピアノだけが鳴る位置（2 小節目）を含む
@@ -502,11 +505,16 @@ def tremolo(strokes: int, tremolo_type: str = "single") -> str:
     return f'<ornaments><tremolo type="{tremolo_type}">{strokes}</tremolo></ornaments>'
 
 
-def glissando(glissando_type: str, number: int, end: str | None = None) -> str:
-    """グリッサンドの記号．end は宙で終わるものの終わりの高さ（このプロジェクトで決めた <other-notation> の書き方）."""
+def glissando(glissando_type: str, number: int, end: str | None = None,
+              line_type: str | None = "wavy") -> str:
+    """グリッサンドの記号．end は宙で終わるものの終わりの高さ（このプロジェクトで決めた <other-notation> の書き方）.
+
+    line_type が None なら line-type の属性を書かない.
+    """
     end_xml = (f'<other-notation type="single" number="{number}">gliss-end:{end}</other-notation>'
                if end is not None else "")
-    return f'<glissando type="{glissando_type}" number="{number}" line-type="wavy"/>{end_xml}'
+    line_type_xml = f' line-type="{line_type}"' if line_type is not None else ""
+    return f'<glissando type="{glissando_type}" number="{number}"{line_type_xml}/>{end_xml}'
 
 
 def swing_direction(first: int | None, second: int | None = None, swing_type: str = "eighth") -> str:
@@ -692,6 +700,55 @@ def glissando_accidental() -> str:
     ])
 
 
+def glissando_line_types() -> str:
+    return tech_score_xml("Glissando Line Types", 120, [
+        # line-type の無い組（直線）
+        {"right": [tech_note("C4", 24, notations=glissando("start", 1, line_type=None)),
+                   tech_note("C5", 24, notations=glissando("stop", 1, line_type=None))],
+         "left": whole_left()},
+        # line-type="solid" の組（直線）
+        {"right": [tech_note("C4", 24, notations=glissando("start", 1, line_type="solid")),
+                   tech_note("C5", 24, notations=glissando("stop", 1, line_type="solid"))],
+         "left": whole_left()},
+        # line-type="wavy" の組（波線）
+        {"right": [tech_note("C4", 24, notations=glissando("start", 1)),
+                   tech_note("C5", 24, notations=glissando("stop", 1))],
+         "left": whole_left()},
+        # start に line-type が無く，stop が wavy（stop のものを使い，波線）
+        {"right": [tech_note("C5", 24, notations=glissando("start", 1, line_type=None)),
+                   tech_note("C4", 24, notations=glissando("stop", 1))],
+         "left": whole_left()},
+        # start が solid，stop が wavy（start のものを使い，直線）
+        {"right": [tech_note("C5", 24, notations=glissando("start", 1, line_type="solid")),
+                   tech_note("C4", 24, notations=glissando("stop", 1))],
+         "left": whole_left(), "right_barline": FINAL_BARLINE},
+    ])
+
+
+# 段をまたぐ波線のグリッサンドの楽譜の小節の数と，グリッサンドを始める小節（1 始まり）．
+# 画面の幅 800px（e2e の既定）・楽譜の大きさ「中」で，この小節が 1 段目の最後になる
+GLISSANDO_ACROSS_SYSTEMS_MEASURES = 16
+GLISSANDO_ACROSS_SYSTEMS_START = 4
+
+
+def glissando_across_systems() -> str:
+    pattern = ["C4", "E4", "G4", "C5"]
+    measures: list[dict] = []
+    for index in range(GLISSANDO_ACROSS_SYSTEMS_MEASURES):
+        number = index + 1
+        right = [tech_note(pitch, 12) for pitch in pattern]
+        if number == GLISSANDO_ACROSS_SYSTEMS_START:
+            # 小節の最後の音から，次の小節（次の段）の最初の音へ
+            right[-1] = tech_note("C5", 12, notations=glissando("start", 1))
+        if number == GLISSANDO_ACROSS_SYSTEMS_START + 1:
+            right[0] = tech_note("C4", 12, notations=glissando("stop", 1))
+        measure: dict = {"right": right, "left": whole_left()}
+        if number == GLISSANDO_ACROSS_SYSTEMS_MEASURES:
+            measure["right_barline"] = FINAL_BARLINE
+        measures.append(measure)
+    return tech_score_xml("Glissando Across Systems", 120, measures)
+
+
 def triplets() -> str:
     return tech_score_xml("Triplets", 120, [
         # 8 分の 3 連符を 4 拍分
@@ -818,6 +875,8 @@ def main() -> None:
         "glissando.musicxml": glissando_score(),
         "glissando-octave-shift.musicxml": glissando_octave_shift(),
         "glissando-accidental.musicxml": glissando_accidental(),
+        "glissando-line-types.musicxml": glissando_line_types(),
+        "glissando-across-systems.musicxml": glissando_across_systems(),
         "triplets.musicxml": triplets(),
         "melody-and-piano.musicxml": melody_and_piano(),
         "piano-and-melody.musicxml": piano_and_melody(),

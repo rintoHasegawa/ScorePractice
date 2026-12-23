@@ -1,16 +1,25 @@
-// 宙で終わるグリッサンド（終わりの音が楽譜に無いもの）の波線を，OSMD が描いた楽譜の SVG に描き足す．
-// OSMD は stop の無いグリッサンドを捨てて描かないため，MusicXML から直接読んだもの（score-marks.ts）を使う（SPEC_02「楽譜表示（練習モード）」）．
+// グリッサンドの波線を，OSMD が描いた楽譜の SVG に描き足す（SPEC_02「楽譜表示（練習モード）」）．
+// - 宙で終わるもの（終わりの音が楽譜に無いもの）: OSMD は stop の無いグリッサンドを捨てて描かないため，MusicXML から直接読んだもの（score-marks.ts）を使う
+// - 終わりの音があり line-type="wavy" のもの: OSMD は line-type によらず直線を描くため，その直線を消し，同じ両端を結ぶ波線に描き替える
 import type {
+  GraphicalGlissando,
   GraphicalMeasure,
   GraphicalNote,
   GraphicalStaffEntry,
   OpenSheetMusicDisplay,
 } from 'opensheetmusicdisplay'
+import type { Point } from '../../domain/geometry.ts'
 import { floatingGlissandoEnd, wavyLinePath } from '../../domain/glissando-line.ts'
 import type { ScoreMarks, XmlGlissandoMark } from './score-marks.ts'
 
-/** 描き足した線に付ける class（描き直す前に前の線を探して消すため） */
-const LINE_CLASS = 'notation-floating-glissando'
+/** 宙で終わるグリッサンドに描き足した線に付ける class（描き直す前に前の線を探して消すため） */
+const FLOATING_LINE_CLASS = 'notation-floating-glissando'
+
+/** 終わりの音がある波線のグリッサンドに描き足した線に付ける class（宙で終わるものと数え分けるため，別の名前にする） */
+const WAVY_LINE_CLASS = 'notation-wavy-glissando'
+
+/** 波線で描く，MusicXML の line-type の値 */
+const WAVY_LINE_TYPE = 'wavy'
 
 /** SVG の要素の名前空間 */
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
@@ -52,7 +61,7 @@ export function drawFloatingGlissandos(
 ): void {
   const svg = container.querySelector('svg')
   if (svg === null) return
-  for (const line of Array.from(svg.querySelectorAll(`.${LINE_CLASS}`))) line.remove()
+  for (const line of Array.from(svg.querySelectorAll(`.${FLOATING_LINE_CLASS}`))) line.remove()
   if (marks.measureCount !== osmd.Sheet.SourceMeasures.length) return
   const staves = osmd.Sheet.Staves
   const noteOffset = osmd.EngravingRules.GlissandoNoteOffset
@@ -78,20 +87,80 @@ export function drawFloatingGlissandos(
             staffSteps: endStaffStep - mark.staffStep,
             staffSpace: OSMD_STAFF_SPACE,
           })
-          svg.append(
-            linePath(
-              wavyLinePath(
-                { x: start.x * pxPerUnit, y: start.y * pxPerUnit },
-                { x: end.x * pxPerUnit, y: end.y * pxPerUnit },
-                OSMD_STAFF_SPACE * pxPerUnit,
-              ),
-              LINE_WIDTH_SPACES * OSMD_STAFF_SPACE * pxPerUnit,
-            ),
-          )
+          svg.append(wavyLineElement(start, end, pxPerUnit, FLOATING_LINE_CLASS))
         }
       }
     }
   }
+}
+
+/**
+ * 終わりの音があり line-type="wavy" のグリッサンドを，OSMD が描いた直線から波線に描き替える．
+ * OSMD が描いた直線（GraphicalGlissando.Line）の両端を結ぶ波線を描き足し，直線は SVG から消す．
+ * 段をまたぐものは OSMD が段ごとに分けて描く（前の段は右端まで，次の段は左端から）ため，波線も同じく段ごとに描く．
+ * 前に描き足した線は消してから描く．OSMD が描き終えるたび（描き直しを含む）に呼ぶ
+ * @param pxPerUnit OSMD の長さの単位 1 つが，SVG の座標で何か（drawFloatingGlissandos と同じ）
+ */
+export function drawWavyGlissandos(
+  osmd: OpenSheetMusicDisplay,
+  container: HTMLElement,
+  pxPerUnit: number,
+): void {
+  const svg = container.querySelector('svg')
+  if (svg === null) return
+  for (const line of Array.from(svg.querySelectorAll(`.${WAVY_LINE_CLASS}`))) line.remove()
+  for (const page of osmd.GraphicSheet.MusicPages) {
+    for (const system of page.MusicSystems) {
+      for (const staffLine of system.StaffLines) {
+        // タブ譜の線は VexFlow が別の形で描くため，描き替えない
+        if (staffLine.ParentStaff.isTab) continue
+        const origin = staffLine.PositionAndShape.AbsolutePosition
+        for (const glissando of staffLine.GraphicalGlissandi) {
+          if (glissando.Glissando.LineType !== WAVY_LINE_TYPE) continue
+          const line = drawnLineOf(glissando)
+          if (line === null) continue
+          // OSMD の直線の x は段の左端からの値，y は楽譜全体での値（VexFlowMusicSheetDrawer.drawGlissando と同じ直し方）
+          const start = { x: line.Start.x + origin.x, y: line.Start.y }
+          const end = { x: line.End.x + origin.x, y: line.End.y }
+          line.SVGElement.parentNode?.removeChild(line.SVGElement)
+          svg.append(wavyLineElement(start, end, pxPerUnit, WAVY_LINE_CLASS))
+        }
+      }
+    }
+  }
+}
+
+/**
+ * OSMD が描いたグリッサンドの直線．描いていない（段の最後で楽譜が終わる等で線を求めなかった）ものは null．
+ * 消した後に同じ描画で呼ばれ直しても描き替えられるよう，SVG の要素が既に外れているかは問わない
+ */
+function drawnLineOf(glissando: GraphicalGlissando): GraphicalGlissando['Line'] | null {
+  // 型は必ずあるものとしているが，OSMD が線を描かなかったときは無い
+  const line = glissando.Line as GraphicalGlissando['Line'] | undefined
+  if (line === undefined || (line.SVGElement as Node | undefined) === undefined) return null
+  return line
+}
+
+/**
+ * start から end へ向かう波線 1 本の SVG の要素．
+ * @param start 線の左端（OSMD の長さの単位）
+ * @param end 線の右端（OSMD の長さの単位）
+ */
+function wavyLineElement(
+  start: Point,
+  end: Point,
+  pxPerUnit: number,
+  className: string,
+): SVGPathElement {
+  return linePath(
+    wavyLinePath(
+      { x: start.x * pxPerUnit, y: start.y * pxPerUnit },
+      { x: end.x * pxPerUnit, y: end.y * pxPerUnit },
+      OSMD_STAFF_SPACE * pxPerUnit,
+    ),
+    LINE_WIDTH_SPACES * OSMD_STAFF_SPACE * pxPerUnit,
+    className,
+  )
 }
 
 /**
@@ -144,9 +213,9 @@ function isAtOffset(staffEntry: GraphicalStaffEntry, offsetWholeNotes: number): 
 }
 
 /** 波線 1 本の SVG の要素 */
-function linePath(d: string, strokeWidth: number): SVGPathElement {
+function linePath(d: string, strokeWidth: number, className: string): SVGPathElement {
   const path = document.createElementNS(SVG_NAMESPACE, 'path')
-  path.setAttribute('class', LINE_CLASS)
+  path.setAttribute('class', className)
   path.setAttribute('d', d)
   path.setAttribute('fill', 'none')
   path.setAttribute('stroke', LINE_COLOR)
