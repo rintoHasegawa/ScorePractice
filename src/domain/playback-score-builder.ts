@@ -173,6 +173,13 @@ export function handsOfStaves(partStaffCounts: readonly number[]): Hand[] {
   return hands
 }
 
+/** 楽譜全体の譜表の番号（0 始まり）ごとの，パートの番号（0 始まり） */
+function partsOfStaves(partStaffCounts: readonly number[]): number[] {
+  return partStaffCounts.flatMap((count, partIndex) =>
+    Array.from({ length: count }, () => partIndex),
+  )
+}
+
 /** 再生順の小節を，頭の位置（拍数）を積み上げて並べる */
 export function layOutMeasures(measures: readonly WalkedMeasure[]): MeasureInfo[] {
   const result: MeasureInfo[] = []
@@ -368,7 +375,10 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
   const notes = [...merged]
   const added: NoteEvent[] = []
 
-  addGlissandos(sourceNotes, mergedIndexOfSource, merged, notes, added, tempos)
+  const staffParts = partsOfStaves(walk.partStaffCounts ?? [])
+  // パートの区別が無いときは，すべて同じパートとみなす
+  const partOf = (staffIndex: number): number => staffParts[staffIndex] ?? 0
+  addGlissandos(sourceNotes, mergedIndexOfSource, merged, notes, added, tempos, partOf)
   for (const site of graceSites) {
     addGraceNotes({ ...site, time: swung(site.time) }, notes, added, handOf)
   }
@@ -713,12 +723,14 @@ function tremoloNotesOf(
 }
 
 /**
- * グリッサンドを組にして，鳴らす音を足す（再生順にたどり，start と同じ番号の次の stop を組にする）．
+ * グリッサンドを組にして，鳴らす音を足す（再生順にたどり，start と，同じパートの同じ番号の次の stop を組にする）．
+ * 番号はパートの中で重なるものを見分けるためのものなので，別のパートとは組にしない（同じパートの中では段をまたいでよい）．
  * 宙で終わるもの（終わりの高さが書かれた start）は，始まりの音の長さの終わりに終わりの高さへ届かせる．
  * 組にならない start・stop は無視する
  * @param merged タイを結んだ音（グリッサンドの位置と長さを求める元．書き換えない）
  * @param notes 書き換える音（始まりの音を縮める）．merged と同じ並び
  * @param added 足す音を入れる先
+ * @param partOf 譜表の番号からパートの番号を決める関数
  */
 function addGlissandos(
   sourceNotes: readonly SourceNote[],
@@ -727,9 +739,10 @@ function addGlissandos(
   notes: NoteEvent[],
   added: NoteEvent[],
   tempos: readonly TempoMark[],
+  partOf: (staffIndex: number) => number,
 ): void {
-  /** 終わりを待っているグリッサンド（番号ごと）．merged の添字 */
-  const openStarts = new Map<number, number>()
+  /** 終わりを待っているグリッサンド（パートと番号ごと）．merged の添字 */
+  const openStarts = new Map<string, number>()
   const play = (startIndex: number, endMidi: number, endTime: number, isEndIncluded: boolean) => {
     const start = merged[startIndex]
     const current = notes[startIndex]
@@ -759,16 +772,17 @@ function addGlissandos(
     const mergedIndex = mergedIndexOfSource(sourceIndex)
     const note = mergedIndex === undefined ? undefined : merged[mergedIndex]
     if (mergedIndex === undefined || note === undefined) return
+    const keyOf = (number: number) => `${partOf(source.walked.staffIndex)}:${number}`
     // 1 つの音が前のグリッサンドの終わりと次のグリッサンドの始まりを兼ねることがあるため，終わりを先に見る
     for (const number of source.walked.glissandoStopNumbers ?? []) {
-      const startIndex = openStarts.get(number)
+      const startIndex = openStarts.get(keyOf(number))
       if (startIndex === undefined) continue
-      openStarts.delete(number)
+      openStarts.delete(keyOf(number))
       play(startIndex, note.midi, note.time, false)
     }
     for (const start of source.walked.glissandoStarts ?? []) {
       if (start.endMidi === null) {
-        openStarts.set(start.number, mergedIndex)
+        openStarts.set(keyOf(start.number), mergedIndex)
       } else {
         play(mergedIndex, start.endMidi, note.time + note.duration, true)
       }

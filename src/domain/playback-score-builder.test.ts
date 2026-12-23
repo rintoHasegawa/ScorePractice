@@ -1446,6 +1446,49 @@ describe('buildPlaybackScore: グリッサンド', () => {
     expect(softNotes(score.notes)).toEqual([])
   })
 
+  test('別のパートのグリッサンドが同じ番号で重なっても，それぞれのパートの中で組にする', () => {
+    const start = { glissandoStarts: [{ number: 1, endMidi: null }] }
+    const stop = { glissandoStopNumbers: [1] }
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(60, 1 / 2, { staffIndex: 0, ...start }),
+            walkedNote(84, 1 / 2, { staffIndex: 1, ...start }),
+          ]),
+          position(1 / 2, [
+            walkedNote(72, 1 / 2, { staffIndex: 0, ...stop }),
+            walkedNote(96, 1 / 2, { staffIndex: 1, ...stop }),
+          ]),
+        ]),
+      ],
+      partStaffCounts: [1, 2],
+    })
+    const glide = softNotes(score.notes)
+    expect({
+      melody: glide.filter((n) => n.hand === 'melody').map((n) => n.midi),
+      right: glide.filter((n) => n.hand === 'right').map((n) => n.midi),
+    }).toEqual({ melody: [62, 64, 65, 67, 69, 71], right: [86, 88, 89, 91, 93, 95] })
+  })
+
+  test('同じパートの中で段をまたぐグリッサンド（右手から左手へ）は組にする', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(72, 1 / 2, {
+              staffIndex: 1,
+              glissandoStarts: [{ number: 1, endMidi: null }],
+            }),
+          ]),
+          position(1 / 2, [walkedNote(60, 1 / 2, { staffIndex: 2, glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+      partStaffCounts: [1, 2],
+    })
+    expect(softNotes(score.notes).map((n) => n.midi)).toEqual([71, 69, 67, 65, 64, 62])
+  })
+
   test('左手のグリッサンドの途中の音は左手になる', () => {
     const staff = { staffIndex: 1 }
     const score = buildPlaybackScore({
