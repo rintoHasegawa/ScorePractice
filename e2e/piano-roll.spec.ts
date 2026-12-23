@@ -492,7 +492,8 @@ test.describe('再生中の落ちる音符', () => {
 
   test('最後まで再生する間に色が付いた鍵は，鳴らした音の高さと同じ', async ({ page }) => {
     const parts = await openPractice(page, BASIC_XML)
-    await configure(page, { isCountInEnabled: false })
+    // 鳴った音の組だけを比べる（時刻は見ない）ため，基準テンポを上げて最後まで早く進める
+    await configure(page, { baseBpm: FAST_BASE_BPM, isCountInEnabled: false })
     await selectView(page, parts, 'roll')
     await recordActiveMidis(page)
     await play(parts)
