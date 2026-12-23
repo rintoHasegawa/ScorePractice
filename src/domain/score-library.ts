@@ -52,6 +52,44 @@ export function withScoreFile(record: ScoreRecord, kind: ScoreFileKind): ScoreRe
   return { ...record, hasMusicXml: true, settings: { ...record.settings, loop: null } }
 }
 
+/** 設定以外の項目がすべて同じか */
+export function hasSameScoreInfo(a: ScoreRecord, b: ScoreRecord): boolean {
+  return (
+    a.title === b.title &&
+    a.hasPdf === b.hasPdf &&
+    a.hasMusicXml === b.hasMusicXml &&
+    a.addedAt === b.addedAt &&
+    a.lastOpenedAt === b.lastOpenedAt
+  )
+}
+
+/** 値が，上書きしたもののままなら上書きする前の値に戻す（その後に変わっていれば今の値を残す） */
+function restoredValue<T>(current: T, written: T, previous: T): T {
+  return current === written ? previous : current
+}
+
+/**
+ * 古い情報で上書きしてしまった曲の，設定以外の項目を元に戻した情報（別のタブで変えた曲名等を消さないため）．
+ * 上書きの後にさらに変わった項目と，設定は，今の値のまま残す
+ * @param current 今の情報
+ * @param written 上書きした情報
+ * @param previous 上書きする直前の情報
+ */
+export function withOverwriteUndone(
+  current: ScoreRecord,
+  written: ScoreRecord,
+  previous: ScoreRecord,
+): ScoreRecord {
+  return {
+    ...current,
+    title: restoredValue(current.title, written.title, previous.title),
+    hasPdf: restoredValue(current.hasPdf, written.hasPdf, previous.hasPdf),
+    hasMusicXml: restoredValue(current.hasMusicXml, written.hasMusicXml, previous.hasMusicXml),
+    addedAt: restoredValue(current.addedAt, written.addedAt, previous.addedAt),
+    lastOpenedAt: restoredValue(current.lastOpenedAt, written.lastOpenedAt, previous.lastOpenedAt),
+  }
+}
+
 /** 一覧の並び順（最後に開いた順．同じなら取り込んだのが新しい順，それも同じなら曲名の順）に並べた新しい配列 */
 export function sortScoresByLastOpened(records: readonly ScoreRecord[]): ScoreRecord[] {
   return [...records].sort(

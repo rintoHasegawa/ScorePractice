@@ -2,11 +2,13 @@ import { describe, expect, test } from 'vitest'
 import {
   MAX_SCORE_TITLE_LENGTH,
   checkScoreTitle,
+  hasSameScoreInfo,
   newScoreRecord,
   parseScoreRecord,
   planScoreImport,
   scoreTitleFromFileName,
   sortScoresByLastOpened,
+  withOverwriteUndone,
   withScoreFile,
 } from './score-library.ts'
 import type { ImportFileInfo, ScoreRecord } from './score-library.ts'
@@ -97,6 +99,46 @@ describe('withScoreFile', () => {
     const before = structuredClone(withLoop)
     withScoreFile(withLoop, 'musicxml')
     expect(withLoop).toEqual(before)
+  })
+})
+
+describe('hasSameScoreInfo', () => {
+  test('設定だけが違うなら同じとみなす', () => {
+    const changed = record({ settings: { ...DEFAULT_SCORE_SETTINGS, tempoRate: 0.7 } })
+    expect(hasSameScoreInfo(record(), changed)).toBe(true)
+  })
+
+  test.each([
+    { title: '別の曲名' },
+    { hasPdf: false },
+    { hasMusicXml: false },
+    { addedAt: 1 },
+    { lastOpenedAt: 1 },
+  ])('設定以外が違えば違うとみなす（%o）', (change) => {
+    expect(hasSameScoreInfo(record(), record(change))).toBe(false)
+  })
+})
+
+describe('withOverwriteUndone', () => {
+  const written = record({ title: '古い曲名', hasPdf: false, lastOpenedAt: 1000 })
+  const previous = record({ title: '新しい曲名', hasPdf: true, lastOpenedAt: 2000 })
+
+  test('上書きしたままの項目は，上書きする前の値に戻る', () => {
+    expect(withOverwriteUndone(written, written, previous)).toEqual(previous)
+  })
+
+  test('上書きの後にさらに変わった項目は今の値のまま残り，他の項目は戻る', () => {
+    const current = { ...written, title: 'もっと新しい曲名' }
+    expect(withOverwriteUndone(current, written, previous)).toEqual({
+      ...previous,
+      title: 'もっと新しい曲名',
+    })
+  })
+
+  test('設定は，上書きしたものでも戻さない', () => {
+    const settings = { ...DEFAULT_SCORE_SETTINGS, tempoRate: 0.7 }
+    const saved = { ...written, settings }
+    expect(withOverwriteUndone(saved, saved, previous).settings).toEqual(settings)
   })
 })
 

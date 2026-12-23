@@ -9,7 +9,13 @@ import { parseDriveSyncSettings } from '../../domain/drive-sync.ts'
 import type { DriveSyncSettings } from '../../domain/drive-sync.ts'
 import { compareFileFingerprints } from '../../domain/score-import.ts'
 import type { FileFingerprint } from '../../domain/score-import.ts'
-import { newScoreRecord, parseScoreRecord, withScoreFile } from '../../domain/score-library.ts'
+import {
+  hasSameScoreInfo,
+  newScoreRecord,
+  parseScoreRecord,
+  withOverwriteUndone,
+  withScoreFile,
+} from '../../domain/score-library.ts'
 import type { ScoreRecord } from '../../domain/score-library.ts'
 import { normalizeAppSettings } from '../../domain/score-settings.ts'
 import type { AppSettings, ScoreSettings } from '../../domain/score-settings.ts'
@@ -89,6 +95,8 @@ const QUOTA_MESSAGE =
 const WRITE_MESSAGE =
   '楽譜や設定を端末に保存できませんでした．アプリを開き直して，やり直してください．'
 const READ_MESSAGE = '保存した楽譜を読み出せませんでした．アプリを開き直してください．'
+const DELETED_MESSAGE =
+  'この楽譜はライブラリから削除されています．ホーム画面の一覧を確かめてください．'
 
 let databasePromise: Promise<LibraryDatabase> | null = null
 
@@ -151,13 +159,21 @@ function storageErrorOf(error: unknown, isWrite: boolean): AppError {
 /** 最後に受け付けた操作（操作を受け付けた順に 1 つずつ行うため，次の操作はこれの後に始める） */
 let lastOperation: Promise<unknown> = Promise.resolve()
 
+/** 処理を，受け付けた順に 1 つずつ行う列に加える */
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const result = lastOperation.then(operation)
+  // 失敗しても次の操作は続ける（失敗は result を待つ呼び出し側が受ける）
+  lastOperation = result.catch(() => undefined)
+  return result
+}
+
 /**
  * データベースの操作を，受け付けた順に 1 つずつ行う（設定の書き込みの後に一覧を読む等で，順序が入れ替わらないように）．
  * 失敗は AppError（storage-failed）に包み直す
  * @param isWrite 書き込みか（失敗のメッセージを変える．書き込みの前には永続化を求める）
  */
 function run<T>(isWrite: boolean, operation: (db: LibraryDatabase) => Promise<T>): Promise<T> {
-  const result = lastOperation.then(async () => {
+  return enqueue(async () => {
     try {
       const db = await database()
       if (isWrite) requestPersistentStorage()
@@ -166,9 +182,6 @@ function run<T>(isWrite: boolean, operation: (db: LibraryDatabase) => Promise<T>
       throw storageErrorOf(error, isWrite)
     }
   })
-  // 失敗しても次の操作は続ける（失敗は result を待つ呼び出し側が受ける）
-  lastOperation = result.catch(() => undefined)
-  return result
 }
 
 /**
@@ -313,10 +326,7 @@ async function updateRecord(
     transaction.abort()
     // abort した書き込みの完了を待つと失敗になるため，その失敗は捨てる（理由は下の AppError で伝える）
     await transaction.done.catch(() => undefined)
-    throw new AppError(
-      'storage-failed',
-      'この楽譜はライブラリから削除されています．ホーム画面の一覧を確かめてください．',
-    )
+    throw new AppError('storage-failed', DELETED_MESSAGE)
   }
   const next = change(record)
   await Promise.all([
@@ -448,20 +458,77 @@ export function markScoreOpened(scoreId: string, nowMs: number): Promise<ScoreRe
 const latestScoreSettings = new Map<string, ScoreSettings>()
 
 /**
+ * 手元の古い情報で上書きした曲の情報（別のタブで曲名を変えた・ファイルを足した・削除した等）を，元に戻す．
+ * 曲が削除されていたら，復活させた記録を消す（ID は使い回さないため，後から消しても別の曲を消すことはない）．
+ * 受け付け順の列（enqueue）の中で呼ぶ
+ * @param written 上書きした情報
+ * @param previous 上書きする直前の情報．削除されていたら null
+ */
+async function undoOverwrite(written: ScoreRecord, previous: ScoreRecord | null): Promise<void> {
+  const db = await database()
+  const transaction = db.transaction('scores', 'readwrite')
+  // 書き込みを始めた時点で手元の値も直す（この後に始めるその場の書き込みが，また古い値で上書きしないように）
+  if (previous === null) {
+    knownRecords.delete(written.id)
+    latestScoreSettings.delete(written.id)
+    await Promise.all([transaction.store.delete(written.id), transaction.done])
+    return
+  }
+  const known = knownRecords.get(written.id)
+  if (known !== undefined) {
+    knownRecords.set(written.id, withOverwriteUndone(known, written, previous))
+  }
+  const current = parseScoreRecord(await transaction.store.get(written.id))
+  await Promise.all([
+    ...(current === null
+      ? []
+      : [transaction.store.put(withOverwriteUndone(current, written, previous))]),
+    transaction.done,
+  ])
+}
+
+/**
  * 曲ごとの設定を保存する．開いた曲（loadScore で読んだ曲）で接続が開いていれば，その場で書き込みの要求まで出す
- * （ページが閉じる直前に呼ばれても保存されるように．SPEC_02「保存」）
+ * （ページが閉じる直前に呼ばれても保存されるように．SPEC_02「保存」）．
+ * 手元の情報が別のタブでの変更より古かったと分かれば，書いた後で直す（読み直してから書くと，書く前にページが閉じうるため）．
+ * 曲が削除されていたら AppError
  */
 export function saveScoreSettings(scoreId: string, settings: ScoreSettings): Promise<ScoreRecord> {
   latestScoreSettings.set(scoreId, settings)
   const known = knownRecords.get(scoreId)
   if (known !== undefined) {
     const next = { ...known, settings }
-    const writing = writeNow(['scores'], (transaction) => [
-      transaction.objectStore('scores').put(next),
-    ])
+    let previousValue: unknown
+    const writing = writeNow(['scores'], (transaction) => {
+      const scores = transaction.objectStore('scores')
+      // 上書きする直前の値も読む（結果は待たずに，続けて書き込みの要求を出す）
+      const reading = scores.get(scoreId).then((value) => {
+        previousValue = value
+      })
+      // 書き込みの要求を出せずに取り消されたときの，読み出しの失敗は捨てる（書き込みの失敗として伝わる）
+      reading.catch(() => undefined)
+      return [reading, scores.put(next)]
+    })
     if (writing !== null) {
       knownRecords.set(scoreId, next)
-      return writing.then(() => next)
+      // 失敗は下の列の中で受ける．前の操作を待つ間に，受け手の無い失敗として扱われないようにする
+      writing.catch(() => undefined)
+      // 直し終わるまで，後の操作（一覧の読み出し等）を待たせる
+      return enqueue(async () => {
+        await writing
+        const isDeleted = previousValue === undefined
+        const previous = parseScoreRecord(previousValue)
+        // 記録はあるが形が壊れていたときは，元に戻さず上書きしたままにする
+        if (!isDeleted && (previous === null || hasSameScoreInfo(previous, next))) return next
+        try {
+          await undoOverwrite(next, previous)
+        } catch (error: unknown) {
+          // 直せなくても，設定の保存そのものは済んでいる
+          console.error(error)
+        }
+        if (previous === null) throw new AppError('storage-failed', DELETED_MESSAGE)
+        return withOverwriteUndone(next, next, previous)
+      })
     }
   }
   // その場で書けないときは受け付け順に書く．先に始めたその場の書き込みを古い値で戻さないよう，
@@ -518,10 +585,7 @@ export function loadScore(scoreId: string): Promise<LoadedScore> {
     await transaction.done
     const record = parseScoreRecord(value)
     if (record === null) {
-      throw new AppError(
-        'storage-failed',
-        'この楽譜はライブラリから削除されています．ホーム画面の一覧を確かめてください．',
-      )
+      throw new AppError('storage-failed', DELETED_MESSAGE)
     }
     // 受け付け順に行うため，読んだ値はこれまでに始めた書き込みをすべて含む
     knownRecords.set(scoreId, record)
