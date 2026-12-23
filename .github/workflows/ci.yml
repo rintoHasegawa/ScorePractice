@@ -73,19 +73,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Playwright のブラウザは，Playwright の版ごとに使い回す（毎回のダウンロードを省く）
-      - id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - id: browser-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-headless-shell
-      - if: steps.browser-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps --only-shell chromium
-      # 使い回したときは，OS の部品だけ確かめ，足りないときだけ入れる（--dry-run は足りなければ失敗する）
-      - if: steps.browser-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps --dry-run chromium-headless-shell || npx playwright install-deps chromium-headless-shell
+      # ブラウザは毎回入れる．actions/cache で使い回す案は採らない（保存は PR ごとに分かれ，別の PR から読めるのは
+      # main で保存したものだけ．ci は main では動かないため当たらない．縮むのも台ごとに 20 秒ほど）
+      - run: npx playwright install --with-deps --only-shell chromium
       - name: e2e
         # SPECS は空白区切りのファイル名．値はコマンドに直接埋め込まず，環境変数で渡す．
         # 台の中では 2 つずつ同時に動かす（playwright.config.ts の workerCount）

@@ -135,7 +135,7 @@ PR を作ると，GitHub Actions（`.github/workflows/ci.yml`）が同じ決め�
 
 - Actions の画面から `ci` を手で起動すると，すべてのチェックを動かす
 - 台の数と各台で動かすファイルは `scripts/test-scope/shards.ts` が決める．ファイルごとの所要時間の見込み（`E2E_SECONDS`．CI の実行記録から集計した秒数）の合計 180 秒ごとに 1 台（最大 6 台）とし，台ごとの合計がそろうようにファイル単位で振り分ける（Playwright の `--shard` はテストの数で分けるため，遅いテストが集まった台だけが長くなっていた）．表に無いファイルはテストの数から見積もる．テストの足し引きや速さの見直しで大きくずれたら，下の `npm run e2e:seconds` で表を直す
-- Playwright のブラウザは，Playwright の版をキーに `actions/cache` で使い回す．使い回したときは OS の部品が足りているかだけ確かめる（`install-deps --dry-run`）
+- Playwright のブラウザは，台ごとに毎回入れる（1 台あたり 15〜25 秒）．`actions/cache` での使い回しは採らない（保存は PR ごとに分かれ，別の PR から読めるのは `main` で保存したものだけで，`ci` は `main` では動かないため当たらない．2026-12，#57 で入れて #59 で戻した）
 - e2e が失敗したときの画面の写しは，実行結果の Artifacts（`e2e-results-<番号>`）に 7 日間残る
 - CI の e2e は失敗すると 1 度だけやり直す．やり直しで通ったものは記録に `flaky` と出る
 
