@@ -13,8 +13,8 @@ import {
   waitUntilIdle,
 } from './helpers/library.ts'
 import { configure, covers, highlightRectsOf, loopParts, setLoop } from './helpers/loop.ts'
-import { OPEN_TIMEOUT_MS, fixturePath, waitForNotation } from './helpers/notation.ts'
-import { practiceParts } from './helpers/playback.ts'
+import { OPEN_TIMEOUT_MS, fixturePath } from './helpers/notation.ts'
+import { openPracticeFromList } from './helpers/open-practice.ts'
 import type { PracticeParts } from './helpers/playback.ts'
 import { measureBoxesOf, renderCountOf, settingsParts, waitForRedraw } from './helpers/practice.ts'
 
@@ -51,14 +51,6 @@ const SAVE_SETTLE_MS = 1000
 /** 「楽譜を追加」で MusicXML（中身は fixture）を曲名 title で加える */
 async function addMusicXml(page: Page, title: string, fixture = BASIC_XML): Promise<void> {
   await addFiles(page, [await fixtureAs(fixture, `${title}.musicxml`)])
-}
-
-/** 一覧から曲を開き，練習モードで楽譜を読み終えるまで待つ */
-async function openPracticeFromList(page: Page, title: string): Promise<PracticeParts> {
-  await openFromList(page, title)
-  const parts = practiceParts(page)
-  await waitForNotation(parts.mode)
-  return parts
 }
 
 /**

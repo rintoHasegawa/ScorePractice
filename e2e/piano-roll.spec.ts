@@ -8,16 +8,11 @@ import {
 } from '../src/domain/piano-roll.ts'
 import type { PianoRollFrame, RollFallSpeed } from '../src/domain/piano-roll.ts'
 import type { PlaybackScore } from '../src/domain/playback-score.ts'
-import {
-  addFiles,
-  backToHome,
-  expectHomeScreen,
-  fixtureAs,
-  openFromList,
-} from './helpers/library.ts'
+import { addFiles, backToHome, expectHomeScreen, fixtureAs } from './helpers/library.ts'
 import { configure, loopParts, requireLoopRecord, setLoop } from './helpers/loop.ts'
-import { extractPlaybackScore, waitForNotation } from './helpers/notation.ts'
-import { openPractice, practiceParts, requireRecord, viewerScrollOf } from './helpers/playback.ts'
+import { extractPlaybackScore } from './helpers/notation.ts'
+import { openPracticeFromList } from './helpers/open-practice.ts'
+import { openPractice, requireRecord, viewerScrollOf } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
 import {
   PLAYING_TIMEOUT_MS,
@@ -1337,28 +1332,20 @@ test.describe('音の読み込み中', () => {
 })
 
 test.describe('表示の保存', () => {
-  /** 曲名 title の練習モードを一覧から開き，読み終えるまで待つ */
-  async function openTitle(page: Page, title: string): Promise<PracticeParts> {
-    await openFromList(page, title)
-    const parts = practiceParts(page)
-    await waitForNotation(parts.mode)
-    return parts
-  }
-
   test('選んだ表示は曲ごとに保存され，開き直すと戻る', async ({ page }) => {
     await page.goto('./')
     await addFiles(page, [
       await fixtureAs(BASIC_XML, 'Roll Song.musicxml'),
       await fixtureAs(BASIC_XML, 'Other Song.musicxml'),
     ])
-    let parts = await openTitle(page, 'Roll Song')
+    let parts = await openPracticeFromList(page, 'Roll Song')
     await selectView(page, parts, 'roll')
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await backToHome(page)
-    parts = await openTitle(page, 'Other Song')
+    parts = await openPracticeFromList(page, 'Other Song')
     await expect(parts.mode).toHaveAttribute('data-view', 'score')
     await backToHome(page)
-    parts = await openTitle(page, 'Roll Song')
+    parts = await openPracticeFromList(page, 'Roll Song')
     await expect(parts.mode).toHaveAttribute('data-view', 'roll')
     await expect(rollParts(page).roll).toBeVisible()
   })
@@ -1366,12 +1353,12 @@ test.describe('表示の保存', () => {
   test('選んだ表示は，再読み込みしても戻る', async ({ page }) => {
     await page.goto('./')
     await addFiles(page, [await fixtureAs(BASIC_XML, 'Split Song.musicxml')])
-    let parts = await openTitle(page, 'Split Song')
+    let parts = await openPracticeFromList(page, 'Split Song')
     await selectView(page, parts, 'split')
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
     await expectHomeScreen(page)
-    parts = await openTitle(page, 'Split Song')
+    parts = await openPracticeFromList(page, 'Split Song')
     await expect(parts.mode).toHaveAttribute('data-view', 'split')
     await expect(rollParts(page).roll).toBeVisible()
     await expect(parts.viewer).toBeVisible()
@@ -1380,13 +1367,13 @@ test.describe('表示の保存', () => {
   test('「ループ」で半々に切り替わった表示も保存される', async ({ page }) => {
     await page.goto('./')
     await addFiles(page, [await fixtureAs(BASIC_XML, 'Loop Song.musicxml')])
-    let parts = await openTitle(page, 'Loop Song')
+    let parts = await openPracticeFromList(page, 'Loop Song')
     await selectView(page, parts, 'roll')
     await loopParts(page).loopButton.click()
     await expect(parts.mode).toHaveAttribute('data-view', 'split')
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await backToHome(page)
-    parts = await openTitle(page, 'Loop Song')
+    parts = await openPracticeFromList(page, 'Loop Song')
     await expect(parts.mode).toHaveAttribute('data-view', 'split')
   })
 })
@@ -1656,37 +1643,29 @@ test.describe('落ちる速さ', () => {
 })
 
 test.describe('落ちる速さの保存', () => {
-  /** 曲名 title の練習モードを一覧から開き，読み終えるまで待つ */
-  async function openTitle(page: Page, title: string): Promise<PracticeParts> {
-    await openFromList(page, title)
-    const parts = practiceParts(page)
-    await waitForNotation(parts.mode)
-    return parts
-  }
-
   test('選んだ落ちる速さは，別の曲を開いても同じ（全曲で共通）', async ({ page }) => {
     await page.goto('./')
     await addFiles(page, [
       await fixtureAs(BASIC_XML, 'Speed Song.musicxml'),
       await fixtureAs(BASIC_XML, 'Other Song.musicxml'),
     ])
-    let parts = await openTitle(page, 'Speed Song')
+    let parts = await openPracticeFromList(page, 'Speed Song')
     await selectFallSpeed(page, parts, 'slow')
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await backToHome(page)
-    parts = await openTitle(page, 'Other Song')
+    parts = await openPracticeFromList(page, 'Other Song')
     await expect(parts.mode).toHaveAttribute('data-roll-fall-speed', 'slow')
   })
 
   test('選んだ落ちる速さは，再読み込みしても戻る', async ({ page }) => {
     await page.goto('./')
     await addFiles(page, [await fixtureAs(BASIC_XML, 'Speed Song.musicxml')])
-    let parts = await openTitle(page, 'Speed Song')
+    let parts = await openPracticeFromList(page, 'Speed Song')
     await selectFallSpeed(page, parts, 'very-slow')
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
     await expectHomeScreen(page)
-    parts = await openTitle(page, 'Speed Song')
+    parts = await openPracticeFromList(page, 'Speed Song')
     await expect(parts.mode).toHaveAttribute('data-roll-fall-speed', 'very-slow')
     const s = settingsParts(page)
     await s.openSettingsButton.click()
@@ -1696,13 +1675,13 @@ test.describe('落ちる速さの保存', () => {
   test('再読み込みの後も，保存された落ちる速さの縮尺で描かれる', async ({ page }) => {
     await page.goto('./')
     await addFiles(page, [await fixtureAs(LONG_XML, 'Long Song.musicxml')])
-    let parts = await openTitle(page, 'Long Song')
+    let parts = await openPracticeFromList(page, 'Long Song')
     await selectView(page, parts, 'roll')
     await selectFallSpeed(page, parts, 'slow')
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
     await expectHomeScreen(page)
-    parts = await openTitle(page, 'Long Song')
+    parts = await openPracticeFromList(page, 'Long Song')
     await expect(parts.mode).toHaveAttribute('data-view', 'roll')
     await waitForPxPerBeat(page, pxPerBeatAt120('slow'))
   })
@@ -1710,13 +1689,13 @@ test.describe('落ちる速さの保存', () => {
   test('「速い」を選んで再読み込みしても，「速い」のまま，その縮尺で描かれる', async ({ page }) => {
     await page.goto('./')
     await addFiles(page, [await fixtureAs(LONG_XML, 'Long Song.musicxml')])
-    let parts = await openTitle(page, 'Long Song')
+    let parts = await openPracticeFromList(page, 'Long Song')
     await selectView(page, parts, 'roll')
     await selectFallSpeed(page, parts, 'fast')
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
     await expectHomeScreen(page)
-    parts = await openTitle(page, 'Long Song')
+    parts = await openPracticeFromList(page, 'Long Song')
     await expect(parts.mode).toHaveAttribute('data-roll-fall-speed', 'fast')
     await waitForPxPerBeat(page, 225)
     await settingsParts(page).openSettingsButton.click()

@@ -27,6 +27,7 @@ import {
   reviewItems,
 } from './helpers/import.ts'
 import { fixturePath, waitForNotation } from './helpers/notation.ts'
+import { openPracticeFromList } from './helpers/open-practice.ts'
 import { loadedMeasureOrder, outputLevelOf, practiceParts, readRecord } from './helpers/playback.ts'
 import { play, waitForStep } from './helpers/practice.ts'
 
@@ -614,9 +615,7 @@ test.describe('両方ある曲のモード', () => {
     page,
   }) => {
     await addFiles(page, await pairOf('月光'))
-    await openFromList(page, '月光')
-    const parts = practiceParts(page)
-    await waitForNotation(parts.mode)
+    const parts = await openPracticeFromList(page, '月光')
     await play(parts)
     await waitForStep(parts, 1)
     await modeButton(page, '見るだけ').click()
@@ -631,9 +630,7 @@ test.describe('両方ある曲のモード', () => {
     page,
   }) => {
     await addFiles(page, await pairOf('月光'))
-    await openFromList(page, '月光')
-    const parts = practiceParts(page)
-    await waitForNotation(parts.mode)
+    const parts = await openPracticeFromList(page, '月光')
     await play(parts)
     await waitForStep(parts, 1)
     await modeButton(page, '見るだけ').click()

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { addFiles, expectHomeScreen, fixtureAs, openFromList } from './helpers/library.ts'
+import { addFiles, expectHomeScreen, fixtureAs } from './helpers/library.ts'
 import {
   FAST_BASE_BPM,
   clearRecord,
@@ -10,8 +10,8 @@ import {
   secondsAt,
   setLoop,
 } from './helpers/loop.ts'
-import { waitForNotation } from './helpers/notation.ts'
-import { openPractice, practiceParts, requireRecord, stepIndexOf } from './helpers/playback.ts'
+import { openPracticeFromList } from './helpers/open-practice.ts'
+import { openPractice, requireRecord, stepIndexOf } from './helpers/playback.ts'
 import type { ChordRecord, PracticeParts } from './helpers/playback.ts'
 import {
   play,
@@ -389,23 +389,19 @@ test.describe('コードのオン・オフの保存', () => {
       await fixtureAs(CHORDS_XML, 'コードあり.musicxml'),
       await fixtureAs(CHORDS_REPEAT_XML, 'コードあり 2.musicxml'),
     ])
-    await openFromList(page, 'コードあり')
-    const parts = practiceParts(page)
-    await waitForNotation(parts.mode)
+    const parts = await openPracticeFromList(page, 'コードあり')
     await toggleChords(page, parts, true)
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
     await expectHomeScreen(page)
 
-    await openFromList(page, 'コードあり')
-    await waitForNotation(parts.mode)
+    await openPracticeFromList(page, 'コードあり')
     await expect(parts.mode).toHaveAttribute('data-chords', 'true')
     await expect(chordsButton(page)).toHaveAttribute('aria-pressed', 'true')
 
     await page.reload()
     await expectHomeScreen(page)
-    await openFromList(page, 'コードあり 2')
-    await waitForNotation(parts.mode)
+    await openPracticeFromList(page, 'コードあり 2')
     await expect(parts.mode).toHaveAttribute('data-chords', 'false')
   })
 })
