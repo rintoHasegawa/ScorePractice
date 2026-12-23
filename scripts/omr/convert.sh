@@ -74,4 +74,5 @@ rm -rf "$work/scan" "$work/out"
 
 echo "ページ画像: $work/pages/ ($(find "$work/pages" -name '*.png' | wc -l) 枚)"
 echo "直す前の MusicXML: $work/audiveris.musicxml"
-grep -cE "WARN" "$log" | sed 's/^/Audiveris の警告の数: /'
+# grep は 1 行も無いと 1 を返す．警告が無いだけで失敗にしないよう，1 だけを成功とみなす（2 以上は本当のエラー）
+{ grep -cE "WARN" "$log" || (($? == 1)); } | sed 's/^/Audiveris の警告の数: /'
