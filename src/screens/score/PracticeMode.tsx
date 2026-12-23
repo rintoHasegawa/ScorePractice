@@ -2,7 +2,7 @@
 // 再生エンジン（src/features/playback/）に渡す．再生位置を受け取って楽譜のカーソルを動かし，自動スクロールを切り替える．
 // タップされた小節へ再生位置を移す（再生中・カウント中なら，その小節から続けて再生する．ループの設定中は，ループの開始・終了の指定として扱う）．
 // 再生の設定（手・テンポ・メトロノーム・コード・メロディ・ループ）とカウントのオン・オフを持ち，再生エンジンに渡す．
-// 楽譜の大きさ（小・中・大）を持ち，変えたら楽譜を描き直す．
+// 楽譜の大きさ（小・中・大）を持ち，変えたら楽譜を描き直す．落ちる音符の落ちる速さを持ち，落ちる音符の表示に渡す．
 // 読み込めなかったときは理由を表示する（スタイルは PracticeMode.css）．
 import { useEffect, useMemo, useState } from 'react'
 import type { AppError } from '../../domain/app-error.ts'
@@ -17,6 +17,7 @@ import {
 } from '../../domain/loop-range.ts'
 import type { LoopRange, LoopSelection } from '../../domain/loop-range.ts'
 import { hasMelody, melodyNoteCountOf } from '../../domain/melody.ts'
+import type { RollFallSpeed } from '../../domain/piano-roll.ts'
 import {
   DEFAULT_IS_COUNT_IN_ENABLED,
   DEFAULT_PRACTICE_SETTINGS,
@@ -72,6 +73,10 @@ interface PracticeModeProps {
   initialNotationSize?: NotationSize
   /** 楽譜の大きさを変えたときに呼ばれる（アプリ全体の設定として保存する） */
   onNotationSizeChange?: (size: NotationSize) => void
+  /** 落ちる速さの初期値（アプリ全体の設定．開いたときだけ使う．省略なら標準） */
+  initialRollFallSpeed?: RollFallSpeed
+  /** 落ちる速さを変えたときに呼ばれる（アプリ全体の設定として保存する） */
+  onRollFallSpeedChange?: (speed: RollFallSpeed) => void
 }
 
 /** ループの設定中に出す案内 */
@@ -108,11 +113,14 @@ function PracticeMode({
   onCountInChange,
   initialNotationSize = DEFAULT_APP_SETTINGS.notationSize,
   onNotationSizeChange,
+  initialRollFallSpeed = DEFAULT_APP_SETTINGS.rollFallSpeed,
+  onRollFallSpeedChange,
 }: PracticeModeProps) {
   const [loaded, setLoaded] = useState<LoadedState | null>(null)
   const [settings, setSettings] = useState<PracticeSettings>(initialSettings)
   const [isCountInEnabled, setIsCountInEnabled] = useState(initialCountInEnabled)
   const [notationSize, setNotationSize] = useState<NotationSize>(initialNotationSize)
+  const [rollFallSpeed, setRollFallSpeed] = useState<RollFallSpeed>(initialRollFallSpeed)
   /** ループの設定の途中の様子（開始・終了の小節のタップ待ち） */
   const [loopSelection, setLoopSelection] = useState<LoopSelection>(IDLE_LOOP_SELECTION)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -224,6 +232,11 @@ function PracticeMode({
     if (size === notationSize) return
     setNotationSize(size)
     onNotationSizeChange?.(size)
+  }
+  const handleRollFallSpeedChange = (speed: RollFallSpeed) => {
+    if (speed === rollFallSpeed) return
+    setRollFallSpeed(speed)
+    onRollFallSpeedChange?.(speed)
   }
   /**
    * ループのボタン: 設定中なら取りやめ，ループがあれば解除し，無ければ設定を始める（SPEC_01「区間ループ」）．
@@ -353,6 +366,8 @@ function PracticeMode({
       data-count-in={isCountInEnabled}
       // e2e のテストが楽譜の大きさを確かめるための値（small・medium・large）
       data-notation-size={notationSize}
+      // e2e のテストが落ちる速さを確かめるための値（standard・slow・very-slow）
+      data-roll-fall-speed={rollFallSpeed}
     >
       <div className="practice-mode__score">
         <NotationViewer
@@ -392,6 +407,7 @@ function PracticeMode({
           hands={settings.hands}
           isMelodyEnabled={isMelodyEnabled}
           baseBpmOverride={settings.baseBpmOverride}
+          fallSpeed={rollFallSpeed}
           playback={playback}
           onSeek={() => followCursor(false)}
         />
@@ -431,6 +447,8 @@ function PracticeMode({
           onCountInChange={handleCountInChange}
           notationSize={notationSize}
           onNotationSizeChange={handleNotationSizeChange}
+          rollFallSpeed={rollFallSpeed}
+          onRollFallSpeedChange={handleRollFallSpeedChange}
           view={view}
           onViewChange={handleViewChange}
           onClose={() => setIsSettingsOpen(false)}

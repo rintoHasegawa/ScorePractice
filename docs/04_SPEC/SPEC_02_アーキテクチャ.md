@@ -293,8 +293,9 @@ SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示�
 
 - 表示する並びは，ループなしなら読み込んだ再生用データ，ループ中は再生エンジンと同じループ用の再生用データ（`buildLoopPlayback`．範囲の頭 = 0 拍）とする（鳴る順のとおりに見せるため）．小節番号は楽譜上の小節の通し番号に，弱起があれば 0，無ければ 1 を足す
 - 帯の位置は拍数から求める: 位置 t（拍数）の音の帯の下端は，鍵盤の上端から (t − 再生位置) × 縮尺 だけ上
-- 縮尺（1 拍あたりの px）は `pixelsPerBeatOf(基準テンポ)`: `FALL_SPEED_PX_PER_SECOND`（300 px/秒）× 60 ÷ 基準テンポ を `MIN_PX_PER_BEAT`〜`MAX_PX_PER_BEAT` に収める．帯の落ちる領域の高さには依らない（半々の表示では見える先が短くなる）．基準テンポは `effectiveBaseBpm`（`src/domain/tempo.ts`．上書きしていればその値，していなければ曲の最初のテンポ）で，`PracticeRollPane` が元の曲の再生用データから求めて `pianoRollFrameOf` の `baseBpm` に渡す（ループ中もループ用の再生用データの頭のテンポは使わない）．途中のテンポの変化とテンポの割合には依らない
+- 縮尺（1 拍あたりの px）は `pixelsPerBeatOf(基準テンポ, 落ちる速さ)`: 落ちる速さの px/秒（`ROLL_FALL_SPEED_PX_PER_SECOND`．標準 300（`FALL_SPEED_PX_PER_SECOND`）・ゆっくり 200・とてもゆっくり 120）× 60 ÷ 基準テンポ を `MIN_PX_PER_BEAT`〜`MAX_PX_PER_BEAT` に収める．落ちる速さはアプリ全体の設定 `AppSettings.rollFallSpeed` で，`ScoreScreen` → `PracticeMode` → `PracticeRollPane` → `PianoRoll` と渡し，`pianoRollFrameOf` の `fallSpeed`（省略なら標準）に入れる．帯の落ちる領域の高さには依らない（半々の表示では見える先が短くなる）．基準テンポは `effectiveBaseBpm`（`src/domain/tempo.ts`．上書きしていればその値，していなければ曲の最初のテンポ）で，`PracticeRollPane` が元の曲の再生用データから求めて `pianoRollFrameOf` の `baseBpm` に渡す（ループ中もループ用の再生用データの頭のテンポは使わない）．途中のテンポの変化とテンポの割合には依らない
   - 落ちる速さを固定する理由: 同様のアプリでは，Synthesia は領域に見せる時間で，Neothesia は落ちる速さ（400 px/秒）で縮尺を決める．見せる時間で決めると，半々の表示のように領域が低いときに帯が縮んで詰まって見えるため，Neothesia と同じく速さを固定した．300 px/秒は，縦向き（800 × 1280）の落ちる音符だけの表示で帯の落ちる領域（実測 約 890 px）にほぼ 3 秒分が見える値を切りのよい数に丸めたもの
+  - 速さを選べるようにした理由: 300 px/秒の固定では，横向きで落ちる音符だけなら約 1.6 秒，半々なら約 0.8 秒しか先が見えない．領域の高さで縮尺を変えると帯が詰まって見える問題に戻るため，速さを固定したまま，利用者が 3 段階から選ぶ形にした．向きや端末の大きさに合わせて選ぶものなので，曲ごとではなく端末ごと（`appSettings`）に保存する
 - 鳴らす受け持ちは `audiblePartsOf`（`src/domain/practice-settings.ts`．手の切り替えで選んだ手と，メロディがオンなら `melody`）で渡す．`pianoRollFrameOf` は，`melody` を含まないときメロディの音の帯を出さず，鍵も光らせない．鍵盤の範囲（`keyboardRangeOf`）はメロディの音も含めた曲全体の音域から決める
 - 止まっている間（カウント中を含む）の再生位置は，再生エンジンの再生位置（steps の添字）を次に再生を始める位置に直したもの（ループ中に範囲の外なら範囲の頭）
 - 再生中は，`requestAnimationFrame` で 1 フレームごとに再生エンジンの `getPositionBeats()` を読んで描く（React の state は更新しない）．`getPositionBeats()` は，音を鳴らす部分（`tone-player.ts` の `currentBeat()`）が，再生の時計（Transport）の今耳に届いている時刻（AudioContext の `currentTime`）での位置を拍数で返したもの．予約した音と同じ時刻の物差しで読むため，帯が鍵盤に届く時刻と音が鳴る時刻がそろう．ループ中は範囲の終わりを越えた値を頭からの位置に直す
@@ -311,6 +312,7 @@ SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示�
 - `snapshot()` の帯（`bars`）と鍵（`keys`）の `hand`・`activeHand` は，メロディの音なら `'melody'`
 - 開発時だけ `window.__scorePracticePianoRoll.snapshot()` が，最後に描いた内容（`PianoRollFrame`: 帯・鍵・小節線・拍の線・ループの線の位置と大きさ（canvas の左上からの CSS の px），再生位置，縮尺）を返す．本番のビルドには含めない
 - 設定画面の項目 `data-testid="practice-view-setting"`（`data-view`）．ボタンの名前は「表示 楽譜」「表示 落ちる音符」「表示 半々」（`aria-pressed`）
+- 落ちる速さ: `practice-mode` の `data-roll-fall-speed`（`standard`・`slow`・`very-slow`），設定画面の項目 `data-testid="roll-fall-speed-setting"`（`data-roll-fall-speed`）．ボタンの名前は「落ちる速さ 標準」「落ちる速さ ゆっくり」「落ちる速さ とてもゆっくり」（`aria-pressed`）
 
 ## PDF 表示（見るだけモード） (PDF View)
 
@@ -338,7 +340,7 @@ IndexedDB に，データベース名 `score-practice` で保存する．ライ�
 | --- | --- | --- |
 | `scores` | `id` | 楽譜 1 曲の情報と設定（下記の `ScoreRecord`） |
 | `files` | `[scoreId, kind]` | 楽譜ファイルの中身（`Blob`）．`kind` は `'pdf'` または `'musicxml'` |
-| `appSettings` | 設定名 | アプリ全体の設定（カウントのオン・オフ，楽譜の大きさ） |
+| `appSettings` | 設定名 | アプリ全体の設定（カウントのオン・オフ，楽譜の大きさ，落ちる音符の落ちる速さ） |
 
 一覧の表示でファイルの中身まで読み込まないよう，曲の情報（`scores`）とファイルの中身（`files`）を分ける．
 
@@ -377,7 +379,7 @@ interface ScoreSettings {
 - 型は `src/domain/score-library.ts`（`ScoreRecord`）と `src/domain/score-settings.ts`（`ScoreSettings`・`AppSettings`）に置く．`ScoreSettings` は，練習モードの再生の設定 `PracticeSettings`（`src/domain/practice-settings.ts`．`hands`・`tempoRate`・`baseBpmOverride`・`metronome`・`chords`・`melody`・`loop`・`view`）に `lastMode`・`lastPdfPage` を足したもの（`extends`）とし，項目を二重に定義しない
 - `files` の値は `{ scoreId, kind, name, type, blob, sizeBytes?, sha256? }`（`name` は取り込んだときのファイル名，`type` は MIME タイプ，`sizeBytes` は大きさ（バイト），`sha256` は中身の SHA-256（16 進の小文字））．読み出すときは `File` に戻して表示の部品に渡す
   - `sizeBytes`・`sha256` は，取り込み時に同じファイルかを比べるために，保存するとき（`createScore`・`saveScoreFile`）に記録する（`crypto.subtle.digest`．`src/features/library/file-hash.ts`）．後から足した項目のため，それより前に保存されたファイルには無い．無いときは `sizeBytes` は `blob.size` を使い，`sha256` は比べるとき（`compareWithStoredFile`）に保存してある中身から計算して書き足す（移行の処理は別に走らせない．構造の版は上げない）
-- `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`，`driveSync`: Google ドライブとの同期の設定 `{ clientId, folderId }`（`DriveSyncSettings`．`src/domain/drive-sync.ts`．読み出すときに `parseDriveSyncSettings` で形を確かめ，壊れていれば設定していないものとして扱う．クライアント ID がアプリに組み込まれていれば，保存されている `clientId` は見ずに組み込みのものに置き換える））
+- `appSettings` は設定名ごとに値を 1 つ持つ（`countIn`: カウントのオン・オフ，`notationSize`: 楽譜の大きさ `'small' | 'medium' | 'large'`，`rollFallSpeed`: 落ちる音符の落ちる速さ `'standard' | 'slow' | 'very-slow'`（`RollFallSpeed`．`src/domain/piano-roll.ts`．保存されていない・知らない値なら `'standard'`．後から足した項目のため，それより前に保存されたデータには無い．構造の版は上げない），`driveSync`: Google ドライブとの同期の設定 `{ clientId, folderId }`（`DriveSyncSettings`．`src/domain/drive-sync.ts`．読み出すときに `parseDriveSyncSettings` で形を確かめ，壊れていれば設定していないものとして扱う．クライアント ID がアプリに組み込まれていれば，保存されている `clientId` は見ずに組み込みのものに置き換える））
 - 保存されていた値は形を確かめてから使う（`parseScoreRecord`・`normalizeScoreSettings`・`normalizeAppSettings`）．欠かせない項目の壊れた曲は一覧に出さず，設定の壊れた項目は既定値に直す
 - 保存先の読み書きは `src/features/library/score-library-store.ts` だけが行い（`idb` を使ってよいのはここだけ），受け付けた順に 1 つずつ行う（楽譜画面を離れるときの設定の書き込みと，ホーム画面の一覧の読み出しが入れ替わらないように）
 - 曲ごとの設定は，変わるたびに `ScoreSettingsSaver`（`src/features/library/score-settings-saver.ts`）に渡す．少し（0.4 秒）待って最後の値だけを書き，楽譜画面を離れるとき・`pagehide`・画面が隠れたときは待たずに書く

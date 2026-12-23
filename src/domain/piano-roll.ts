@@ -12,10 +12,41 @@ import type { Hand, MeasureInfo, NoteEvent, PlaybackScore } from './playback-sco
 import { scoreEndTime } from './playback-timeline.ts'
 
 /**
- * 帯の落ちる速さ（基準テンポ（100%）で 1 秒あたりの px）．領域の高さに依らず一定にする（半々の表示でも帯の長さを変えない）．
+ * 帯の落ちる速さの標準（基準テンポ（100%）で 1 秒あたりの px）．領域の高さに依らず一定にする（半々の表示でも帯の長さを変えない）．
  * 縦向き（800 × 1280）の落ちる音符だけの表示で，帯の落ちる領域（約 890 px）にほぼ 3 秒分が見える値
  */
 export const FALL_SPEED_PX_PER_SECOND = 300
+
+/** 落ちる速さの選択（SPEC_01「その他の設定」．アプリ全体の設定として端末ごとに保存する） */
+export type RollFallSpeed = 'standard' | 'slow' | 'very-slow'
+
+/** 落ちる速さの並び順（設定画面に並べる順．速い順） */
+export const ROLL_FALL_SPEEDS: readonly RollFallSpeed[] = ['standard', 'slow', 'very-slow']
+
+/** 落ちる速さの既定値（保存されていない・知らない値のときもこれ） */
+export const DEFAULT_ROLL_FALL_SPEED: RollFallSpeed = 'standard'
+
+/**
+ * 落ちる速さごとの速さ（基準テンポ（100%）で 1 秒あたりの px）．遅いほど帯が短くなり，先が多く見える
+ * （横向きの半々の表示（帯の落ちる領域が約 240 px）で，とてもゆっくりなら約 2 秒先まで見える）
+ */
+export const ROLL_FALL_SPEED_PX_PER_SECOND: Readonly<Record<RollFallSpeed, number>> = {
+  standard: FALL_SPEED_PX_PER_SECOND,
+  slow: 200,
+  'very-slow': 120,
+}
+
+/** 落ちる速さの表示名 */
+export const ROLL_FALL_SPEED_LABELS: Readonly<Record<RollFallSpeed, string>> = {
+  standard: '標準',
+  slow: 'ゆっくり',
+  'very-slow': 'とてもゆっくり',
+}
+
+/** 保存されていた落ちる速さを読む．知っている値でなければ既定値（標準） */
+export function parseRollFallSpeed(value: unknown): RollFallSpeed {
+  return ROLL_FALL_SPEEDS.find((speed) => speed === value) ?? DEFAULT_ROLL_FALL_SPEED
+}
 
 /** 1 分の秒数（テンポ（4 分音符 / 分）を 1 秒あたりの拍数に直す） */
 const SECONDS_PER_MINUTE = 60
@@ -98,16 +129,20 @@ export function wrapLivePosition(timeline: PianoRollTimeline, beats: number): nu
 }
 
 /**
- * 縦の縮尺（1 拍あたりの px）．基準テンポ（100%）で FALL_SPEED_PX_PER_SECOND の速さで落ちるようにする．
+ * 縦の縮尺（1 拍あたりの px）．基準テンポ（100%）で，選んだ落ちる速さ（ROLL_FALL_SPEED_PX_PER_SECOND）で落ちるようにする．
  * 帯の落ちる領域の高さには依らない（低い領域では見える先が短くなる）．
  * 途中でテンポが変わっても縮尺は曲全体で一定（拍あたりの px が変わると帯の位置がずれるため）．
  * テンポの割合には依らない（割合を変えると落ちる速さが変わる）
  * @param baseBpm 基準テンポ（4 分音符 / 分．曲の最初のテンポ．上書きしていればその値）
+ * @param fallSpeed 落ちる速さ．省略なら標準
  */
-export function pixelsPerBeatOf(baseBpm: number): number {
+export function pixelsPerBeatOf(
+  baseBpm: number,
+  fallSpeed: RollFallSpeed = DEFAULT_ROLL_FALL_SPEED,
+): number {
   if (!(baseBpm > 0) || !Number.isFinite(baseBpm))
     throw new Error(`基準テンポが不正です: ${baseBpm}`)
-  const pxPerBeat = (FALL_SPEED_PX_PER_SECOND * SECONDS_PER_MINUTE) / baseBpm
+  const pxPerBeat = (ROLL_FALL_SPEED_PX_PER_SECOND[fallSpeed] * SECONDS_PER_MINUTE) / baseBpm
   return Math.min(MAX_PX_PER_BEAT, Math.max(MIN_PX_PER_BEAT, pxPerBeat))
 }
 
@@ -264,6 +299,8 @@ export interface PianoRollFrameInput {
    * （ループ中も，ループ用の再生用データではなく元の曲のもの）
    */
   baseBpm: number
+  /** 落ちる速さ（縦の縮尺を決める）．省略なら標準 */
+  fallSpeed?: RollFallSpeed
   /**
    * 再生で鳴らす受け持ち（ほかの手の帯は，自分が弾く側として表示する）．
    * melody を含まないときは，メロディの音の帯を出さず，鍵も光らせない（SPEC_01「落ちる音符の表示」）
@@ -290,7 +327,7 @@ export function pianoRollFrameOf(input: PianoRollFrameInput): PianoRollFrame {
   const whiteWidthPx = widthPx / whiteKeyCountOf(keyboardRange)
   const keyboardHeightPx = keyboardHeightOf(whiteWidthPx, heightPx)
   const keyboardTopPx = heightPx - keyboardHeightPx
-  const pxPerBeat = pixelsPerBeatOf(input.baseBpm)
+  const pxPerBeat = pixelsPerBeatOf(input.baseBpm, input.fallSpeed)
   const yOf = (time: number) => keyboardTopPx - (time - positionBeats) * pxPerBeat
   // 帯の落ちる領域に入る位置の範囲（拍数）
   const visibleUntil = positionBeats + keyboardTopPx / pxPerBeat

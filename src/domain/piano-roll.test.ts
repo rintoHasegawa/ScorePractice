@@ -3,12 +3,17 @@ import type { LoopRange } from './loop-range.ts'
 import { noteSpanOf, pianoKeysOf } from './piano-keyboard.ts'
 import type { KeyboardRange } from './piano-keyboard.ts'
 import {
+  DEFAULT_ROLL_FALL_SPEED,
   MAX_PX_PER_BEAT,
   MIN_PX_PER_BEAT,
   FALL_SPEED_PX_PER_SECOND,
+  ROLL_FALL_SPEEDS,
+  ROLL_FALL_SPEED_LABELS,
+  ROLL_FALL_SPEED_PX_PER_SECOND,
   isNoteSoundingAt,
   measureNumberOffsetOf,
   nearestMeasureIndex,
+  parseRollFallSpeed,
   pianoRollFrameOf,
   pianoRollTimelineOf,
   pixelsPerBeatOf,
@@ -23,7 +28,8 @@ import type { CursorStep, Hand, MeasureInfo, NoteEvent, PlaybackScore } from './
 // 落ちる音符の表示（SPEC_01「落ちる音符の表示」「指での位置の移動」，SPEC_02「落ちる音符の表示（練習モード）」）の計算を確かめる．
 // - 表示する並びは，ループなしなら読み込んだ再生用データ，ループ中はループ用の再生用データ（範囲の頭 = 0 拍）
 // - 位置 t の音の帯の下端は，鍵盤の上端から (t − 再生位置) × 縮尺 だけ上（帯の下端が鍵盤に届いた瞬間が鳴り始め）
-// - 縦の縮尺は，基準テンポ（100%）で 1 秒あたり 300 px 落ちるように決める（領域の高さに依らない．1 拍あたり 16〜240 px）
+// - 縦の縮尺は，基準テンポ（100%）で，選んだ落ちる速さ（標準 300・ゆっくり 200・とてもゆっくり 120 px/秒）で落ちるように決める
+//   （領域の高さに依らない．1 拍あたり 16〜240 px）．保存されていない・知らない落ちる速さは標準
 // - 小節番号は楽譜に書かれる番号（弱起は 0）
 // - ドラッグは指を下へ動かすと先へ進み，離すと一番近い小節の頭に吸い付く．ループ中は範囲の中だけで動く
 
@@ -79,6 +85,7 @@ function frameOf(
     widthPx: options.widthPx ?? 800,
     heightPx: options.heightPx ?? 1000,
     baseBpm: options.baseBpm ?? BASE_BPM,
+    fallSpeed: options.fallSpeed,
     audibleHands: options.audibleHands ?? ['right', 'left'],
   })
 }
@@ -298,6 +305,120 @@ describe('pixelsPerBeatOf', () => {
   })
 })
 
+describe('落ちる速さの選択', () => {
+  test('選べるのは，標準・ゆっくり・とてもゆっくりの 3 段階（速い順）', () => {
+    expect(ROLL_FALL_SPEEDS).toEqual(['standard', 'slow', 'very-slow'])
+  })
+
+  test('既定は標準', () => {
+    expect(DEFAULT_ROLL_FALL_SPEED).toBe('standard')
+  })
+
+  test('1 秒あたりの px は，標準 300・ゆっくり 200・とてもゆっくり 120', () => {
+    expect(ROLL_FALL_SPEED_PX_PER_SECOND).toEqual({ standard: 300, slow: 200, 'very-slow': 120 })
+  })
+
+  test('標準の速さは，FALL_SPEED_PX_PER_SECOND と同じ', () => {
+    expect(ROLL_FALL_SPEED_PX_PER_SECOND.standard).toBe(FALL_SPEED_PX_PER_SECOND)
+  })
+
+  test('表示名は，標準・ゆっくり・とてもゆっくり', () => {
+    expect(ROLL_FALL_SPEED_LABELS).toEqual({
+      standard: '標準',
+      slow: 'ゆっくり',
+      'very-slow': 'とてもゆっくり',
+    })
+  })
+})
+
+describe('parseRollFallSpeed', () => {
+  test.each(['standard', 'slow', 'very-slow'] as const)('%s はそのまま読む', (speed) => {
+    expect(parseRollFallSpeed(speed)).toBe(speed)
+  })
+
+  test('保存されていない（undefined）なら標準', () => {
+    expect(parseRollFallSpeed(undefined)).toBe('standard')
+  })
+
+  test('null なら標準', () => {
+    expect(parseRollFallSpeed(null)).toBe('standard')
+  })
+
+  test.each(['fast', 'Slow', 'very_slow', ''])('知らない文字列（%s）なら標準', (value) => {
+    expect(parseRollFallSpeed(value)).toBe('standard')
+  })
+
+  test.each([0, 120, 300, Number.NaN])('数（%s）なら標準', (value) => {
+    expect(parseRollFallSpeed(value)).toBe('standard')
+  })
+
+  test.each([true, {}, ['slow']])('文字列でない値（%j）なら標準', (value) => {
+    expect(parseRollFallSpeed(value)).toBe('standard')
+  })
+})
+
+describe('pixelsPerBeatOf: 落ちる速さ', () => {
+  test('落ちる速さを省略すると，標準と同じ', () => {
+    expect(pixelsPerBeatOf(100)).toBeCloseTo(pixelsPerBeatOf(100, 'standard'))
+  })
+
+  test('標準で ♩= 100 なら，180 px/拍', () => {
+    expect(pixelsPerBeatOf(100, 'standard')).toBeCloseTo(180)
+  })
+
+  test('ゆっくりで ♩= 100 なら，1 拍（0.6 秒）で 120 px', () => {
+    expect(pixelsPerBeatOf(100, 'slow')).toBeCloseTo(120)
+  })
+
+  test('とてもゆっくりで ♩= 100 なら，1 拍（0.6 秒）で 72 px', () => {
+    expect(pixelsPerBeatOf(100, 'very-slow')).toBeCloseTo(72)
+  })
+
+  test('遅いほど，同じ基準テンポでの 1 拍あたりの px は小さい（帯が短くなる）', () => {
+    const standard = pixelsPerBeatOf(120, 'standard')
+    const slow = pixelsPerBeatOf(120, 'slow')
+    const verySlow = pixelsPerBeatOf(120, 'very-slow')
+    expect(slow).toBeLessThan(standard)
+    expect(verySlow).toBeLessThan(slow)
+  })
+
+  test('ゆっくりで ♩= 50 なら，上限ちょうど（240 px/拍）', () => {
+    expect(pixelsPerBeatOf(50, 'slow')).toBeCloseTo(240)
+  })
+
+  test('ゆっくりで ♩= 50 より遅いと，上限（240 px/拍）に切り詰める', () => {
+    expect(pixelsPerBeatOf(40, 'slow')).toBeCloseTo(240)
+  })
+
+  test('ゆっくりで ♩= 750 なら，下限ちょうど（16 px/拍）', () => {
+    expect(pixelsPerBeatOf(750, 'slow')).toBeCloseTo(16)
+  })
+
+  test('とてもゆっくりで ♩= 30 なら，上限ちょうど（240 px/拍）', () => {
+    expect(pixelsPerBeatOf(30, 'very-slow')).toBeCloseTo(240)
+  })
+
+  test('とてもゆっくりで ♩= 30 より遅いと，上限（240 px/拍）に切り詰める', () => {
+    expect(pixelsPerBeatOf(20, 'very-slow')).toBeCloseTo(240)
+  })
+
+  test('とてもゆっくりで ♩= 31 なら，上限より小さい（切り詰めない）', () => {
+    expect(pixelsPerBeatOf(31, 'very-slow')).toBeCloseTo((120 * 60) / 31)
+  })
+
+  test('とてもゆっくりで ♩= 450 なら，下限ちょうど（16 px/拍）', () => {
+    expect(pixelsPerBeatOf(450, 'very-slow')).toBeCloseTo(16)
+  })
+
+  test('とてもゆっくりで ♩= 450 より速いと，下限（16 px/拍）を下回らない', () => {
+    expect(pixelsPerBeatOf(600, 'very-slow')).toBeCloseTo(16)
+  })
+
+  test('落ちる速さを選んでも，基準テンポが不正なら誤りとして投げる', () => {
+    expect(() => pixelsPerBeatOf(0, 'very-slow')).toThrow(Error)
+  })
+})
+
 describe('positionAfterDrag', () => {
   test('指を下へ動かすと先へ進む（移動量を縮尺で割った拍数）', () => {
     expect(positionAfterDrag(2, 150, 75, 16)).toBeCloseTo(4)
@@ -451,6 +572,41 @@ describe('pianoRollFrameOf: 鍵盤と縮尺', () => {
   test('縦の縮尺は，再生用データのテンポではなく渡した基準テンポで決まる', () => {
     // 再生用データのテンポは ♩= 120（150 px/拍になるはずのもの）
     expect(frameOf(fourMeasures(), { baseBpm: 240 }).pxPerBeat).toBeCloseTo(75)
+  })
+
+  test('落ちる速さを渡さないと，標準の縮尺になる（♩= 100 なら 180 px/拍）', () => {
+    expect(frameOf(fourMeasures(), { baseBpm: 100 }).pxPerBeat).toBeCloseTo(180)
+  })
+
+  test('落ちる速さに「ゆっくり」を渡すと，縮尺はその速さで決まる（♩= 100 なら 120 px/拍）', () => {
+    expect(frameOf(fourMeasures(), { baseBpm: 100, fallSpeed: 'slow' }).pxPerBeat).toBeCloseTo(120)
+  })
+
+  test('落ちる速さに「とてもゆっくり」を渡すと，縮尺はその速さで決まる（♩= 100 なら 72 px/拍）', () => {
+    expect(frameOf(fourMeasures(), { baseBpm: 100, fallSpeed: 'very-slow' }).pxPerBeat).toBeCloseTo(
+      72,
+    )
+  })
+
+  test('落ちる速さが遅いと，同じ高さの領域でも先の音の帯が見える', () => {
+    // 標準（♩= 240 で 75 px/拍）では帯の落ちる領域 750 px に 10 拍分．とてもゆっくり（30 px/拍）なら 25 拍分
+    const score = scoreOfOrder([0, 1, 2, 3, 4, 5], [note(14, 1, 60)])
+    expect(frameOf(score).bars).toHaveLength(0)
+    expect(frameOf(score, { fallSpeed: 'very-slow' }).bars).toHaveLength(1)
+  })
+
+  test('落ちる速さが遅いと，帯の位置もその縮尺で決まる（2 拍先の音の下端は鍵盤の上端から 2 × 縮尺 上）', () => {
+    const frame = frameOf(fourMeasures([note(2, 1, 60)]), { fallSpeed: 'slow' })
+    // ゆっくりで ♩= 240 なら 200 × 60 ÷ 240 = 50 px/拍
+    expect(frame.pxPerBeat).toBeCloseTo(50)
+    const bar = barOf(frame, 60)
+    expect(bar.topPx + bar.heightPx).toBeCloseTo(frame.keyboardTopPx - 2 * 50)
+  })
+
+  test('落ちる速さを選んでも，縦の縮尺は描く領域の高さに依らない', () => {
+    const full = frameOf(fourMeasures(), { heightPx: 1000, fallSpeed: 'very-slow' })
+    const half = frameOf(fourMeasures(), { heightPx: 500, fallSpeed: 'very-slow' })
+    expect(half.pxPerBeat).toBeCloseTo(full.pxPerBeat)
   })
 
   test('縦の縮尺は，描く領域の高さに依らない（半分の高さでも同じ）', () => {
