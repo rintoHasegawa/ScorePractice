@@ -218,8 +218,8 @@ REST_TYPES = {
 }
 
 
-def staff_gaps(measure: ElementTree.Element, divisions: Fraction) -> tuple[Fraction, list[dict]]:
-    """小節の中で，譜表ごとに音符も休符も無い時間を探す．(更新後の divisions, 空きの一覧) を返す．
+def staff_gaps(measure: ElementTree.Element, divisions: Fraction, staves: int) -> tuple[Fraction, int, list[dict]]:
+    """小節の中で，譜表ごとに音符も休符も無い時間を探す．(更新後の divisions, 更新後の譜表の数, 空きの一覧) を返す．
 
     空き 1 つは {staff, start, end, after, before}．after は空きの始まりでちょうど鳴り終わる音符（その和音の最後の要素），
     before は空きの終わりでちょうど鳴り始める音符（どちらも同じ譜表．無ければ None）
@@ -234,6 +234,9 @@ def staff_gaps(measure: ElementTree.Element, divisions: Fraction) -> tuple[Fract
             divisions_text = text_of(element, "divisions")
             if divisions_text:
                 divisions = Fraction(divisions_text)
+            staves_text = text_of(element, "staves")
+            if staves_text:
+                staves = int(staves_text)
         elif element.tag in ("backup", "forward"):
             amount = Fraction(text_of(element, "duration") or "0") / divisions
             cursor += amount if element.tag == "forward" else -amount
@@ -252,6 +255,9 @@ def staff_gaps(measure: ElementTree.Element, divisions: Fraction) -> tuple[Fract
             cursor += duration
             length = max(length, cursor)
             spans.setdefault(staff, []).append([onset, onset + duration, element, element])
+    # 音符も休符も 1 つも無い譜表は，小節全体を空きにする
+    for number in range(1, staves + 1):
+        spans.setdefault(str(number), [])
     gaps: list[dict] = []
     for staff, staff_spans in spans.items():
         ordered = sorted(staff_spans, key=lambda span: (span[0], span[1]))
@@ -263,7 +269,7 @@ def staff_gaps(measure: ElementTree.Element, divisions: Fraction) -> tuple[Fract
                 before = next((span[2] for span in staff_spans if span[0] == start), None)
                 gaps.append({"staff": staff, "start": covered, "end": start, "after": after, "before": before})
             covered = max(covered, end)
-    return divisions, gaps
+    return divisions, staves, gaps
 
 
 def list_gaps(path: Path) -> int:
@@ -271,8 +277,9 @@ def list_gaps(path: Path) -> int:
     count = 0
     for part in root.findall("part"):
         divisions = Fraction(1)
+        staves = 1
         for index, measure in enumerate(part.findall("measure")):
-            divisions, gaps = staff_gaps(measure, divisions)
+            divisions, staves, gaps = staff_gaps(measure, divisions, staves)
             for gap in gaps:
                 count += 1
                 print(
@@ -289,8 +296,9 @@ def fill_rests(source: Path, destination: Path) -> None:
     skipped = 0
     for part in root.findall("part"):
         divisions = Fraction(1)
+        staves = 1
         for measure in part.findall("measure"):
-            divisions, gaps = staff_gaps(measure, divisions)
+            divisions, staves, gaps = staff_gaps(measure, divisions, staves)
             for gap in gaps:
                 length = gap["end"] - gap["start"]
                 anchor = gap["after"] if gap["after"] is not None else gap["before"]
