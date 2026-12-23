@@ -380,6 +380,26 @@ test.describe('宙で終わるグリッサンドの線', () => {
     ]).toEqual([true, true])
   })
 
+  test('線の右端は，次の音符に付いた臨時記号（♯・♭・♮）の左の端より手前', async ({ page }) => {
+    // glissando-accidental.musicxml の上の段の臨時記号の並び（描かれた順）:
+    // 1 小節目 F#5 の ♯，2 小節目 Bb4 の ♭，3 小節目 F#5 の ♯・F5 の ♮．
+    // 波線は 1〜3 小節目に 1 本ずつで，次の音符はそれぞれ F#5・Bb4・F5
+    await openAndWaitLoaded(page, 'glissando-accidental.musicxml')
+    const { viewer } = practice(page)
+    await expect(viewer.locator(FLOATING_GLISSANDO)).toHaveCount(3)
+    const lines = await floatingLinesOf(viewer)
+    const accidentalLefts = await viewer
+      .locator('.vf-stavenote .vf-modifiers')
+      .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().left))
+    const nextAccidentalLefts = [accidentalLefts[0], accidentalLefts[1], accidentalLefts[3]]
+    expect(
+      lines.map((line, index) => {
+        const accidentalLeft = nextAccidentalLefts[index]
+        return accidentalLeft !== undefined && line.end.x < accidentalLeft
+      }),
+    ).toEqual([true, true, true])
+  })
+
   test('小節の最後の音符からの線の右端は，次の小節の音符より手前', async ({ page }) => {
     const { lines, heads } = await octaveShiftLines(page)
     expect(lineAt(lines, 2).end.x).toBeLessThan(headAt(heads, HEAD.m4Note).left)

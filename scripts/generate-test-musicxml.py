@@ -24,6 +24,7 @@
 - glissando.musicxml: グリッサンド（終わりの音あり・宙で終わる下行・終わりと始まりを兼ねる音・組にならない start）
 - glissando-octave-shift.musicxml: 宙で終わるグリッサンドの波線の表示（15ma の中の下行・8va の中の上行（終わりは変化記号付き）・
   記号の無い所の下行（小節の最後の音符））
+- glissando-accidental.musicxml: 宙で終わるグリッサンドの直後（4 分音符の間）に，臨時記号（♯・♭・♮）の付いた音符を置く小節
 - triplets.musicxml: 3 連符（8 分・4 分・16 分）を含む小節（再生順の小節が重複しないことの確認用）
 - melody-and-piano.musicxml: 歌（1 段）＋ピアノ（2 段）の 2 パート．メロディ（C5〜A5）・右手（C4〜B4）・左手（C3 以下）で
   音の高さと数を分け，メロディだけが鳴る位置（1 小節目）とピアノだけが鳴る位置（2 小節目）を含む
@@ -673,6 +674,24 @@ def glissando_octave_shift() -> str:
     ])
 
 
+def glissando_accidental() -> str:
+    return tech_score_xml("Glissando Accidental", 120, [
+        # 宙で終わる下行の直後に ♯ の付いた音符（E5 → B4 の次に F#5）
+        {"right": [tech_note("E5", 12, notations=glissando("start", 1, end="B4")), tech_note("F#5", 12),
+                   tech_note("G5", 24)],
+         "left": rest_left()},
+        # 宙で終わる下行の直後に ♭ の付いた音符（E5 → B4 の次に Bb4）
+        {"right": [tech_note("E5", 24, notations=glissando("start", 1, end="B4")), tech_note("Bb4", 12),
+                   tech_note("C5", 12)],
+         "left": rest_left()},
+        # 宙で終わる下行の直後に ♮ の付いた音符（同じ小節の F#5 の後の F5）
+        {"right": [tech_note("F#5", 12), tech_note("E5", 24, notations=glissando("start", 1, end="B4")),
+                   tech_note("F5", 12)],
+         "left": rest_left()},
+        {"right": [tech_note("C5", 48)], "left": rest_left(), "right_barline": FINAL_BARLINE},
+    ])
+
+
 def triplets() -> str:
     return tech_score_xml("Triplets", 120, [
         # 8 分の 3 連符を 4 拍分
@@ -798,6 +817,7 @@ def main() -> None:
         "tremolo.musicxml": tremolo_score(),
         "glissando.musicxml": glissando_score(),
         "glissando-octave-shift.musicxml": glissando_octave_shift(),
+        "glissando-accidental.musicxml": glissando_accidental(),
         "triplets.musicxml": triplets(),
         "melody-and-piano.musicxml": melody_and_piano(),
         "piano-and-melody.musicxml": piano_and_melody(),
