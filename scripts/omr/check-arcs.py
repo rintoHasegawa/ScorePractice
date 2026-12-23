@@ -662,12 +662,27 @@ def drawn_slurs(arcs: list[Arc]) -> list[Slur]:
     return slurs
 
 
+def take_stop(stops: list[Note], start: Note) -> Note | None:
+    """先に書かれていた終わりの印のうち，start より後の時刻で一番早いものを，一覧から取り出して返す"""
+
+    def moment(note: Note) -> tuple[Fraction, bool]:
+        # 装飾音は，同じ拍のふつうの音符より前に鳴る
+        return note.onset, not note.grace
+
+    stop = min((stop for stop in stops if moment(stop) > moment(start)), key=moment, default=None)
+    if stop is not None:
+        stops.remove(stop)
+    return stop
+
+
 def written_slurs(measures: list[list[Note]]) -> tuple[list[tuple[Note, Note]], list[str]]:
     """MusicXML のスラーを (始まりの音, 終わりの音) で返す．対にならない印は問題として返す"""
     pairs: list[tuple[Note, Note]] = []
     problems: list[str] = []
     waiting: dict[str, Note] = {}
     for notes in measures:
+        # 始まりより先に書かれた終わりの印（左手から右手へのスラーは，声部を戻って書かれるためこの順になる）
+        early: dict[str, list[Note]] = defaultdict(list)
         for note in sorted(notes, key=lambda note: note.order):
             marks = note.element.findall("notations/slur")
             for mark in sorted(marks, key=lambda mark: mark.get("type") != "stop"):
@@ -675,13 +690,25 @@ def written_slurs(measures: list[list[Note]]) -> tuple[list[tuple[Note, Note]], 
                 if mark.get("type") == "stop":
                     start = waiting.pop(number, None)
                     if start is None:
-                        problems.append(f"スラーの始まりが無い: {describe_note(note)}")
+                        early[number].append(note)
                     else:
                         pairs.append((start, note))
                 elif mark.get("type") == "start":
-                    if number in waiting:
-                        problems.append(f"スラーの終わりが無い: {describe_note(waiting[number])}")
+                    previous = waiting.get(number)
+                    if previous is not None:
+                        # 同じ番号の始まりが 2 つ残るので，どちらかを先に書かれた終わりと組にする
+                        if (stop := take_stop(early[number], previous)) is not None:
+                            pairs.append((previous, stop))
+                        elif (stop := take_stop(early[number], note)) is not None:
+                            pairs.append((note, stop))
+                            continue
+                        else:
+                            problems.append(f"スラーの終わりが無い: {describe_note(previous)}")
                     waiting[number] = note
+        for number, stops in early.items():
+            if number in waiting and (stop := take_stop(stops, waiting[number])) is not None:
+                pairs.append((waiting.pop(number), stop))
+            problems += [f"スラーの始まりが無い: {describe_note(stop)}" for stop in stops]
     problems += [f"スラーの終わりが無い: {describe_note(note)}" for note in waiting.values()]
     return pairs, problems
 
