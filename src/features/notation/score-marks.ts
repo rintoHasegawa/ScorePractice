@@ -61,12 +61,9 @@ const DEFAULT_NUMBER = 1
  * @returns 取り出した記号．XML として読めない・score-partwise でないときは null
  */
 export function readScoreMarks(xml: string): ScoreMarks | null {
-  const parsed = new DOMParser().parseFromString(xml, 'application/xml')
-  const root = parsed.documentElement
-  if (root.nodeName !== 'score-partwise' || parsed.getElementsByTagName('parsererror').length > 0) {
-    return null
-  }
-  const parts = childElements(root, 'part')
+  const parsed = parseScorePartwise(xml)
+  if (parsed === null) return null
+  const parts = childElements(parsed.documentElement, 'part')
   const measureCount = parts[0] === undefined ? 0 : childElements(parts[0], 'measure').length
   const swingChanges: XmlSwingChange[][] = Array.from({ length: measureCount }, () => [])
   const glissandos: XmlGlissandoMark[][] = Array.from({ length: measureCount }, () => [])
@@ -203,6 +200,19 @@ function glissandoMarkOf(
     starts,
     stopNumbers,
   }
+}
+
+/**
+ * MusicXML（score-partwise）の文字列を開く．
+ * @returns 開いた文書．XML として読めない・score-partwise でないときは null
+ */
+export function parseScorePartwise(xml: string): Document | null {
+  const parsed = new DOMParser().parseFromString(xml, 'application/xml')
+  const root = parsed.documentElement
+  if (root.nodeName !== 'score-partwise' || parsed.getElementsByTagName('parsererror').length > 0) {
+    return null
+  }
+  return parsed
 }
 
 /** 直下の子要素のうち，名前が一致するもの */

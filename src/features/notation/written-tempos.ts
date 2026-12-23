@@ -4,7 +4,12 @@
 // <sound tempo> があればそれを優先し，続く「a tempo」等の戻り先にも使うため，書き足すだけで数字どおりになる．
 import { isSameBeat, wholeNotesToBeats } from '../../domain/beats.ts'
 import { quarterBpmOf } from '../../domain/tempo.ts'
-import { QUARTERS_PER_WHOLE_NOTE, childElements, numberOf } from './score-marks.ts'
+import {
+  QUARTERS_PER_WHOLE_NOTE,
+  childElements,
+  numberOf,
+  parseScorePartwise,
+} from './score-marks.ts'
 
 /** <direction> に書かれた速度の数字 */
 interface WrittenNumber {
@@ -29,15 +34,12 @@ interface NumberOnlyDirection extends WrittenNumber {
  * @returns 書き足した文字列．書き足すものが無い・score-partwise として読めないときは，渡された文字列のまま
  */
 export function withSoundTempos(xml: string): string {
-  const parsed = new DOMParser().parseFromString(xml, 'application/xml')
-  const root = parsed.documentElement
-  if (root.nodeName !== 'score-partwise' || parsed.getElementsByTagName('parsererror').length > 0) {
-    return xml
-  }
+  const parsed = parseScorePartwise(xml)
+  if (parsed === null) return xml
   const numberOnly: NumberOnlyDirection[] = []
   /** <sound tempo> のある位置 */
   const soundTempos: { measureIndex: number; beat: number }[] = []
-  for (const part of childElements(root, 'part')) {
+  for (const part of childElements(parsed.documentElement, 'part')) {
     let divisions = 1
     childElements(part, 'measure').forEach((measure, measureIndex) => {
       /** 小節の頭からの位置（<divisions> の単位） */
