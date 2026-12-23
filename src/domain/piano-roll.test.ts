@@ -19,19 +19,23 @@ import {
   pixelsPerBeatOf,
   positionAfterDrag,
   rollPositionOfStep,
+  rollScrollTargetOf,
   rollSeekTargetOf,
+  wheelDeltaPxOf,
   wrapLivePosition,
 } from './piano-roll.ts'
 import type { NoteBar, PianoRollFrame, PianoRollFrameInput } from './piano-roll.ts'
 import type { CursorStep, Hand, MeasureInfo, NoteEvent, PlaybackScore } from './playback-score.ts'
 
-// 落ちる音符の表示（SPEC_01「落ちる音符の表示」「指での位置の移動」，SPEC_02「落ちる音符の表示（練習モード）」）の計算を確かめる．
+// 落ちる音符の表示（SPEC_01「落ちる音符の表示」「指・ホイールでの位置の移動」，SPEC_02「落ちる音符の表示（練習モード）」）の計算を確かめる．
 // - 表示する並びは，ループなしなら読み込んだ再生用データ，ループ中はループ用の再生用データ（範囲の頭 = 0 拍）
 // - 位置 t の音の帯の下端は，鍵盤の上端から (t − 再生位置) × 縮尺 だけ上（帯の下端が鍵盤に届いた瞬間が鳴り始め）
 // - 縦の縮尺は，基準テンポ（100%）で，選んだ落ちる速さ（標準 300・ゆっくり 200・とてもゆっくり 120 px/秒）で落ちるように決める
 //   （領域の高さに依らない．1 拍あたり 16〜240 px）．保存されていない・知らない落ちる速さは標準
 // - 小節番号は楽譜に書かれる番号（弱起は 0）
+// - 帯の高さは 音の長さ × 縮尺 からすき間 2.5 px を引いたもの（最小 3 px）で，白鍵・黒鍵や前後の音では変えない
 // - ドラッグは指を下へ動かすと先へ進み，離すと一番近い小節の頭に吸い付く．ループ中は範囲の中だけで動く
+// - ホイールも同じく小節の頭に移す．少しだけ回しても，回した向きの隣の小節の頭までは進む
 
 /** 1 小節の長さ（4/4 拍子） */
 const MEASURE_BEATS = 4
@@ -530,6 +534,125 @@ describe('rollSeekTargetOf', () => {
   })
 })
 
+describe('rollScrollTargetOf', () => {
+  /** 4 小節（頭は 0・4・8・12 拍．小節 i の頭は steps[2i]） */
+  const timeline = pianoRollTimelineOf(fourMeasures(), null)
+
+  test('小節の頭から先へ少しだけ動かすと，次の小節の頭に移す', () => {
+    expect(rollScrollTargetOf(timeline, 4, 4.3)).toEqual({ stepIndex: 4, positionBeats: 8 })
+  })
+
+  test('小節の頭から前へ少しだけ動かすと，前の小節の頭に移す', () => {
+    expect(rollScrollTargetOf(timeline, 8, 7.7)).toEqual({ stepIndex: 2, positionBeats: 4 })
+  })
+
+  test('小節の前半から先へ少しだけ動かすと，次の小節の頭に移す（今の小節の頭へ戻さない）', () => {
+    expect(rollScrollTargetOf(timeline, 5, 5.3)).toEqual({ stepIndex: 4, positionBeats: 8 })
+  })
+
+  test('小節の途中から前へ少しだけ動かすと，その小節の頭に移す', () => {
+    expect(rollScrollTargetOf(timeline, 5, 4.7)).toEqual({ stepIndex: 2, positionBeats: 4 })
+  })
+
+  test('小節の後半から前へ少しだけ動かすと，その小節の頭に移す（次の小節の頭へ進めない）', () => {
+    expect(rollScrollTargetOf(timeline, 7.5, 7.2)).toEqual({ stepIndex: 2, positionBeats: 4 })
+  })
+
+  test('小節をまたいで先へ大きく動かすと，一番近い小節の頭に移す', () => {
+    expect(rollScrollTargetOf(timeline, 0, 7)).toEqual({ stepIndex: 4, positionBeats: 8 })
+    expect(rollScrollTargetOf(timeline, 0, 9)).toEqual({ stepIndex: 4, positionBeats: 8 })
+  })
+
+  test('小節をまたいで前へ大きく動かすと，一番近い小節の頭に移す', () => {
+    expect(rollScrollTargetOf(timeline, 12, 5)).toEqual({ stepIndex: 2, positionBeats: 4 })
+    expect(rollScrollTargetOf(timeline, 12, 3)).toEqual({ stepIndex: 2, positionBeats: 4 })
+  })
+
+  test('動かし始めの位置に戻したときは，一番近い小節の頭', () => {
+    expect(rollScrollTargetOf(timeline, 4, 4)).toEqual({ stepIndex: 2, positionBeats: 4 })
+  })
+
+  test('曲の頭で前へ動かしても，曲の頭にとどまる', () => {
+    expect(rollScrollTargetOf(timeline, 0, 0)).toEqual({ stepIndex: 0, positionBeats: 0 })
+    expect(rollScrollTargetOf(timeline, 1, 0)).toEqual({ stepIndex: 0, positionBeats: 0 })
+  })
+
+  test('最後の小節の頭で先へ動かしても，最後の小節の頭にとどまる', () => {
+    expect(rollScrollTargetOf(timeline, 12, 12.5)).toEqual({ stepIndex: 6, positionBeats: 12 })
+    expect(rollScrollTargetOf(timeline, 12, 16)).toEqual({ stepIndex: 6, positionBeats: 12 })
+  })
+
+  test('ループ中は，範囲の中の隣の小節の頭に移し，元の steps の添字を返す', () => {
+    const loop = pianoRollTimelineOf(fourMeasures(), { start: 1, end: 2 })
+    expect(rollScrollTargetOf(loop, 0, 0.5)).toEqual({ stepIndex: 4, positionBeats: 4 })
+    expect(rollScrollTargetOf(loop, 4, 3.5)).toEqual({ stepIndex: 2, positionBeats: 0 })
+  })
+
+  test('ループ中は，範囲の終わりより先・頭より前へは動かない', () => {
+    const loop = pianoRollTimelineOf(fourMeasures(), { start: 1, end: 2 })
+    expect(rollScrollTargetOf(loop, 4, 8)).toEqual({ stepIndex: 4, positionBeats: 4 })
+    expect(rollScrollTargetOf(loop, 0, 0)).toEqual({ stepIndex: 2, positionBeats: 0 })
+  })
+
+  test('弱起の曲では，短い最初の小節と次の小節の頭の間も 1 つずつ移る', () => {
+    // 弱起 1 拍 → 4 拍の小節 2 つ（頭は 0・1・5 拍）
+    const pickup: PlaybackScore = {
+      notes: [],
+      measures: [measureAt(0, 0, 1), measureAt(1, 1), measureAt(2, 5)],
+      steps: [
+        { time: 0, measureIndex: 0 },
+        { time: 1, measureIndex: 1 },
+        { time: 5, measureIndex: 2 },
+      ],
+      tempos: [{ time: 0, bpm: 120 }],
+    }
+    const pickupTimeline = pianoRollTimelineOf(pickup, null)
+    expect(rollScrollTargetOf(pickupTimeline, 0, 0.2)).toEqual({ stepIndex: 1, positionBeats: 1 })
+    expect(rollScrollTargetOf(pickupTimeline, 1, 1.2)).toEqual({ stepIndex: 2, positionBeats: 5 })
+    expect(rollScrollTargetOf(pickupTimeline, 1, 0.8)).toEqual({ stepIndex: 0, positionBeats: 0 })
+  })
+
+  test('繰り返しのある曲では，鳴る順で隣の小節に移す', () => {
+    // 再生順 0,1,2,1,2,3．1 度目の小節 2（8 拍）の次は，2 度目の小節 1（12 拍 = steps[6]）
+    const repeated = pianoRollTimelineOf(scoreOfOrder([0, 1, 2, 1, 2, 3]), null)
+    expect(rollScrollTargetOf(repeated, 8, 8.3)).toEqual({ stepIndex: 6, positionBeats: 12 })
+  })
+
+  test('隣の小節に止まる位置が無ければ，回した向きのその先の小節に移す', () => {
+    const score: PlaybackScore = {
+      ...fourMeasures(),
+      steps: [
+        { time: 0, measureIndex: 0 },
+        { time: 8, measureIndex: 2 },
+      ],
+    }
+    const sparse = pianoRollTimelineOf(score, null)
+    expect(rollScrollTargetOf(sparse, 0, 0.3)).toEqual({ stepIndex: 1, positionBeats: 8 })
+    expect(rollScrollTargetOf(sparse, 8, 7.7)).toEqual({ stepIndex: 0, positionBeats: 0 })
+  })
+
+  test('小節が無ければ null', () => {
+    expect(rollScrollTargetOf(pianoRollTimelineOf(scoreOfOrder([]), null), 0, 1)).toBeNull()
+  })
+})
+
+describe('wheelDeltaPxOf', () => {
+  test('px の単位なら，そのまま（向きも変えない）', () => {
+    expect(wheelDeltaPxOf(100, 0, 800)).toBe(100)
+    expect(wheelDeltaPxOf(-4.5, 0, 800)).toBe(-4.5)
+  })
+
+  test('行の単位なら，3 行（1 目盛り）で約 100 px', () => {
+    expect(wheelDeltaPxOf(3, 1, 800)).toBeCloseTo(100)
+    expect(wheelDeltaPxOf(-3, 1, 800)).toBeCloseTo(-100)
+  })
+
+  test('ページの単位なら，領域の高さの分', () => {
+    expect(wheelDeltaPxOf(1, 2, 800)).toBe(800)
+    expect(wheelDeltaPxOf(-2, 2, 800)).toBe(-1600)
+  })
+})
+
 describe('isNoteSoundingAt', () => {
   const sounding = note(2, 1, 60)
 
@@ -689,6 +812,48 @@ describe('pianoRollFrameOf: 帯の位置と長さ', () => {
     const bar = barOf(frameOf(fourMeasures([note(1, 2, 65)])), 65)
     expect(bar.heightPx).toBeLessThanOrEqual(150)
     expect(bar.heightPx).toBeGreaterThan(147)
+  })
+
+  test('帯の縦の長さは，音の長さ × 縮尺 からすき間 2.5 px を引いた長さ', () => {
+    // 16 分音符（0.25 拍）= 18.75 px．帯の幅まで伸ばしたりしない
+    expect(barOf(frameOf(fourMeasures([note(1, 0.25, 65)])), 65).heightPx).toBeCloseTo(16.25)
+    expect(barOf(frameOf(fourMeasures([note(1, 2, 65)])), 65).heightPx).toBeCloseTo(147.5)
+  })
+
+  test('同じ長さの音の帯は，白鍵でも黒鍵でも同じ高さ', () => {
+    for (const duration of [0.125, 0.25, 1, 3]) {
+      const frame = frameOf(fourMeasures([note(1, duration, 60), note(1, duration, 61)]))
+      expect(barOf(frame, 61).heightPx).toBeCloseTo(barOf(frame, 60).heightPx)
+    }
+  })
+
+  test('帯の高さは，前後にすぐ続く音があっても変わらない', () => {
+    const alone = frameOf(fourMeasures([note(1, 0.25, 60)]))
+    const packed = frameOf(
+      fourMeasures([note(0.75, 0.25, 61), note(1, 0.25, 60), note(1.25, 0.25, 62)]),
+    )
+    expect(barOf(packed, 60).heightPx).toBeCloseTo(barOf(alone, 60).heightPx)
+  })
+
+  test('続けて弾く短い音の帯は，縦に重ならない（白鍵と黒鍵の間も）', () => {
+    const frame = frameOf(
+      fourMeasures([note(1, 0.125, 60), note(1.125, 0.125, 61), note(1.25, 0.125, 62)]),
+    )
+    const [first, second, third] = [barOf(frame, 60), barOf(frame, 61), barOf(frame, 62)]
+    expect(second.topPx + second.heightPx).toBeLessThan(first.topPx)
+    expect(third.topPx + third.heightPx).toBeLessThan(second.topPx)
+  })
+
+  test('とても短い音の帯も，高さは 3 px を下回らず，下端は鳴り始めの位置のまま', () => {
+    const bar = barOf(frameOf(fourMeasures([note(1, 0.01, 60)])), 60)
+    expect(bar.heightPx).toBeCloseTo(3)
+    expect(bar.topPx + bar.heightPx).toBeCloseTo(750 - 75)
+  })
+
+  test('帯には，黒鍵の音かが付く', () => {
+    const frame = frameOf(fourMeasures([60, 61, 64, 65, 66, 70].map((midi) => note(0, 1, midi))))
+    const blackMidis = frame.bars.filter((bar) => bar.isBlack).map((bar) => bar.midi)
+    expect(blackMidis.sort((a, b) => a - b)).toEqual([61, 66, 70])
   })
 
   test('帯の横の位置と幅は，同じ高さの鍵の帯の範囲と同じ', () => {

@@ -1,12 +1,18 @@
 // 落ちる音符の表示の計算（SPEC_01「落ちる音符の表示」，SPEC_02「落ちる音符の表示」）．
 // 表示する並び（ループ中はループ用の再生用データ），再生位置（拍数），縦の縮尺，画面に出す帯・小節線・拍の線の位置，
-// 今鳴っている音，指のドラッグでの位置の移動と小節の頭への吸い付けを求める．位置は描く領域の左上からの px．
-import { BEAT_EPSILON } from './beats.ts'
+// 今鳴っている音，指のドラッグ・ホイールでの位置の移動と小節の頭への吸い付けを求める．位置は描く領域の左上からの px．
+import { BEAT_EPSILON, isSameBeat } from './beats.ts'
 import { buildLoopPlayback, loopStepIndexOf } from './loop-playback.ts'
 import type { LoopPlayback } from './loop-playback.ts'
 import type { LoopRange } from './loop-range.ts'
 import { isPickupMeasure, measureClicks } from './metronome.ts'
-import { keyboardHeightOf, noteSpanOf, pianoKeysOf, whiteKeyCountOf } from './piano-keyboard.ts'
+import {
+  isBlackKey,
+  keyboardHeightOf,
+  noteSpanOf,
+  pianoKeysOf,
+  whiteKeyCountOf,
+} from './piano-keyboard.ts'
 import type { KeyboardRange, PianoKeyRect } from './piano-keyboard.ts'
 import type { Hand, MeasureInfo, NoteEvent, PlaybackScore } from './playback-score.ts'
 import { scoreEndTime } from './playback-timeline.ts'
@@ -58,8 +64,15 @@ export const MAX_PX_PER_BEAT = 240
 /** 帯の最小の高さ（px．とても短い音も見えるようにする） */
 const MIN_BAR_HEIGHT_PX = 3
 
-/** 帯の上端を縮める量（px．同じ高さの音が続くとき，帯の切れ目を見せる） */
-const BAR_GAP_PX = 1
+/** 帯の上端を縮める量（px．同じ高さの音が続くとき，帯の切れ目を見せる．下端 = 鳴り始めは動かさない） */
+const BAR_GAP_PX = 2.5
+
+/** ホイールの 1 行分の移動量（px．行の単位で知らせるブラウザのため．3 行で 1 目盛りの約 100 px になる） */
+const WHEEL_LINE_PX = 100 / 3
+
+/** ホイールの移動量の単位（WheelEvent.deltaMode の値） */
+const WHEEL_DELTA_MODE_LINE = 1
+const WHEEL_DELTA_MODE_PAGE = 2
 
 /** 表示する並び．ループ中は，ループ用の再生用データ（範囲の頭 = 0 拍）を表示する（鳴る順のとおりに見せるため） */
 export interface PianoRollTimeline {
@@ -162,6 +175,17 @@ export function positionAfterDrag(
   return Math.min(Math.max(0, endBeats), Math.max(0, startBeats + deltaYPx / pxPerBeat))
 }
 
+/**
+ * ホイールの縦の移動量を px に直す（ブラウザによって行・ページの単位で知らせるため）
+ * @param deltaMode WheelEvent.deltaMode（0 = px，1 = 行，2 = ページ）
+ * @param pageHeightPx 1 ページとみなす高さ（描く領域の高さ）
+ */
+export function wheelDeltaPxOf(deltaY: number, deltaMode: number, pageHeightPx: number): number {
+  if (deltaMode === WHEEL_DELTA_MODE_LINE) return deltaY * WHEEL_LINE_PX
+  if (deltaMode === WHEEL_DELTA_MODE_PAGE) return deltaY * pageHeightPx
+  return deltaY
+}
+
 /** 位置（拍数）に一番近い小節の頭の，小節の添字．同じ近さなら前の小節．小節が無ければ null */
 export function nearestMeasureIndex(
   measures: readonly MeasureInfo[],
@@ -179,7 +203,7 @@ export function nearestMeasureIndex(
   return found
 }
 
-/** ドラッグを終えたときに移る先 */
+/** ドラッグ・ホイールで移る先 */
 export interface RollSeekTarget {
   /** 再生エンジンに渡す再生位置（読み込んだ楽譜の steps の添字） */
   stepIndex: number
@@ -197,7 +221,44 @@ export function rollSeekTargetOf(
   beats: number,
 ): RollSeekTarget | null {
   const measureIndex = nearestMeasureIndex(timeline.score.measures, beats)
-  if (measureIndex === null) return null
+  return measureIndex === null ? null : seekTargetOfMeasure(timeline, measureIndex)
+}
+
+/**
+ * ホイールで動かした位置から，移り先の小節の頭を求める．一番近い小節の頭にするが，それが動かし始めの位置から見て
+ * 回した向きに進んでいなければ，その向きの隣の小節の頭にする（1 目盛りの量は 1 小節より小さく，一番近い頭では
+ * 元に戻ってしまうため）．その向きに小節の頭がもう無ければ，曲（ループ中は範囲）の端の小節の頭にする．
+ * 止まる位置が無ければ null
+ * @param startBeats 動かし始めの位置（表示する並びの拍数）
+ * @param beats 動かした後の位置（表示する並びの拍数）
+ */
+export function rollScrollTargetOf(
+  timeline: PianoRollTimeline,
+  startBeats: number,
+  beats: number,
+): RollSeekTarget | null {
+  const nearestTarget = rollSeekTargetOf(timeline, beats)
+  const nearestIndex = nearestMeasureIndex(timeline.score.measures, beats)
+  if (nearestIndex === null || isSameBeat(startBeats, beats)) return nearestTarget
+  const direction = beats > startBeats ? 1 : -1
+  const hasAdvanced = (target: RollSeekTarget | null) =>
+    target !== null && (target.positionBeats - startBeats) * direction > BEAT_EPSILON
+  let target = nearestTarget
+  for (
+    let index = nearestIndex + direction;
+    !hasAdvanced(target) && index >= 0 && index < timeline.score.measures.length;
+    index += direction
+  ) {
+    target = seekTargetOfMeasure(timeline, index) ?? target
+  }
+  return target
+}
+
+/** 小節（表示する並びの measures の添字）の頭の移り先．その小節以降に止まる位置が無ければ null */
+function seekTargetOfMeasure(
+  timeline: PianoRollTimeline,
+  measureIndex: number,
+): RollSeekTarget | null {
   const steps = timeline.score.steps
   const index = steps.findIndex((step) => step.measureIndex >= measureIndex)
   const step = steps[index]
@@ -217,6 +278,8 @@ export interface NoteBar {
   /** 表示する並びの notes の添字 */
   noteIndex: number
   midi: number
+  /** 黒鍵の音か（白鍵の音より濃い色で描く） */
+  isBlack: boolean
   hand: Hand
   /** 再生で鳴らす側か（false なら自分が弾く側．手の切り替えで鳴らさない側） */
   isAudible: boolean
@@ -229,6 +292,7 @@ export interface NoteBar {
   leftPx: number
   topPx: number
   widthPx: number
+  /** 描く高さ（音の長さの分から，続く音とのすき間を除いたもの） */
   heightPx: number
 }
 
@@ -367,6 +431,7 @@ export function pianoRollFrameOf(input: PianoRollFrameInput): PianoRollFrame {
       const bar: NoteBar = {
         noteIndex,
         midi: note.midi,
+        isBlack: isBlackKey(note.midi),
         hand: note.hand,
         isAudible,
         isSounding: cycle === 0 && isNoteSoundingAt(note, positionBeats),

@@ -17,7 +17,7 @@ import {
 } from './helpers/library.ts'
 import { configure, loopParts, requireLoopRecord, setLoop } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
-import { openPractice, practiceParts, requireRecord } from './helpers/playback.ts'
+import { openPractice, practiceParts, requireRecord, viewerScrollOf } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
 import {
   PLAYING_TIMEOUT_MS,
@@ -25,17 +25,20 @@ import {
   scoreOf,
   settingsParts,
   tapMeasure,
+  waitForScrollToSettle,
   waitForStep,
+  waitUntilPlaying,
 } from './helpers/practice.ts'
 import { boxOf, openTouchSession } from './helpers/touch.ts'
 import type { TouchPoint } from './helpers/touch.ts'
 
-// 練習モードの表示の切り替えと落ちる音符の表示（SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示」「指での位置の移動」，
+// 練習モードの表示の切り替えと落ちる音符の表示（SPEC_01「練習モードの表示の切り替え」「落ちる音符の表示」「指・ホイールでの位置の移動」，
 // SPEC_02「落ちる音符の表示（練習モード）」）を確かめる．
 // - 表示は設定画面の「表示」で 楽譜（既定）／落ちる音符／半々 から選ぶ．曲ごとに保存し，開き直し・再読み込みで戻る
 // - 表示を切り替えても，再生・再生位置・ループは変わらない
 // - 再生中は帯が再生の時計に合わせて動き，鳴っている音の鍵に色が付く．テンポの割合で落ちる速さが変わる
-// - 止まっている間は指の上下のドラッグで再生位置が動き，離すと小節の頭に吸い付く．再生中のドラッグは無視する
+// - 指の上下のドラッグで再生位置が動き，離すと小節の頭に吸い付く．再生中・カウント中は，6 px 動いたら一時停止してから動く
+// - ホイールでも同じように動く（上へ回すと先へ）．少しだけ回しても，回した向きの隣の小節の頭までは進む
 // - 描いた内容は，開発サーバーでだけ置かれる window.__scorePracticePianoRoll.snapshot() で読む（色や形は確かめない）
 // - 鳴らした音は window.__scorePracticePlayback の記録で確かめる
 // - 落ちる速さは設定画面で 標準（既定）／ゆっくり／とてもゆっくり から選び，縦の縮尺が変わる．アプリ全体の設定として端末ごとに保存する
@@ -85,6 +88,12 @@ const DRAG_MOVE_STEPS = 8
 
 /** 指を離す前に待つ時間（ミリ秒．最後の移動が届いてから離す） */
 const DRAG_RELEASE_WAIT_MS = 50
+
+/** 位置が動き始める量（6 px）を少し超える，指の動き（px） */
+const DRAG_BEGIN_PX = 10
+
+/** ホイールの 1 目盛りの量（px） */
+const WHEEL_NOTCH_PX = 100
 
 /** 縦向き・横向きの画面の大きさ */
 const PORTRAIT = { width: 800, height: 1280 }
@@ -201,18 +210,28 @@ async function rollPoint(roll: Locator, ratio: number): Promise<TouchPoint> {
   return { x: box.x + box.width / 2, y: box.y + box.height * ratio }
 }
 
-/** 指を from に置いて to まで動かす（まだ離さない） */
-async function touchAndMove(session: CDPSession, from: TouchPoint, to: TouchPoint): Promise<void> {
+/** 指を置く */
+async function touchStart(session: CDPSession, point: TouchPoint): Promise<void> {
   await session.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
-    touchPoints: [{ x: from.x, y: from.y, id: 1 }],
+    touchPoints: [{ x: point.x, y: point.y, id: 1 }],
   })
+}
+
+/** 置いた指を動かす（1 段階） */
+async function touchMove(session: CDPSession, point: TouchPoint): Promise<void> {
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ x: point.x, y: point.y, id: 1 }],
+  })
+}
+
+/** 指を from に置いて to まで動かす（まだ離さない） */
+async function touchAndMove(session: CDPSession, from: TouchPoint, to: TouchPoint): Promise<void> {
+  await touchStart(session, from)
   for (let step = 1; step <= DRAG_MOVE_STEPS; step++) {
     const t = step / DRAG_MOVE_STEPS
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, id: 1 }],
-    })
+    await touchMove(session, { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })
   }
 }
 
@@ -231,6 +250,23 @@ async function drag(
 ): Promise<void> {
   await touchAndMove(session, from, to)
   await release(page, session)
+}
+
+/** マウスを落ちる音符の領域に置き，ホイールを deltaY（px．上へ回すと負）だけ回す */
+async function wheelOver(page: Page, roll: Locator, deltaY: number): Promise<void> {
+  const point = await rollPoint(roll, 0.4)
+  await page.mouse.move(point.x, point.y)
+  await page.mouse.wheel(0, deltaY)
+}
+
+/** 長い楽譜を落ちる音符の表示で開き，カウントなしで再生して，少し進むまで待つ */
+async function playLong(page: Page): Promise<PracticeParts> {
+  const parts = await openPractice(page, LONG_XML)
+  await configure(page, { isCountInEnabled: false })
+  await selectView(page, parts, 'roll')
+  await play(parts)
+  await waitForStep(parts, 4)
+  return parts
 }
 
 /** 楽譜の，その小節（再生順の添字）で最初にカーソルが止まる位置（steps の添字） */
@@ -896,23 +932,104 @@ test.describe('指での位置の移動', () => {
     await expectState(parts, 'paused')
   })
 
-  test('再生中のドラッグは無視され，再生が続く', async ({ page }) => {
-    const parts = await openPractice(page, LONG_XML)
-    await configure(page, { isCountInEnabled: false })
-    await selectView(page, parts, 'roll')
-    await play(parts)
-    await waitForStep(parts, 4)
+  test('再生中にドラッグすると，その場で一時停止し，そこから指に付いて動く', async ({ page }) => {
+    const parts = await playLong(page)
     const { roll } = rollParts(page)
-    const before = await positionOf(roll)
     const pxPerBeat = (await snapshotOf(page)).pxPerBeat
     const session = await openTouchSession(page)
-    // 上へ大きく動かす（効いていれば曲の頭へ戻る）
-    const from = await rollPoint(roll, 0.8)
-    await drag(page, session, from, { x: from.x, y: from.y - 6 * pxPerBeat })
+    const from = await rollPoint(roll, 0.2)
+    await touchStart(session, from)
+    const before = (await snapshotOf(page)).positionBeats
+    const begin = { x: from.x, y: from.y + DRAG_BEGIN_PX }
+    await touchMove(session, begin)
+    await expectState(parts, 'paused')
+    const paused = (await snapshotOf(page)).positionBeats
+    // 帯が跳ばない（指を置いてから一時停止するまでに進んだ分だけ．♩= 120 なので 1 秒で 2 拍）
+    expect(paused).toBeGreaterThanOrEqual(before)
+    expect(paused).toBeLessThan(before + 2)
     await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    expect((await snapshotOf(page)).positionBeats).toBeCloseTo(paused)
+    // 一時停止した時点の位置と指の位置を起点に，動かした分だけ進む・戻る
+    await touchMove(session, { x: from.x, y: begin.y + 1.5 * pxPerBeat })
+    await expect.poll(() => positionOf(roll)).toBeCloseTo(paused + 1.5, 1)
+    await touchMove(session, { x: from.x, y: begin.y + 0.5 * pxPerBeat })
+    await expect.poll(() => positionOf(roll)).toBeCloseTo(paused + 0.5, 1)
+    await release(page, session)
+  })
+
+  test('再生中のドラッグを終えると，小節の頭で一時停止のままで，「再生」でそこから始まる', async ({
+    page,
+  }) => {
+    const parts = await playLong(page)
+    const score = scoreOf(await requireRecord(page))
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.1)
+    await touchAndMove(session, from, { x: from.x, y: from.y + 5 * pxPerBeat })
+    await expectState(parts, 'paused')
+    await page.waitForTimeout(DRAG_RELEASE_WAIT_MS)
+    const released = (await snapshotOf(page)).positionBeats
+    await release(page, session)
+    // long-score はすべて 4 拍の小節
+    const measure = Math.round(released / 4)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(measure * 4))
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expectState(parts, 'paused')
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(measure * 4))
+    await play(parts)
+    const { starts } = await requireRecord(page)
+    expect(starts).toHaveLength(2)
+    expect(starts[1]?.stepIndex).toBe(firstStepOfMeasure(score, measure))
+  })
+
+  test('再生中に触れただけ（6 px 未満）では，再生が続き位置も変わらない', async ({ page }) => {
+    const parts = await playLong(page)
+    const { roll } = rollParts(page)
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.3)
+    const sampling = samplePositions(page, 1500)
+    await drag(page, session, from, { x: from.x, y: from.y + 4 })
+    const samples = await sampling
     await expectState(parts, 'playing')
-    expect(await positionOf(roll)).toBeGreaterThan(before)
+    expectRateNear(rateOf(samples), LONG_BPM / 60)
     expect((await requireRecord(page)).starts).toHaveLength(1)
+  })
+
+  test('カウント中にドラッグすると，カウントをやめて位置が動き，一時停止のままになる', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.1)
+    await parts.playButton.click()
+    await expectState(parts, 'counting')
+    // 6 px を超えた所（1 段階目）が起点になるので，動くのは残りの 7 段階分（約 4 拍）
+    await drag(page, session, from, { x: from.x, y: from.y + 4.6 * pxPerBeat })
+    await expectState(parts, 'paused')
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    // カウント（♩= 100 の 4 拍 = 2.4 秒）が済む時間を過ぎても始まらない
+    await page.waitForTimeout(3000)
+    await expectState(parts, 'paused')
+    expect((await requireRecord(page)).notes).toHaveLength(0)
+  })
+
+  test('カウント中に触れただけ（6 px 未満）では，カウントが続いて再生が始まる', async ({
+    page,
+  }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.3)
+    await parts.playButton.click()
+    await expectState(parts, 'counting')
+    await drag(page, session, from, { x: from.x, y: from.y + 4 })
+    await waitUntilPlaying(parts)
+    expect((await requireRecord(page)).starts[0]?.startBeat).toBeCloseTo(0)
   })
 
   test('ループ中は，範囲より先へドラッグしても範囲の最後の小節にとどまる', async ({ page }) => {
@@ -965,6 +1082,231 @@ test.describe('指での位置の移動', () => {
     await drag(page, session, from, to)
     await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
     await expect(parts.mode).toHaveAttribute('data-source-measure', '1')
+  })
+})
+
+test.describe('ホイールでの位置の移動', () => {
+  test('少しだけ上へ回すと次の小節の頭へ，下へ回すと前の小節の頭へ移る', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const score = await extractPlaybackScore(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    // 1 目盛りは 1 小節（180 px/拍 × 4 拍）の半分より小さい
+    expect((await snapshotOf(page)).pxPerBeat * 2).toBeGreaterThan(WHEEL_NOTCH_PX)
+    await wheelOver(page, roll, -WHEEL_NOTCH_PX)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    await expect(parts.mode).toHaveAttribute(
+      'data-step-index',
+      String(firstStepOfMeasure(score, 1)),
+    )
+    // 位置を移すだけで，再生は始めない
+    await expectState(parts, 'paused')
+    await wheelOver(page, roll, -WHEEL_NOTCH_PX)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(8))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+    await wheelOver(page, roll, WHEEL_NOTCH_PX)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '1')
+  })
+
+  test('回している間は帯が回した分だけ動き，止めると小節の頭に吸い付く', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    // 続けて回す間の位置を，回すたびにページの中で読む（落ち着くまでの時間に左右されないように）
+    const positions = await roll.evaluate((element, deltaY) => {
+      const read = () => window.__scorePracticePianoRoll?.snapshot()?.positionBeats ?? Number.NaN
+      return Array.from({ length: 3 }, () => {
+        element.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }))
+        return read()
+      })
+    }, -WHEEL_NOTCH_PX)
+    for (const [index, beats] of positions.entries()) {
+      expect(beats).toBeCloseTo(((index + 1) * WHEEL_NOTCH_PX) / pxPerBeat)
+    }
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+  })
+
+  test('小節をまたいで大きく回すと，一番近い小節の頭に移る', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    await wheelOver(page, roll, -8.6 * pxPerBeat)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(8))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+  })
+
+  test('曲の頭・最後の小節では，そこで止まる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    await wheelOver(page, roll, WHEEL_NOTCH_PX)
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(0))
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    // 4 小節（16 拍）より長く回す
+    await wheelOver(page, roll, -20 * pxPerBeat)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(12))
+    await wheelOver(page, roll, -WHEEL_NOTCH_PX)
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(12))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '3')
+  })
+
+  test('6 px 未満しか回さなければ，位置は変わらない', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    await wheelOver(page, roll, -4)
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(0))
+    await expectState(parts, 'stopped')
+  })
+
+  test('Ctrl を押しながらのホイール（画面の拡大）では，位置は変わらない', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    await page.keyboard.down('Control')
+    await wheelOver(page, roll, -WHEEL_NOTCH_PX)
+    await page.keyboard.up('Control')
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(0))
+    await expectState(parts, 'stopped')
+  })
+
+  test('再生中に回すと，一時停止して次の小節の頭に移り，「再生」でそこから始まる', async ({
+    page,
+  }) => {
+    const parts = await playLong(page)
+    const score = scoreOf(await requireRecord(page))
+    const { roll } = rollParts(page)
+    const before = (await snapshotOf(page)).positionBeats
+    await wheelOver(page, roll, -WHEEL_NOTCH_PX)
+    await expectState(parts, 'paused')
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expectState(parts, 'paused')
+    const after = await positionOf(roll)
+    expect(after % 4).toBeCloseTo(0)
+    // 隣の小節の頭（回すまでに進む分があるので，2 小節より先には行かない）
+    expect(after).toBeGreaterThan(before)
+    expect(after).toBeLessThanOrEqual(before + 8)
+    await play(parts)
+    const { starts } = await requireRecord(page)
+    expect(starts).toHaveLength(2)
+    expect(starts[1]?.stepIndex).toBe(firstStepOfMeasure(score, after / 4))
+  })
+
+  test('再生中に 6 px 未満しか回さなければ，再生が続く', async ({ page }) => {
+    const parts = await playLong(page)
+    const { roll } = rollParts(page)
+    const before = await positionOf(roll)
+    await wheelOver(page, roll, 4)
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expectState(parts, 'playing')
+    expect(await positionOf(roll)).toBeGreaterThan(before)
+    expect((await requireRecord(page)).starts).toHaveLength(1)
+  })
+
+  test('カウント中に回すと，カウントをやめて次の小節の頭で一時停止する', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    await parts.playButton.click()
+    await expectState(parts, 'counting')
+    await wheelOver(page, roll, -WHEEL_NOTCH_PX)
+    await expectState(parts, 'paused')
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    // カウント（♩= 100 の 4 拍 = 2.4 秒）が済む時間を過ぎても始まらない
+    await page.waitForTimeout(3000)
+    await expectState(parts, 'paused')
+    expect((await requireRecord(page)).notes).toHaveLength(0)
+  })
+
+  test('落ち着く前に「再生」を押しても，移り先の小節の頭から始まる', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    const score = await extractPlaybackScore(page, BASIC_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    const button = await parts.playButton.elementHandle()
+    // 回した直後（同じ処理の中）に押す
+    await rollParts(page).roll.evaluate(
+      (element, { deltaY, button }) => {
+        element.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }))
+        ;(button as HTMLElement).click()
+      },
+      { deltaY: -WHEEL_NOTCH_PX, button },
+    )
+    await waitUntilPlaying(parts)
+    const { starts } = await requireRecord(page)
+    expect(starts).toHaveLength(1)
+    expect(starts[0]?.stepIndex).toBe(firstStepOfMeasure(score, 1))
+    expect(starts[0]?.startBeat).toBeCloseTo(4)
+  })
+
+  test('ループ中は，範囲の中だけで動く', async ({ page }) => {
+    const parts = await openPractice(page, BASIC_XML)
+    await setLoop(page, parts, 1, 2)
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    await wheelOver(page, roll, -WHEEL_NOTCH_PX)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    await wheelOver(page, roll, -10 * pxPerBeat)
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(4))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '2')
+    await wheelOver(page, roll, 10 * pxPerBeat)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(0))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '1')
+  })
+
+  test('半々の表示でも動き，楽譜はカーソルの段が見える所までスクロールする', async ({ page }) => {
+    const parts = await openPractice(page, LONG_XML)
+    await selectView(page, parts, 'split')
+    const { roll } = rollParts(page)
+    expect((await viewerScrollOf(parts.viewer)).scrollTop).toBe(0)
+    // 60 小節先まで回す
+    await wheelOver(page, roll, -240 * PX_PER_BEAT_AT_120)
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(240))
+    await expect(parts.mode).toHaveAttribute('data-source-measure', '60')
+    await waitForScrollToSettle(page, parts.viewer)
+    const scroll = await viewerScrollOf(parts.viewer)
+    expect(scroll.scrollTop).toBeGreaterThan(0)
+    expect(scroll.cursorTop).not.toBeNull()
+    expect(scroll.cursorTop ?? Number.NaN).toBeGreaterThanOrEqual(0)
+    expect(scroll.cursorTop ?? Number.NaN).toBeLessThan(scroll.clientHeight)
+  })
+})
+
+test.describe('音の読み込み中', () => {
+  test('ドラッグもホイールも受け付けず，読み込みが済むと元の位置から始まる', async ({ page }) => {
+    // 音源の読み込みを止めておき，読み込み中のままにする
+    const { promise: released, resolve: releaseSamples } = Promise.withResolvers<void>()
+    await page.route('**/audio/piano/**', async (route) => {
+      await released
+      await route.continue()
+    })
+    const parts = await openPractice(page, BASIC_XML)
+    await configure(page, { isCountInEnabled: false })
+    await selectView(page, parts, 'roll')
+    const { roll } = rollParts(page)
+    const pxPerBeat = (await snapshotOf(page)).pxPerBeat
+    await parts.playButton.click()
+    await expectState(parts, 'loading')
+    const session = await openTouchSession(page)
+    const from = await rollPoint(roll, 0.1)
+    await drag(page, session, from, { x: from.x, y: from.y + 4 * pxPerBeat })
+    await wheelOver(page, roll, -WHEEL_NOTCH_PX)
+    await page.waitForTimeout(NO_CHANGE_WAIT_MS)
+    await expectState(parts, 'loading')
+    await expect(roll).toHaveAttribute('data-position-beats', positionText(0))
+    releaseSamples()
+    await waitUntilPlaying(parts)
+    expect((await requireRecord(page)).starts[0]?.startBeat).toBeCloseTo(0)
   })
 })
 

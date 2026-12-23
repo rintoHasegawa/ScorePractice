@@ -1,14 +1,10 @@
 // 練習モードの落ちる音符の領域（表示が「落ちる音符」「半々」のとき）．再生エンジン（src/features/playback/）の
-// 再生位置と設定を，落ちる音符の表示（src/features/piano-roll/）につなぐ．ドラッグを終えた位置は，一番近い小節の頭に
-// 吸い付けてから再生エンジンの再生位置に渡す（SPEC_01「落ちる音符の表示」）．
+// 再生位置と設定を，落ちる音符の表示（src/features/piano-roll/）につなぐ．ドラッグ・ホイールで動かすときの一時停止と，
+// 移り先の小節の頭への移動を再生エンジンに頼む（SPEC_01「落ちる音符の表示」）．
 import { useMemo } from 'react'
 import type { LoopRange } from '../../domain/loop-range.ts'
 import { keyboardRangeOf } from '../../domain/piano-keyboard.ts'
-import {
-  pianoRollTimelineOf,
-  rollPositionOfStep,
-  rollSeekTargetOf,
-} from '../../domain/piano-roll.ts'
+import { pianoRollTimelineOf, rollPositionOfStep } from '../../domain/piano-roll.ts'
 import type { RollFallSpeed } from '../../domain/piano-roll.ts'
 import { audiblePartsOf } from '../../domain/practice-settings.ts'
 import type { HandSelection } from '../../domain/practice-settings.ts'
@@ -34,7 +30,7 @@ interface PracticeRollPaneProps {
   fallSpeed: RollFallSpeed
   /** この楽譜の再生の様子 */
   playback: PlaybackSnapshot
-  /** ドラッグで再生位置を移したときに呼ばれる（半々の表示で，楽譜をカーソルの位置までスクロールするため） */
+  /** ドラッグ・ホイールで再生位置を移したときに呼ばれる（半々の表示で，楽譜をカーソルの位置までスクロールするため） */
   onSeek?: () => void
 }
 
@@ -70,13 +66,18 @@ function PracticeRollPane({
     timeline === null || playbackScore === null || !isLoaded
       ? 0
       : rollPositionOfStep(timeline, playbackScore, playback.stepIndex)
-  const isStopped = playback.state === 'stopped' || playback.state === 'paused'
 
-  const handleSeekRequest = (beats: number) => {
-    if (timeline === null || !isLoaded || !isStopped) return
-    const target = rollSeekTargetOf(timeline, beats)
-    if (target === null) return
-    playbackEngine.seek(target.stepIndex)
+  // 一時停止した直後は playback（描いたときの値）が古いことがあるため，どちらも再生エンジンの今の様子で判断する
+  const handlePauseRequest = () => {
+    const { score, state } = playbackEngine.getSnapshot()
+    if (score !== playbackScore) return
+    if (state === 'playing' || state === 'counting') playbackEngine.pause()
+  }
+  const handleSeekRequest = (stepIndex: number) => {
+    const { score, state } = playbackEngine.getSnapshot()
+    if (score === null || score !== playbackScore) return
+    if (state !== 'stopped' && state !== 'paused') return
+    playbackEngine.seek(stepIndex)
     onSeek?.()
   }
 
@@ -89,9 +90,11 @@ function PracticeRollPane({
         baseBpm={baseBpm}
         fallSpeed={fallSpeed}
         isPlaying={playback.state === 'playing'}
+        isRunning={playback.state === 'playing' || playback.state === 'counting'}
         getLivePositionBeats={playbackEngine.getPositionBeats}
         audibleHands={audiblePartsOf(hands, isMelodyEnabled)}
-        canDrag={isLoaded && isStopped}
+        canMovePosition={isLoaded && playback.state !== 'loading'}
+        onPauseRequest={handlePauseRequest}
         onSeekRequest={handleSeekRequest}
         message={playbackScore === null ? LOADING_MESSAGE : null}
       />

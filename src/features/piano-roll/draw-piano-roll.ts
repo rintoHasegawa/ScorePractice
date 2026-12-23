@@ -5,31 +5,69 @@ import type { PianoRollFrame } from '../../domain/piano-roll.ts'
 import type { Hand } from '../../domain/playback-score.ts'
 
 /**
- * 受け持ちごとの色．暗い背景の上で，右手は水色，左手は橙，メロディは緑にして，色みで分ける．
- * fill は帯の色，bright は鳴っている帯と光っている鍵の色，light は弾く側の帯の薄い塗り
+ * 帯と光る鍵の色．fill は帯と光っている鍵の色，bright は鳴っている帯の色，light は弾く側の帯の薄い塗り，
+ * glow は鳴っている帯・光っている鍵のにじみの色
  */
-const HAND_COLORS: Readonly<
-  Record<Hand, { fill: string; bright: string; light: string; glow: string }>
-> = {
+interface NoteColors {
+  fill: string
+  bright: string
+  light: string
+  glow: string
+}
+
+/**
+ * 受け持ちごとの色．暗い背景の上で，右手は水色，左手は橙，メロディは緑にして，色みで分ける．
+ * 黒鍵の音は，同じ色みのまま白鍵の音より濃く（暗く）する（暗い背景に埋もれない明るさは保つ）
+ */
+const HAND_COLORS: Readonly<Record<Hand, { white: NoteColors; black: NoteColors }>> = {
   right: {
-    fill: '#38bdf8',
-    bright: '#bae6fd',
-    light: 'rgb(56 189 248 / 16%)',
-    glow: 'rgb(56 189 248 / 90%)',
+    white: {
+      fill: '#38bdf8',
+      bright: '#bae6fd',
+      light: 'rgb(56 189 248 / 16%)',
+      glow: 'rgb(56 189 248 / 90%)',
+    },
+    black: {
+      fill: '#0284c7',
+      bright: '#7dd3fc',
+      light: 'rgb(2 132 199 / 24%)',
+      glow: 'rgb(2 132 199 / 90%)',
+    },
   },
   left: {
-    fill: '#fb923c',
-    bright: '#fed7aa',
-    light: 'rgb(251 146 60 / 18%)',
-    glow: 'rgb(251 146 60 / 90%)',
+    white: {
+      fill: '#fb923c',
+      bright: '#fed7aa',
+      light: 'rgb(251 146 60 / 18%)',
+      glow: 'rgb(251 146 60 / 90%)',
+    },
+    black: {
+      fill: '#c2620e',
+      bright: '#fdba74',
+      light: 'rgb(194 98 14 / 26%)',
+      glow: 'rgb(194 98 14 / 90%)',
+    },
   },
   // メロディ（ピアノ以外のパートの音）は緑．オンのときだけ描き，常に鳴らす側の描き方になる
   melody: {
-    fill: '#4ade80',
-    bright: '#bbf7d0',
-    light: 'rgb(74 222 128 / 16%)',
-    glow: 'rgb(74 222 128 / 90%)',
+    white: {
+      fill: '#4ade80',
+      bright: '#bbf7d0',
+      light: 'rgb(74 222 128 / 16%)',
+      glow: 'rgb(74 222 128 / 90%)',
+    },
+    black: {
+      fill: '#16a34a',
+      bright: '#86efac',
+      light: 'rgb(22 163 74 / 24%)',
+      glow: 'rgb(22 163 74 / 90%)',
+    },
   },
+}
+
+/** 受け持ちと鍵の種類（白鍵・黒鍵）から色を選ぶ */
+function noteColorsOf(hand: Hand, isBlack: boolean): NoteColors {
+  return isBlack ? HAND_COLORS[hand].black : HAND_COLORS[hand].white
 }
 
 /** 帯の落ちる領域の背景（上から下へ少し明るくして，鍵盤に近い所を目立たせる） */
@@ -58,13 +96,9 @@ const HIT_LINE_WIDTH_PX = 2
 
 /** 帯の角の丸みの上限（px．細い帯では幅の半分まで） */
 const BAR_RADIUS_PX = 6
-/**
- * 続く音との境目が分かるよう，帯の上端（音の終わり側）を削る量（px）．
- * 下端（鳴り始め）は動かさないので，鍵盤に届く瞬間は変わらない
- */
-const BAR_GAP_PX = 4
-/** 削った後に残す帯の最小の高さ（px） */
-const MIN_BAR_HEIGHT_PX = 5
+/** 帯の周りの暗い縁の色と，帯の外に出る太さ（px．重なった帯の境目を見せる） */
+const BAR_EDGE_COLOR = '#0b1220'
+const BAR_EDGE_PX = 2
 /** 帯の左端に入れる明るい筋の幅（px．立体感を出す） */
 const BAR_HIGHLIGHT_WIDTH_PX = 3
 const BAR_HIGHLIGHT_COLOR = 'rgb(255 255 255 / 28%)'
@@ -105,21 +139,35 @@ export function drawPianoRoll(ctx: CanvasRenderingContext2D, frame: PianoRollFra
   drawLanes(ctx, frame)
   drawLoopBounds(ctx, frame)
   drawLines(ctx, frame)
-  for (const bar of frame.bars) drawBar(ctx, bar)
+  // 隣り合う白鍵と黒鍵の帯は横に重なるので，鍵盤と同じく黒鍵を手前にする
+  for (const bar of frame.bars) if (!bar.isBlack) drawBar(ctx, bar)
+  for (const bar of frame.bars) if (bar.isBlack) drawBar(ctx, bar)
   drawMeasureNumbers(ctx, frame)
   ctx.restore()
 
   drawKeyboard(ctx, frame)
 }
 
-/** 帯 1 本．上端を少し削って続く音との間を空け，鳴っている間は明るくしてにじませる */
+/** 帯 1 本．大きさは求められたとおりに描き（続く音とのすき間は除いてある），鳴っている間は明るくしてにじませる */
 function drawBar(ctx: CanvasRenderingContext2D, bar: PianoRollFrame['bars'][number]): void {
-  const colors = HAND_COLORS[bar.hand]
-  const height = Math.max(MIN_BAR_HEIGHT_PX, bar.heightPx - BAR_GAP_PX)
-  const top = bar.topPx + bar.heightPx - height
-  const radius = Math.min(BAR_RADIUS_PX, bar.widthPx / 2, height / 2)
+  const colors = noteColorsOf(bar.hand, bar.isBlack)
+  // 弾く側の輪郭の線が帯の外にはみ出して続く音とのすき間を埋めないよう，線の太さの半分だけ内側に描く
+  const insetPx = bar.isAudible ? 0 : PLAYER_BAR_STROKE_PX / 2
+  const top = bar.topPx + insetPx
+  const width = bar.widthPx - insetPx * 2
+  const height = bar.heightPx - insetPx * 2
+  const radius = Math.min(BAR_RADIUS_PX, width / 2, height / 2)
   ctx.beginPath()
-  ctx.roundRect(bar.leftPx, top, bar.widthPx, height, radius)
+  ctx.roundRect(bar.leftPx + insetPx, top, width, height, radius)
+  // 縁は帯の下に敷く（線の内側の半分は，この後の塗りで隠れる）
+  ctx.strokeStyle = BAR_EDGE_COLOR
+  ctx.lineWidth = (BAR_EDGE_PX + insetPx) * 2
+  ctx.stroke()
+  if (bar.isBlack) {
+    // 弾く側の塗りは薄いので，後ろの白鍵の帯が透けないよう先に塗りつぶす
+    ctx.fillStyle = BAR_EDGE_COLOR
+    ctx.fill()
+  }
   if (!bar.isAudible) {
     // 自分が弾く側は，薄い塗りと輪郭だけにして鳴る側と見分ける
     ctx.fillStyle = colors.light
@@ -221,7 +269,7 @@ function drawMeasureNumbers(ctx: CanvasRenderingContext2D, frame: PianoRollFrame
 function drawKeyboard(ctx: CanvasRenderingContext2D, frame: PianoRollFrame): void {
   ctx.lineWidth = 1
   for (const key of frame.keys) {
-    const active = key.activeHand === null ? null : HAND_COLORS[key.activeHand]
+    const active = key.activeHand === null ? null : noteColorsOf(key.activeHand, key.isBlack)
     ctx.beginPath()
     ctx.roundRect(key.leftPx, key.topPx, key.widthPx, key.heightPx, [
       0,
