@@ -24,10 +24,10 @@ import { scoreEndTime } from './playback-timeline.ts'
 export const FALL_SPEED_PX_PER_SECOND = 300
 
 /** 落ちる速さの選択（SPEC_01「その他の設定」．アプリ全体の設定として端末ごとに保存する） */
-export type RollFallSpeed = 'standard' | 'slow' | 'very-slow'
+export type RollFallSpeed = 'fast' | 'standard' | 'slow' | 'very-slow'
 
 /** 落ちる速さの並び順（設定画面に並べる順．速い順） */
-export const ROLL_FALL_SPEEDS: readonly RollFallSpeed[] = ['standard', 'slow', 'very-slow']
+export const ROLL_FALL_SPEEDS: readonly RollFallSpeed[] = ['fast', 'standard', 'slow', 'very-slow']
 
 /** 落ちる速さの既定値（保存されていない・知らない値のときもこれ） */
 export const DEFAULT_ROLL_FALL_SPEED: RollFallSpeed = 'standard'
@@ -37,6 +37,7 @@ export const DEFAULT_ROLL_FALL_SPEED: RollFallSpeed = 'standard'
  * （横向きの半々の表示（帯の落ちる領域が約 240 px）で，とてもゆっくりなら約 2 秒先まで見える）
  */
 export const ROLL_FALL_SPEED_PX_PER_SECOND: Readonly<Record<RollFallSpeed, number>> = {
+  fast: 450,
   standard: FALL_SPEED_PX_PER_SECOND,
   slow: 200,
   'very-slow': 120,
@@ -44,6 +45,7 @@ export const ROLL_FALL_SPEED_PX_PER_SECOND: Readonly<Record<RollFallSpeed, numbe
 
 /** 落ちる速さの表示名 */
 export const ROLL_FALL_SPEED_LABELS: Readonly<Record<RollFallSpeed, string>> = {
+  fast: '速い',
   standard: '標準',
   slow: 'ゆっくり',
   'very-slow': 'とてもゆっくり',
@@ -60,6 +62,9 @@ const SECONDS_PER_MINUTE = 60
 /** 縦の縮尺の下限・上限（1 拍あたりの px） */
 export const MIN_PX_PER_BEAT = 16
 export const MAX_PX_PER_BEAT = 240
+
+/** 落ちる速さが「速い」のときの縦の縮尺の上限（標準と同じ上限では，遅い曲で標準との差が無くなるため広げる） */
+export const FAST_MAX_PX_PER_BEAT = 360
 
 /** 帯の最小の高さ（px．とても短い音も見えるようにする） */
 const MIN_BAR_HEIGHT_PX = 3
@@ -156,7 +161,8 @@ export function pixelsPerBeatOf(
   if (!(baseBpm > 0) || !Number.isFinite(baseBpm))
     throw new Error(`基準テンポが不正です: ${baseBpm}`)
   const pxPerBeat = (ROLL_FALL_SPEED_PX_PER_SECOND[fallSpeed] * SECONDS_PER_MINUTE) / baseBpm
-  return Math.min(MAX_PX_PER_BEAT, Math.max(MIN_PX_PER_BEAT, pxPerBeat))
+  const maxPxPerBeat = fallSpeed === 'fast' ? FAST_MAX_PX_PER_BEAT : MAX_PX_PER_BEAT
+  return Math.min(maxPxPerBeat, Math.max(MIN_PX_PER_BEAT, pxPerBeat))
 }
 
 /**
