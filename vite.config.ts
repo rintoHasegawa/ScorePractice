@@ -222,8 +222,10 @@ export default defineConfig({
   server: {
     watch: {
       // .claude/worktrees/ の別の作業（別のセッション）の変更を監視しない．tsconfig.json の変更を拾うと，
-      // 開発サーバーが依存の変換をやり直し，開いている画面で OSMD 等の動的 import が失敗する
-      ignored: ['**/.claude/worktrees/**'],
+      // 開発サーバーが依存の変換をやり直し，開いている画面で OSMD 等の動的 import が失敗する．
+      // この作業フォルダの直下のものだけを外す（`**/.claude/worktrees/**` と書くと，ワークツリーで動かすときに
+      // 自分自身のファイルまで外れ，変更が反映されなくなる）
+      ignored: [`${path.resolve(import.meta.dirname, '.claude/worktrees')}/**`],
     },
   },
   test: {
