@@ -4,37 +4,39 @@
 
 /**
  * ファイルごとの所要時間の見込み（秒．1 つずつ順に動かしたときの合計）．
- * CI の全体実行（2026-12，run 51350975016）のログから集計した値（playback・hands・tempo・piano-roll・start-position は，
- * 再生を速くした後の手元の計測で縮んだ分を引いた見込み）．テストの足し引きや速さの見直しでずれるが，
- * 振り分けの目安にしか使わないため，大きく変わったときだけ直す（ずれても合否には関わらず，台ごとの時間が偏るだけ）．
+ * CI のすべてのファイルを動かした実行（2026-12-24，run 51386702477）のログから，npm run e2e:seconds で集計した値．
+ * テストごとの時間の和のため，台の中で 2 つずつ同時に動かした実行からでも，1 つずつ順に動かしたときの合計の見込みになる
+ * （同時に動かすと 1 つずつより少し遅くなる分，やや長めに出る）．実行記録に無いファイルは前の値を残す．
+ * テストの足し引きや速さの見直しでずれるが，振り分けの目安にしか使わないため，大きく変わったときに集計し直す
+ * （ずれても合否には関わらず，台ごとの時間が偏るだけ）．
  * ここに無いファイルは fallbackSeconds（テストの数から見積もる）を使う
  */
 export const E2E_SECONDS: Readonly<Record<string, number>> = {
-  'chords.spec.ts': 92,
-  'compare.spec.ts': 7,
-  'drive-sync-embedded.spec.ts': 3,
-  'drive-sync.spec.ts': 21,
-  'error-boundary.spec.ts': 5,
-  'folder-import.spec.ts': 11,
-  'hands.spec.ts': 26,
-  'library.spec.ts': 48,
-  'loop.spec.ts': 66,
-  'melody.spec.ts': 102,
-  'metronome.spec.ts': 95,
-  'navigation.spec.ts': 10,
-  'piano-roll.spec.ts': 112,
-  'playback-score.spec.ts': 52,
-  'playback.spec.ts': 88,
-  'playing-techniques.spec.ts': 40,
-  'practice-notation.spec.ts': 38,
+  'chords.spec.ts': 91,
+  'compare.spec.ts': 11,
+  'drive-sync-embedded.spec.ts': 5,
+  'drive-sync.spec.ts': 24,
+  'error-boundary.spec.ts': 6,
+  'folder-import.spec.ts': 16,
+  'hands.spec.ts': 27,
+  'library.spec.ts': 49,
+  'loop.spec.ts': 79,
+  'melody.spec.ts': 103,
+  'metronome.spec.ts': 98,
+  'navigation.spec.ts': 12,
+  'piano-roll.spec.ts': 227,
+  'playback-score.spec.ts': 55,
+  'playback.spec.ts': 90,
+  'playing-techniques.spec.ts': 43,
+  'practice-notation.spec.ts': 59,
   'samples-import.spec.ts': 2,
-  'settings-persistence.spec.ts': 43,
+  'settings-persistence.spec.ts': 47,
   'smoke.spec.ts': 1,
-  'spread.spec.ts': 51,
-  'start-position.spec.ts': 50,
-  'tempo.spec.ts': 63,
-  'view-mode.spec.ts': 35,
-  'wake-lock.spec.ts': 21,
+  'spread.spec.ts': 56,
+  'start-position.spec.ts': 57,
+  'tempo.spec.ts': 68,
+  'view-mode.spec.ts': 44,
+  'wake-lock.spec.ts': 20,
 }
 
 /** 見込みの無いファイルの，テスト 1 つあたりの秒数（再生を待つテストを含みうるため，全体の平均（約 2 秒）より多めにする） */
