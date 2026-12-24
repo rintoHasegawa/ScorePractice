@@ -10,6 +10,7 @@
 - time-and-tempo-change.musicxml: 拍子の変化（4/4 → 3/4 → 6/8）と途中のテンポの変化（小節の途中を含む）
 - tempo-words-and-number.musicxml: 速度標語と数字（♩=60 等）が同じ位置にあり，再生用の <sound tempo> が無いもの（曲の頭・
   繰り返しの中・拍の単位が付点 4 分音符と 2 分音符のもの）と，標語の側に数字と違う <sound tempo> があるもの
+- tempo-words-only.musicxml: 曲の途中に，数字も <sound tempo> も無い速度標語（Adagio）と，その後の a tempo・Tempo I・Tempo primo があるもの
 - no-tempo.musicxml: テンポ記号なし
 - single-staff.musicxml: 譜表 1 段だけ
 - rests-and-chords.musicxml: 片方の手が休符だけの小節・両手とも休符の小節・和音
@@ -358,6 +359,18 @@ def tempo_words_and_number() -> str:
         {"right": ["F4/8", "@" + printed_tempo("Largo", 27, beat_unit="half"), "G4/8"],
          "left": ["C3/16"]},
         {"before": [printed_tempo("Presto", None, sound_tempo=170), printed_tempo(None, 160)],
+         "right": ["C4/16"], "left": ["C3/16"], "right_barline": FINAL_BARLINE},
+    ])
+
+
+def tempo_words_only() -> str:
+    return score_xml("Tempo Words Only", [
+        {"time": (4, 4), "before": [tempo_direction(145)], "right": ["C4/16"], "left": ["C3/16"]},
+        {"right": ["D4/8", "@" + printed_tempo("Adagio", None), "E4/8"], "left": ["C3/16"]},
+        {"before": [printed_tempo("a tempo", None)], "right": ["F4/16"], "left": ["C3/16"]},
+        {"before": [printed_tempo("Tempo I", None)], "right": ["G4/16"], "left": ["C3/16"]},
+        {"before": [printed_tempo("Adagio", None)], "right": ["E4/16"], "left": ["C3/16"]},
+        {"before": [printed_tempo("Tempo primo", None)],
          "right": ["C4/16"], "left": ["C3/16"], "right_barline": FINAL_BARLINE},
     ])
 
@@ -910,6 +923,7 @@ def main() -> None:
         "ties.musicxml": ties(),
         "time-and-tempo-change.musicxml": time_and_tempo_change(),
         "tempo-words-and-number.musicxml": tempo_words_and_number(),
+        "tempo-words-only.musicxml": tempo_words_only(),
         "no-tempo.musicxml": no_tempo(),
         "single-staff.musicxml": single_staff(),
         "rests-and-chords.musicxml": rests_and_chords(),
