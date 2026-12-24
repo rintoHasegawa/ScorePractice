@@ -28,7 +28,13 @@ import {
 } from './helpers/import.ts'
 import { fixturePath, waitForNotation } from './helpers/notation.ts'
 import { openPracticeFromList } from './helpers/open-practice.ts'
-import { loadedMeasureOrder, outputLevelOf, practiceParts, readRecord } from './helpers/playback.ts'
+import {
+  expectWhilePlaying,
+  loadedMeasureOrder,
+  outputLevelOf,
+  practiceParts,
+  readRecord,
+} from './helpers/playback.ts'
 import { play, waitForStep } from './helpers/practice.ts'
 
 // ライブラリ（SPEC_01「画面の構成」「ホーム画面 > ライブラリ」「読み込めるファイル」，SPEC_02「保存」）を確かめる．
@@ -636,7 +642,8 @@ test.describe('両方ある曲のモード', () => {
     await modeButton(page, '見るだけ').click()
     await modeButton(page, '練習').click()
     await waitForNotation(parts.mode)
-    await expect(parts.mode).not.toHaveAttribute('data-playback-state', 'playing')
+    // 長く待つと，止まっていなくても曲の終わりで満たされてしまう
+    await expectWhilePlaying(parts.mode).not.toHaveAttribute('data-playback-state', 'playing')
     await expect(parts.playButton).toBeVisible()
   })
 })

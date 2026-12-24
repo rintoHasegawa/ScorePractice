@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { GRACE_NOTE_BEATS, GRACE_VELOCITY } from '../src/domain/grace-notes.ts'
 import type { NoteEvent, PlaybackScore } from '../src/domain/playback-score.ts'
@@ -12,7 +12,7 @@ import {
   waitForLoopWraps,
 } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
-import { requireRecord } from './helpers/playback.ts'
+import { expectWhilePlaying as expect, requireRecord } from './helpers/playback.ts'
 import { play, scoreOf, settingsParts, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
 import { openTouchSession } from './helpers/touch.ts'
 

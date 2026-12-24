@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { addFiles, expectHomeScreen, fixtureAs } from './helpers/library.ts'
 import {
@@ -12,7 +12,12 @@ import {
   waitForLoopWraps,
 } from './helpers/loop.ts'
 import { openPracticeFromList } from './helpers/open-practice.ts'
-import { openPractice, requireRecord, stepIndexOf } from './helpers/playback.ts'
+import {
+  expectWhilePlaying as expect,
+  openPractice,
+  requireRecord,
+  stepIndexOf,
+} from './helpers/playback.ts'
 import type { ChordRecord, PracticeParts } from './helpers/playback.ts'
 import {
   play,

@@ -1,10 +1,11 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import type { PlaybackScore } from '../src/domain/playback-score.ts'
 import { FAST_BASE_BPM, openFast, openWithoutCountIn } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import {
   CURSOR_DRAW_MAX_FRAMES,
+  expectWhilePlaying as expect,
   openPractice,
   outputLevelOf,
   readRecord,

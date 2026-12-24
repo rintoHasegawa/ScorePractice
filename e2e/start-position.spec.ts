@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { CDPSession, Page } from '@playwright/test'
 import {
   clickPatternOf,
@@ -11,7 +11,12 @@ import {
   setLoop,
 } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
-import { openPractice, requireRecord, stepIndexOf } from './helpers/playback.ts'
+import {
+  expectWhilePlaying as expect,
+  openPractice,
+  requireRecord,
+  stepIndexOf,
+} from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
 import {
   measureCenterOf,
