@@ -118,6 +118,24 @@ test.describe('止まっている間に小節をタップする', () => {
     expect(step?.time).toBeCloseTo(score.measures[2]?.startTime ?? Number.NaN)
   })
 
+  for (const fileName of [
+    'consecutive-rests.musicxml',
+    'consecutive-rests-multiple-rest.musicxml',
+  ]) {
+    test(`${fileName}: 全部の段が休みの小節が続く所でも，2 つ目以降の小節をタップするとその小節に移る`, async ({
+      page,
+    }) => {
+      const parts = await openPractice(page, fileName)
+      const session = await openTouchSession(page)
+      // 休みの小節は 1〜3
+      for (const sourceIndex of [2, 3]) {
+        await tapMeasure(page, session, parts.viewer, sourceIndex)
+        await expect(parts.mode).toHaveAttribute('data-source-measure', String(sourceIndex))
+        await expect(parts.mode).toHaveAttribute('data-playback-state', 'paused')
+      }
+    })
+  }
+
   test('停止中にタップした小節から再生すると，その小節の頭から鳴る', async ({ page }) => {
     const parts = await openWithoutCountIn(page, 'basic-two-hands.musicxml')
     const session = await openTouchSession(page)

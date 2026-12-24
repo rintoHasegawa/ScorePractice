@@ -354,6 +354,31 @@ test.describe('ループの範囲の色', () => {
     }
   })
 
+  for (const fileName of [
+    'consecutive-rests.musicxml',
+    'consecutive-rests-multiple-rest.musicxml',
+  ]) {
+    test(`${fileName}: 続く休みの途中の小節を終了に選べ，色はその小節までを覆う`, async ({
+      page,
+    }) => {
+      const parts = await openPractice(page, fileName)
+      // 休みの小節は 1〜3．その 2 つ目までを範囲にする
+      await setLoop(page, parts, 0, 2)
+      await expect(parts.mode).toHaveAttribute('data-loop-start', '0')
+      await expect(parts.mode).toHaveAttribute('data-loop-end', '2')
+      const rects = await highlightRectsOf(page)
+      const boxes = await measureBoxesOf(page)
+      const covered = boxes.filter((box) => rects.some((rect) => covers(rect, box)))
+      const touched = boxes.filter((box) =>
+        rects.some((rect) =>
+          containsPoint(rect, box.leftPx + box.widthPx / 2, box.topPx + box.heightPx / 2),
+        ),
+      )
+      expect(covered.map((b) => b.sourceIndex)).toEqual([0, 1, 2])
+      expect(touched.map((b) => b.sourceIndex)).toEqual([0, 1, 2])
+    })
+  }
+
   test('段をまたぐ範囲は，段ごとに 1 つずつ四角形が付き，それぞれその段の範囲内の小節を覆う', async ({
     page,
   }) => {

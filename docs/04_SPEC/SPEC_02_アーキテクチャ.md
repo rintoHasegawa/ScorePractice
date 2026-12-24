@@ -254,6 +254,7 @@ Tone.js の Transport（再生位置を管理する時計）の上に組み立�
 - カーソルは OSMD のカーソル機能を使い，`CursorStep` と同じ順で 1 つずつ進める
 - 小節のタップ: OSMD が持つ各小節の表示位置（四角形の範囲）と，タップされた座標を突き合わせて，どの小節かを求める
   - 表示位置は，楽譜上の小節ごとに，すべての段の小節（`GraphicSheet.MeasureList`）の左右の端と，上の段の五線の上端から下の段の五線の下端までをまとめた四角形とする（楽譜を描いている要素の左上からの px）
+  - OSMD は既定で，全部の段が休みの小節が続くと 1 つの長休符にまとめ，2 小節目以降の表示位置が無くなる．`EngravingRules.RenderMultipleRestMeasures` を false にして，まとめずに描く（`<multiple-rest>` がある場合と，OSMD が自動でまとめる場合の両方に効く．`AutoGenerateMultipleRestMeasuresFromRestMeasures` だけを false にしても，前者はまとめられたまま）
   - 座標から小節を求める計算は `src/domain/measure-hit.ts`，小節から再生位置を求める計算は `src/domain/start-position.ts`
 - ループ範囲の色付け: 同じ表示位置の情報を使い，楽譜の上に半透明の四角形を重ねる．四角形は，範囲内の小節の表示位置を段ごとにまとめたものとする（段をまたぐ範囲は段ごとに分かれる）．計算は `src/domain/loop-range.ts`
 - 手のスクロールと自動スクロールの見分け: 最後の手の操作が，最後の自動スクロールの開始より前なら，自動スクロールとみなす（`src/features/notation/use-user-scroll.ts`）
