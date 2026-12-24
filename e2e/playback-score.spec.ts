@@ -712,6 +712,8 @@ test.describe('全体の整合性', () => {
     'tempo-zero-tremolo.musicxml',
     'single-staff.musicxml',
     'rests-and-chords.musicxml',
+    'consecutive-rests.musicxml',
+    'consecutive-rests-multiple-rest.musicxml',
     'da-capo-al-fine.musicxml',
     'dal-segno-al-coda.musicxml',
     'long-score.musicxml',

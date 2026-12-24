@@ -14,6 +14,8 @@
 - no-tempo.musicxml: テンポ記号なし
 - single-staff.musicxml: 譜表 1 段だけ
 - rests-and-chords.musicxml: 片方の手が休符だけの小節・両手とも休符の小節・和音
+- consecutive-rests.musicxml: 両手とも休符の小節が 3 つ続くもの（1 つの長休符にまとめずに描くことの確認用）
+- consecutive-rests-multiple-rest.musicxml: 上と同じ中身で，続く休みの最初の小節に <multiple-rest> を書いたもの
 - da-capo-al-fine.musicxml: D.C. al Fine（調査用）
 - dal-segno-al-coda.musicxml: D.S. al Coda（調査用）
 - long-score.musicxml: 同じ音型を繰り返す長い楽譜（自動スクロール・描画の重さの確認用）
@@ -178,8 +180,9 @@ def notes_xml(items: list[str], voice: int, staff: int, measure_divisions: int) 
     return "".join(parts), elapsed
 
 
-def attributes_xml(time: tuple[int, int] | None, staves: int, is_first: bool) -> str:
-    """<attributes>．最初の小節では divisions・調・譜表・音部記号も書く."""
+def attributes_xml(time: tuple[int, int] | None, staves: int, is_first: bool,
+                   multiple_rest: int | None = None) -> str:
+    """<attributes>．最初の小節では divisions・調・譜表・音部記号も書く．multiple_rest は長休符にまとめる小節の数."""
     parts = []
     if is_first:
         parts.append(f"<divisions>{DIVISIONS}</divisions><key><fifths>0</fifths></key>")
@@ -194,6 +197,8 @@ def attributes_xml(time: tuple[int, int] | None, staves: int, is_first: bool) ->
             )
         else:
             parts.append("<clef><sign>G</sign><line>2</line></clef>")
+    if multiple_rest is not None:
+        parts.append(f"<measure-style><multiple-rest>{multiple_rest}</multiple-rest></measure-style>")
     if not parts:
         return ""
     return f"<attributes>{''.join(parts)}</attributes>"
@@ -206,6 +211,7 @@ def measure_xml(measure: dict, number: str, staves: int, is_first: bool,
     measure の項目:
     - right / left: 右手・左手の音符の並び（notes_xml の書き方）
     - time: 拍子（変わるときだけ）
+    - multiple_rest: この小節から続く休みの小節の数（<multiple-rest> を書くときだけ）
     - before: 小節の頭に置く <direction> の並び
     - after: 小節の終わりに置く <direction> の並び
     - left_barline / right_barline: <barline> の XML
@@ -215,7 +221,7 @@ def measure_xml(measure: dict, number: str, staves: int, is_first: bool,
     parts = [f'<measure number="{number}"{implicit}>']
     if "left_barline" in measure:
         parts.append(measure["left_barline"])
-    parts.append(attributes_xml(measure.get("time"), staves, is_first))
+    parts.append(attributes_xml(measure.get("time"), staves, is_first, measure.get("multiple_rest")))
     parts.extend(measure.get("before", []))
     right, right_elapsed = notes_xml(measure["right"], RIGHT_VOICE, 1, measure_divisions)
     parts.append(right)
@@ -396,6 +402,20 @@ def rests_and_chords() -> str:
         {"right": ["R/16!"], "left": ["C3+G3/8", "R/8"]},
         {"right": ["R/16!"], "left": ["R/16!"]},
         {"right": ["E4/4", "G4/4", "C5/8"], "left": ["C3+G3/16"], "right_barline": FINAL_BARLINE},
+    ])
+
+
+def consecutive_rests(title: str, multiple_rest: int | None = None) -> str:
+    """両手とも休符の小節が 3 つ続く楽譜．multiple_rest を渡したときだけ，続く休みの最初の小節に <multiple-rest> を書く."""
+    first_rest: dict = {"right": ["R/16!"], "left": ["R/16!"]}
+    if multiple_rest is not None:
+        first_rest["multiple_rest"] = multiple_rest
+    return score_xml(title, [
+        {"time": (4, 4), "before": [tempo_direction(100)], "right": ["C4/8", "E4/8"], "left": ["C3/16"]},
+        first_rest,
+        {"right": ["R/16!"], "left": ["R/16!"]},
+        {"right": ["R/16!"], "left": ["R/16!"]},
+        {"right": ["G4/8", "C4/8"], "left": ["C3/16"], "right_barline": FINAL_BARLINE},
     ])
 
 
@@ -927,6 +947,9 @@ def main() -> None:
         "no-tempo.musicxml": no_tempo(),
         "single-staff.musicxml": single_staff(),
         "rests-and-chords.musicxml": rests_and_chords(),
+        "consecutive-rests.musicxml": consecutive_rests("Consecutive Rests"),
+        "consecutive-rests-multiple-rest.musicxml": consecutive_rests(
+            "Consecutive Rests Multiple Rest", multiple_rest=3),
         "da-capo-al-fine.musicxml": da_capo_al_fine(),
         "dal-segno-al-coda.musicxml": dal_segno_al_coda(),
         "long-score.musicxml": long_score(),

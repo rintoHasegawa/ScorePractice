@@ -136,6 +136,32 @@ test.describe('繰り返し記号', () => {
   })
 })
 
+// OSMD が自動でまとめる場合（<multiple-rest> なし）と，楽譜の指定でまとめる場合（あり）は OSMD の別の設定で決まるため，両方を確かめる
+test.describe('全部の段が休みの小節が続く楽譜', () => {
+  for (const fileName of [
+    'consecutive-rests.musicxml',
+    'consecutive-rests-multiple-rest.musicxml',
+  ]) {
+    test(`${fileName}: 長休符にまとめず，すべての小節が 1 つずつ描かれる`, async ({ page }) => {
+      await openAndWaitLoaded(page, fileName)
+      await expect(practice(page).mode).toHaveAttribute('data-measure-count', '5')
+      const boxes = await measureBoxesOf(page)
+      expect(boxes.map((b) => b.sourceIndex)).toEqual([0, 1, 2, 3, 4])
+      for (const box of boxes) {
+        expect(box.widthPx, `小節 ${box.sourceIndex} の幅`).toBeGreaterThan(0)
+      }
+    })
+
+    test(`${fileName}: 休みの小節（3 つ）の両方の段に，全休符が 1 つずつ描かれる`, async ({
+      page,
+    }) => {
+      await openAndWaitLoaded(page, fileName)
+      // 音符 6 つ（右手 2 + 2，左手 1 + 1）と，全休符 6 つ（3 小節 × 2 段）
+      await expect(practice(page).viewer.locator('.vf-stavenote')).toHaveCount(12)
+    })
+  }
+})
+
 test.describe('長い楽譜', () => {
   test('長い楽譜は縦に長く描かれ，縦にスクロールできる', async ({ page }) => {
     await openAndWaitLoaded(page, 'long-score.musicxml')

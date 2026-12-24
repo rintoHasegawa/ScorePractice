@@ -337,6 +337,10 @@ export function openNotation(
       // 引き伸ばしを止め，小節の幅は音符だけで決める（重なるコード名は OSMD が上下にずらして避ける）．
       // この値は歌詞の引き伸ばしの上限も兼ねるが，このアプリの楽譜は歌詞を表示しない
       osmd.EngravingRules.MaximumLyricsElongationFactor = 1
+      // OSMD は既定で，全部の段が休みの小節が続くと 1 つの長休符にまとめて描き，2 小節目以降の表示位置が無くなる．
+      // どの小節もタップやループの範囲に選べるよう，まとめずに 1 小節ずつ描く．
+      // この指定は，MusicXML に <multiple-rest> が書かれている場合と，OSMD が自動でまとめる場合の両方に効く
+      osmd.EngravingRules.RenderMultipleRestMeasures = false
       try {
         await osmd.load(file, file.name)
       } catch (error: unknown) {
