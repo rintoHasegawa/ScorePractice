@@ -6,12 +6,13 @@ import {
   TAP_INTERVAL_MS,
   canvasDataUrl,
   currentZoom,
+  doubleTapAt,
   nonWhiteRatio,
-  pointInSurface,
   swipeToNext,
   swipeToPrevious,
   tapAt,
   viewer,
+  waitForPdfOpen,
   zoomIn,
 } from './helpers/pdf-viewer.ts'
 import { boxOf } from './helpers/touch.ts'
@@ -65,13 +66,6 @@ async function tapLeft(page: Page): Promise<void> {
   await tapAt(page, 0.05, { pauseAfter: true })
 }
 
-/** 中央でダブルタップする */
-async function doubleTapCenter(page: Page): Promise<void> {
-  const point = await pointInSurface(page, 0.5)
-  await page.touchscreen.tap(point.x, point.y)
-  await page.touchscreen.tap(point.x, point.y)
-}
-
 /** 要素の枠が，表示領域の枠に収まっているか（1 px の誤差を許す） */
 async function isInsideSurface(page: Page, locator: Locator): Promise<boolean> {
   const surfaceBox = await boxOf(viewer(page).surface)
@@ -84,9 +78,10 @@ async function isInsideSurface(page: Page, locator: Locator): Promise<boolean> {
   )
 }
 
-/** テスト用の PDF を「楽譜を追加」で加えて開く */
+/** テスト用の PDF を「楽譜を追加」で加えて開き，最初のページが描かれるまで待つ */
 async function openFixturePdf(page: Page, fileName: string): Promise<void> {
   await addAndOpen(page, fixturePath(fileName))
+  await waitForPdfOpen(page)
 }
 
 /** 4 ページの PDF を横向きで開き，1・2 ページ目の見開きが描かれるまで待つ */
@@ -414,7 +409,7 @@ test.describe('見開きの拡大', () => {
     await zoomIn(page)
     await expect.poll(() => currentZoom(page)).toBeGreaterThan(1.5)
     await page.waitForTimeout(TAP_INTERVAL_MS)
-    await doubleTapCenter(page)
+    await doubleTapAt(page, 0.5)
     await expect(viewer(page).pageContainer).toHaveAttribute('data-zoom', '1.00')
     await expect.poll(() => isInsideSurface(page, pageImage(page, 1))).toBe(true)
     await expect.poll(() => isInsideSurface(page, pageImage(page, 2))).toBe(true)

@@ -1,6 +1,9 @@
 // e2e で見るだけモード（PDF の表示）を操作し，描かれた様子を測るための補助関数．
 // タップ・スワイプ・ピンチは helpers/touch.ts の指の操作を表示領域の位置に当てて使う．
+import { expect } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { OPEN_TIMEOUT_MS } from './notation.ts'
+import { tapPoint } from './practice.ts'
 import { boxOf, openTouchSession, pinch, swipe } from './touch.ts'
 
 /** ダブルタップと見なされないよう，続けてタップするときにあける時間（ミリ秒．判定は 300 ms 以内） */
@@ -28,6 +31,13 @@ export function viewer(page: Page): {
   }
 }
 
+/** PDF を開き終えて，最初のページが描かれるまで待つ（読み込めない PDF では使わない） */
+export async function waitForPdfOpen(page: Page): Promise<void> {
+  await expect(viewer(page).pageContainer).toHaveAttribute('data-rendered-page', /^\d+$/, {
+    timeout: OPEN_TIMEOUT_MS,
+  })
+}
+
 /** 表示領域の中で，横方向の割合 ratioX・縦の中央の点（ビューポート基準） */
 export async function pointInSurface(
   page: Page,
@@ -51,6 +61,17 @@ export async function tapAt(
   const point = await pointInSurface(page, ratioX)
   await page.touchscreen.tap(point.x, point.y)
   await pauseIfAsked(page, options)
+}
+
+/**
+ * 表示領域の横方向の割合 ratioX の位置をダブルタップする．
+ * 2 回のタップを続けて送る．1 回目の処理が済むのを待ってから 2 回目を送ると，画面の処理が重いときに
+ * 間隔が延び，アプリがダブルタップとみなす上限（300 ms）を超えることがある
+ */
+export async function doubleTapAt(page: Page, ratioX: number): Promise<void> {
+  const session = await openTouchSession(page)
+  const point = await pointInSurface(page, ratioX)
+  await Promise.all([tapPoint(session, point), tapPoint(session, point)])
 }
 
 /** 指を右から左へ動かす（次のページへのスワイプ） */

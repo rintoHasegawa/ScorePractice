@@ -8,7 +8,7 @@ import {
   modeButton,
 } from './helpers/library.ts'
 import { fixturePath, waitForNotation } from './helpers/notation.ts'
-import { TAP_INTERVAL_MS, tapAt, viewer } from './helpers/pdf-viewer.ts'
+import { TAP_INTERVAL_MS, tapAt, viewer, waitForPdfOpen } from './helpers/pdf-viewer.ts'
 import { practiceParts } from './helpers/playback.ts'
 
 // 楽譜画面を開いている間の画面の点灯（SPEC_01「楽譜画面の共通部分」，SPEC_02「画面の点灯」）を確かめる．
@@ -142,6 +142,7 @@ function scoreScreen(page: Page): Locator {
 /** 4 ページの PDF を（縦向きで）開き，1 ページ目が出るまで待つ */
 async function openFourPages(page: Page): Promise<void> {
   await addAndOpen(page, fixturePath('four-pages.pdf'))
+  await waitForPdfOpen(page)
   await expect(viewer(page).indicator).toHaveText('1 / 4')
 }
 

@@ -7,12 +7,14 @@ import {
   TAP_INTERVAL_MS,
   canvasDataUrl,
   currentZoom,
+  doubleTapAt,
   nonWhiteRatio,
   pointInSurface,
   swipeToNext,
   swipeToPrevious,
   tapAt,
   viewer,
+  waitForPdfOpen,
   zoomIn,
 } from './helpers/pdf-viewer.ts'
 import { boxOf, openTouchSession, pinch, swipe } from './helpers/touch.ts'
@@ -35,6 +37,7 @@ async function openPdf(page: Page, filePath: string): Promise<void> {
 /** 4 ページの PDF を開き，1 ページ目が描かれるまで待つ */
 async function openFourPages(page: Page): Promise<void> {
   await openPdf(page, FOUR_PAGES_PDF)
+  await waitForPdfOpen(page)
   await expectShowingPage(page, 1)
 }
 
@@ -56,6 +59,7 @@ test.describe('PDF を開く', () => {
     page,
   }) => {
     await openPdf(page, FOUR_PAGES_PDF)
+    await waitForPdfOpen(page)
     await expect(viewer(page).region).toBeVisible()
     await expectShowingPage(page, 1)
   })
@@ -265,8 +269,7 @@ test.describe('ダブルタップ', () => {
     await zoomIn(page)
     await expect.poll(() => currentZoom(page)).toBeGreaterThan(1.5)
     await page.waitForTimeout(TAP_INTERVAL_MS)
-    await tapAt(page, 0.5)
-    await tapAt(page, 0.5)
+    await doubleTapAt(page, 0.5)
     await expect(viewer(page).pageContainer).toHaveAttribute('data-zoom', '1.00')
   })
 
@@ -275,8 +278,7 @@ test.describe('ダブルタップ', () => {
     await zoomIn(page)
     await expect.poll(() => currentZoom(page)).toBeGreaterThan(1.5)
     await page.waitForTimeout(TAP_INTERVAL_MS)
-    await tapAt(page, 0.5)
-    await tapAt(page, 0.5)
+    await doubleTapAt(page, 0.5)
     await expect(viewer(page).pageContainer).toHaveAttribute('data-zoom', '1.00')
     const surfaceBox = await boxOf(viewer(page).surface)
     const canvas = page.getByRole('img', { name: '楽譜の 1 ページ目' })
@@ -289,8 +291,7 @@ test.describe('ダブルタップ', () => {
     page,
   }) => {
     await openFourPages(page)
-    await tapAt(page, 0.95)
-    await tapAt(page, 0.95)
+    await doubleTapAt(page, 0.95)
     await page.waitForTimeout(TAP_INTERVAL_MS)
     await expectShowingPage(page, 2)
   })
@@ -326,6 +327,7 @@ test.describe('横向きの画面', () => {
   /** 横向き（見開き）で 4 ページの PDF を開き，1・2 ページ目が描かれるまで待つ */
   async function openFourPagesSpread(page: Page): Promise<void> {
     await openPdf(page, FOUR_PAGES_PDF)
+    await waitForPdfOpen(page)
     await expectShowingSpread(page, 1)
   }
 

@@ -41,20 +41,28 @@ function lerp(a: TouchPoint, b: TouchPoint, t: number): TouchPoint {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
 }
 
-/** 指 1 本で from から to へ動かして離す（スワイプ・拡大中の表示位置の移動） */
+/**
+ * 指 1 本で from から to へ動かして離す（スワイプ・拡大中の表示位置の移動）．
+ * 置いた・動かした・離したを続けて送る．1 つずつ処理が済むのを待つと，画面の処理が重いときに
+ * 指を置いていた時間が延び，アプリがスワイプとみなす上限（800 ms）を超えることがある
+ */
 export async function swipe(session: CDPSession, from: TouchPoint, to: TouchPoint): Promise<void> {
-  await session.send('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: [{ x: from.x, y: from.y, id: 1 }],
-  })
-  for (let step = 1; step <= MOVE_STEPS; step++) {
-    const point = lerp(from, to, step / MOVE_STEPS)
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: point.x, y: point.y, id: 1 }],
-    })
-  }
-  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  const points = Array.from({ length: MOVE_STEPS }, (_, index) =>
+    lerp(from, to, (index + 1) / MOVE_STEPS),
+  )
+  await Promise.all([
+    session.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: from.x, y: from.y, id: 1 }],
+    }),
+    ...points.map((point) =>
+      session.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: point.x, y: point.y, id: 1 }],
+      }),
+    ),
+    session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+  ])
 }
 
 /**
