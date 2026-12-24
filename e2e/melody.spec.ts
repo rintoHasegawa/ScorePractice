@@ -3,11 +3,18 @@ import type { Locator, Page } from '@playwright/test'
 import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
 import type { Hand } from '../src/domain/playback-score.ts'
 import { addFiles, expectHomeScreen, fixtureAs, openFromList } from './helpers/library.ts'
-import { FAST_BASE_BPM, configure, openFast, requireLoopRecord, setLoop } from './helpers/loop.ts'
-import { waitForNotation } from './helpers/notation.ts'
-import { openPractice, practiceParts, requireRecord, secondsBetween } from './helpers/playback.ts'
+import {
+  FAST_BASE_BPM,
+  configure,
+  openFast,
+  requireLoopRecord,
+  setLoop,
+  waitForLoopWraps,
+} from './helpers/loop.ts'
+import { openPracticeFromList } from './helpers/open-practice.ts'
+import { openPractice, requireRecord, secondsBetween } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
-import { play, scoreOf, settingsParts, waitUntilStopped } from './helpers/practice.ts'
+import { play, scoreOf, selectView, settingsParts, waitUntilStopped } from './helpers/practice.ts'
 
 // メロディ（ピアノ以外のパートの音）の再生（SPEC_01「メロディ」「再生パネル」「落ちる音符の表示」「曲ごとに覚えておく設定」，
 // SPEC_02「パートの役割の決め方」「再生の仕組み」「e2e のテストのための口（再生）」）を確かめる．
@@ -78,9 +85,6 @@ const MID_NOTE_DELAY_MS = 600
 /** 仕掛けておいたメロディの切り替えを待つ時間（ミリ秒．曲（♩= 50 で 19.2 秒）の途中の位置まで再生が進むのを含む） */
 const MELODY_TOGGLE_TIMEOUT_MS = 30_000
 
-/** ループで範囲の頭に戻るのを待つ時間（ミリ秒） */
-const LOOP_WRAP_TIMEOUT_MS = 40_000
-
 /** 途中から鳴らした音とみなす，もとの鳴り始めからの遅れ（秒） */
 const LATE_START_MIN_SEC = 0.1
 
@@ -149,28 +153,6 @@ async function waitForMelodyToggled(parts: PracticeParts, isEnabled: boolean): P
   await expect(parts.mode).toHaveAttribute('data-melody', String(isEnabled), {
     timeout: MELODY_TOGGLE_TIMEOUT_MS,
   })
-}
-
-/** 範囲の頭に戻った回数が count 以上になるまで待つ */
-async function waitForLoopWraps(page: Page, count: number): Promise<void> {
-  await expect
-    .poll(async () => (await requireLoopRecord(page)).loopWraps.length, {
-      timeout: LOOP_WRAP_TIMEOUT_MS,
-    })
-    .toBeGreaterThanOrEqual(count)
-}
-
-/** 設定画面を開いて表示（落ちる音符）を選び，閉じる */
-async function selectRollView(page: Page, parts: PracticeParts): Promise<void> {
-  const s = settingsParts(page)
-  await s.openSettingsButton.click()
-  await expect(s.dialog).toBeVisible()
-  const button = s.dialog.getByRole('button', { name: '表示 落ちる音符', exact: true })
-  await button.click()
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
-  await s.closeButton.click()
-  await expect(s.dialog).toBeHidden()
-  await expect(parts.mode).toHaveAttribute('data-view', 'roll')
 }
 
 /** 最後に描いた内容．まだ描いていなければ null */
@@ -315,23 +297,19 @@ test.describe('メロディのオン・オフの保存', () => {
       await fixtureAs(MELODY_XML, 'メロディあり.musicxml'),
       await fixtureAs(PIANO_FIRST_XML, 'メロディあり 2.musicxml'),
     ])
-    await openFromList(page, 'メロディあり')
-    const parts = practiceParts(page)
-    await waitForNotation(parts.mode)
+    const parts = await openPracticeFromList(page, 'メロディあり')
     await toggleMelody(page, parts, false)
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
     await expectHomeScreen(page)
 
-    await openFromList(page, 'メロディあり')
-    await waitForNotation(parts.mode)
+    await openPracticeFromList(page, 'メロディあり')
     await expect(parts.mode).toHaveAttribute('data-melody', 'false')
     await expect(melodyButton(page)).toHaveAttribute('aria-pressed', 'false')
 
     await page.reload()
     await expectHomeScreen(page)
-    await openFromList(page, 'メロディあり 2')
-    await waitForNotation(parts.mode)
+    await openPracticeFromList(page, 'メロディあり 2')
     await expect(parts.mode).toHaveAttribute('data-melody', 'true')
   })
 
@@ -339,9 +317,7 @@ test.describe('メロディのオン・オフの保存', () => {
     await page.goto('./')
     await expectHomeScreen(page)
     await addFiles(page, [await fixtureAs(MELODY_XML, 'メロディ保存.musicxml')])
-    await openFromList(page, 'メロディ保存')
-    const parts = practiceParts(page)
-    await waitForNotation(parts.mode)
+    const parts = await openPracticeFromList(page, 'メロディ保存')
     await toggleMelody(page, parts, false)
     await page.waitForTimeout(SAVE_SETTLE_MS)
     await page.reload()
@@ -497,7 +473,7 @@ test.describe('落ちる音符の表示とメロディ', () => {
   /** 楽譜を開いて落ちる音符の表示にし，曲の頭の表示が描かれるのを待つ */
   async function openRoll(page: Page): Promise<{ parts: PracticeParts; roll: Locator }> {
     const parts = await openPractice(page, MELODY_XML)
-    await selectRollView(page, parts)
+    await selectView(page, parts, 'roll')
     const roll = page.getByTestId('piano-roll')
     await expect(roll).toBeVisible()
     await expect.poll(async () => (await snapshotOf(page)) !== null).toBe(true)

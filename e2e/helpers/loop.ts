@@ -86,6 +86,23 @@ export async function requireLoopRecord(page: Page): Promise<LoopPlaybackRecord>
   return { ...base, ...extra }
 }
 
+/** ループで範囲の頭に戻るのを待つ時間（ミリ秒．音源の読み込みを含む） */
+const LOOP_WRAP_TIMEOUT_MS = 40_000
+
+/**
+ * 範囲の頭に戻った回数が count 以上になるまで待つ．
+ * @param timeoutMs 待つ時間の上限（ミリ秒）
+ */
+export async function waitForLoopWraps(
+  page: Page,
+  count: number,
+  timeoutMs = LOOP_WRAP_TIMEOUT_MS,
+): Promise<void> {
+  await expect
+    .poll(async () => (await requireLoopRecord(page)).loopWraps.length, { timeout: timeoutMs })
+    .toBeGreaterThanOrEqual(count)
+}
+
 /** 記録を消す（score は残る） */
 export async function clearRecord(page: Page): Promise<void> {
   await page.evaluate(() => window.__scorePracticePlayback?.clear())

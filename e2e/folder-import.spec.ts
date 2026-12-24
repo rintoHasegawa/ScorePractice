@@ -218,6 +218,24 @@ test.describe('取り込み済みのフォルダをもう一度選ぶ', () => {
     await expect(scoreItems(page)).toHaveCount(2)
   })
 
+  test('中身を読めず比べられなかったファイルがあれば，残りが同じでも「すべて最新です」とは知らせない', async ({
+    page,
+  }) => {
+    const folder = await importedFolder(page)
+    await page.evaluate(() => {
+      const originalArrayBuffer = Blob.prototype.arrayBuffer
+      Blob.prototype.arrayBuffer = function () {
+        if (this instanceof File && this.name.endsWith('.pdf')) {
+          return Promise.reject(new DOMException('unreadable', 'NotReadableError'))
+        }
+        return originalArrayBuffer.call(this)
+      }
+    })
+    await addFolder(page, folder.dir)
+    await expect(homeErrorItems(page)).toHaveText([/月光\.pdf.*比べられなかった/])
+    await expect(notice(page)).toHaveCount(0)
+  })
+
   test('中身を変えたファイルは「変更あり」に，変えていないものは「同じ」に分かれ，チェックは最初から付いている', async ({
     page,
   }) => {

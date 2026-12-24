@@ -13,6 +13,7 @@ import {
   recordPlaybackStates,
   requireLoopRecord,
   secondsAt,
+  waitForLoopWraps,
 } from './helpers/loop.ts'
 import type { LoopPlaybackRecord } from './helpers/loop.ts'
 import { openPractice, stepIndexOf } from './helpers/playback.ts'
@@ -264,9 +265,7 @@ test.describe('メトロノームのクリック音', () => {
     await tapMeasure(page, session, parts.viewer, 3)
     await expect(parts.mode).toHaveAttribute('data-loop-end', '3')
     await play(parts)
-    await expect
-      .poll(async () => (await requireLoopRecord(page)).loopWraps.length, { timeout: 20_000 })
-      .toBeGreaterThanOrEqual(2)
+    await waitForLoopWraps(page, 2, 20_000)
     await parts.pauseButton.click()
     const record = await requireLoopRecord(page)
     const secondWrap = record.loopWraps[1]?.audioTime ?? NaN
@@ -490,9 +489,7 @@ test.describe('カウント', () => {
     await expect(parts.mode).toHaveAttribute('data-loop-end', '1')
     await recordPlaybackStates(page)
     await play(parts)
-    await expect
-      .poll(async () => (await requireLoopRecord(page)).loopWraps.length, { timeout: 20_000 })
-      .toBeGreaterThanOrEqual(2)
+    await waitForLoopWraps(page, 2, 20_000)
     await parts.pauseButton.click()
     const record = await requireLoopRecord(page)
     const count = countInClicksOf(record)

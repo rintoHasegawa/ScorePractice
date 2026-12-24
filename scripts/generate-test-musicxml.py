@@ -8,6 +8,8 @@
 - pickup.musicxml: 弱起（3/4 で 1 拍だけの最初の小節）
 - ties.musicxml: タイ（小節内・小節をまたぐもの・和音の一部・2 つの小節線をまたぐもの）
 - time-and-tempo-change.musicxml: 拍子の変化（4/4 → 3/4 → 6/8）と途中のテンポの変化（小節の途中を含む）
+- tempo-words-and-number.musicxml: 速度標語と数字（♩=60 等）が同じ位置にあり，再生用の <sound tempo> が無いもの（曲の頭・
+  繰り返しの中・拍の単位が付点 4 分音符と 2 分音符のもの）と，標語の側に数字と違う <sound tempo> があるもの
 - no-tempo.musicxml: テンポ記号なし
 - single-staff.musicxml: 譜表 1 段だけ
 - rests-and-chords.musicxml: 片方の手が休符だけの小節・両手とも休符の小節・和音
@@ -85,6 +87,22 @@ def tempo_direction(bpm: int, staff: int = 1, beat_unit: str = "quarter", dotted
         f"<beat-unit>{beat_unit}</beat-unit>{dot}<per-minute>{shown}</per-minute>"
         f"</metronome></direction-type><staff>{staff}</staff><sound tempo=\"{bpm}\"/></direction>"
     )
+
+
+def printed_tempo(words: str | None, per_minute: int | None, beat_unit: str = "quarter",
+                  dotted: bool = False, sound_tempo: int | None = None) -> str:
+    """速度標語・数字だけの <direction>．sound_tempo を渡したときだけ，再生用の <sound tempo> を付ける."""
+    types = ""
+    if words is not None:
+        types += f"<direction-type><words>{words}</words></direction-type>"
+    if per_minute is not None:
+        dot = "<beat-unit-dot/>" if dotted else ""
+        types += (
+            f"<direction-type><metronome><beat-unit>{beat_unit}</beat-unit>{dot}"
+            f"<per-minute>{per_minute}</per-minute></metronome></direction-type>"
+        )
+    sound = f'<sound tempo="{sound_tempo}"/>' if sound_tempo is not None else ""
+    return f'<direction placement="above">{types}<staff>1</staff>{sound}</direction>'
 
 
 def words_direction(text: str, sound_attrs: str, placement: str = "above") -> str:
@@ -325,6 +343,22 @@ def time_and_tempo_change() -> str:
         {"time": (6, 8), "right": ["C5/6", "G4/6"], "left": ["C3/12"]},
         {"before": [tempo_direction(60, beat_unit="quarter", dotted=True, per_minute=40)],
          "right": ["C5/12"], "left": ["C3/12"], "right_barline": FINAL_BARLINE},
+    ])
+
+
+def tempo_words_and_number() -> str:
+    return score_xml("Tempo Words And Number", [
+        {"time": (4, 4), "before": [printed_tempo("Allegro", 132)], "right": ["C4/16"], "left": ["C3/16"]},
+        {"left_barline": FORWARD_REPEAT,
+         "before": [printed_tempo("Adagio", None), printed_tempo(None, 60)],
+         "right": ["D4/16"], "left": ["C3/16"]},
+        {"before": [printed_tempo(None, 66, dotted=True), printed_tempo("Andante", None)],
+         "right": ["E4/16"], "left": ["C3/16"],
+         "right_barline": '<barline location="right"><repeat direction="backward"/></barline>'},
+        {"right": ["F4/8", "@" + printed_tempo("Largo", 27, beat_unit="half"), "G4/8"],
+         "left": ["C3/16"]},
+        {"before": [printed_tempo("Presto", None, sound_tempo=170), printed_tempo(None, 160)],
+         "right": ["C4/16"], "left": ["C3/16"], "right_barline": FINAL_BARLINE},
     ])
 
 
@@ -875,6 +909,7 @@ def main() -> None:
         "pickup.musicxml": pickup(),
         "ties.musicxml": ties(),
         "time-and-tempo-change.musicxml": time_and_tempo_change(),
+        "tempo-words-and-number.musicxml": tempo_words_and_number(),
         "no-tempo.musicxml": no_tempo(),
         "single-staff.musicxml": single_staff(),
         "rests-and-chords.musicxml": rests_and_chords(),

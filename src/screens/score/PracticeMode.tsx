@@ -251,7 +251,8 @@ function PracticeMode({
       updateSettings({ loop: null })
       return
     }
-    if (isPlaying) playbackEngine.pause()
+    // 音源の読み込み中も止める（止めないと，設定中のまま読み込みの後に再生が始まる）
+    if (isPlaying || playback.state === 'loading') playbackEngine.pause()
     // ループの範囲は楽譜の小節をタップして選ぶため，落ちる音符だけの表示なら半々の表示に切り替える
     if (!isNotationVisible(view)) updateSettings({ view: 'split' })
     setLoopSelection(START_LOOP_SELECTION)

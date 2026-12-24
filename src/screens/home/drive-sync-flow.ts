@@ -49,6 +49,8 @@ export type PreparedDriveSync =
       review: ScoreImportReview
       /** 取り込まないファイル・比べられなかったファイルのメッセージ */
       messages: string[]
+      /** 保存済みのものと比べられなかったファイルの数 */
+      uncomparedCount: number
     }
 
 /** 計画の添字のファイル（無ければプログラムの誤り） */
@@ -136,6 +138,7 @@ export async function prepareDriveSync(
     session: { tokens, entries, downloaded },
     review: reviewScoreImport(plan, comparisons, planned.duplicates),
     messages,
+    uncomparedCount: plan.replacements.length - comparisons.size,
   }
 }
 

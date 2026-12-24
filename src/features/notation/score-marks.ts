@@ -48,7 +48,7 @@ export interface ScoreMarks {
 }
 
 /** 全音符の拍数（<divisions> は 4 分音符 1 つの分割数） */
-const QUARTERS_PER_WHOLE_NOTE = 4
+export const QUARTERS_PER_WHOLE_NOTE = 4
 
 /** 宙で終わるグリッサンドの終わりの高さを書く <other-notation> の文字の頭（このプロジェクトで決めた書き方） */
 const GLISSANDO_END_PREFIX = 'gliss-end:'
@@ -61,12 +61,9 @@ const DEFAULT_NUMBER = 1
  * @returns 取り出した記号．XML として読めない・score-partwise でないときは null
  */
 export function readScoreMarks(xml: string): ScoreMarks | null {
-  const parsed = new DOMParser().parseFromString(xml, 'application/xml')
-  const root = parsed.documentElement
-  if (root.nodeName !== 'score-partwise' || parsed.getElementsByTagName('parsererror').length > 0) {
-    return null
-  }
-  const parts = childElements(root, 'part')
+  const parsed = parseScorePartwise(xml)
+  if (parsed === null) return null
+  const parts = childElements(parsed.documentElement, 'part')
   const measureCount = parts[0] === undefined ? 0 : childElements(parts[0], 'measure').length
   const swingChanges: XmlSwingChange[][] = Array.from({ length: measureCount }, () => [])
   const glissandos: XmlGlissandoMark[][] = Array.from({ length: measureCount }, () => [])
@@ -205,13 +202,26 @@ function glissandoMarkOf(
   }
 }
 
+/**
+ * MusicXML（score-partwise）の文字列を開く．
+ * @returns 開いた文書．XML として読めない・score-partwise でないときは null
+ */
+export function parseScorePartwise(xml: string): Document | null {
+  const parsed = new DOMParser().parseFromString(xml, 'application/xml')
+  const root = parsed.documentElement
+  if (root.nodeName !== 'score-partwise' || parsed.getElementsByTagName('parsererror').length > 0) {
+    return null
+  }
+  return parsed
+}
+
 /** 直下の子要素のうち，名前が一致するもの */
-function childElements(parent: Element, name: string): Element[] {
+export function childElements(parent: Element, name: string): Element[] {
   return Array.from(parent.children).filter((child) => child.nodeName === name)
 }
 
 /** 要素の文字を数として読む．要素が無い・数でなければ null */
-function numberOf(element: Element | undefined): number | null {
+export function numberOf(element: Element | undefined): number | null {
   const text = element?.textContent?.trim()
   if (text === undefined || text === '') return null
   const value = Number(text)

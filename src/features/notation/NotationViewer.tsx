@@ -5,7 +5,6 @@
 // ループの範囲の小節に，半透明の四角形を重ねて色を付ける．
 // 段の改行を指定できる（開発用の比較ページ用．指定しなければ OSMD のとおり）．
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { AppError } from '../../domain/app-error.ts'
 import { autoScrollTopForRange, isOtherSystem, isRangeVisible } from '../../domain/auto-scroll.ts'
 import type { ScrollViewport, VerticalRange } from '../../domain/auto-scroll.ts'
@@ -38,8 +37,6 @@ interface NotationViewerProps {
   onLoad: (playbackScore: PlaybackScore) => void
   /** 読み込めなかった・描けなかったときに呼ばれる */
   onError: (error: AppError) => void
-  /** 楽譜の上に重ねる層（カーソル・ループ範囲の色付け等）．楽譜と一緒にスクロールする */
-  overlay?: ReactNode
   /** カーソルを置く位置（再生用データの steps の添字）．null または省略ならカーソルを出さない */
   cursorStepIndex?: number | null
   /** カーソルが次の段に移ったら（描き直したときも），その段が上から 3 分の 1 あたりに来るよう自動でスクロールするか */
@@ -108,7 +105,6 @@ function NotationViewer({
   scale,
   onLoad,
   onError,
-  overlay,
   cursorStepIndex = null,
   isAutoScrollEnabled = false,
   onUserScroll,
@@ -367,7 +363,7 @@ function NotationViewer({
     >
       <div className="notation-viewer__content">
         <div ref={sheetRef} className="notation-viewer__sheet" data-testid="notation-sheet" />
-        {(overlay !== undefined || highlightRects.length > 0) && (
+        {highlightRects.length > 0 && (
           <div className="notation-viewer__overlay">
             {highlightRects.map((rect) => (
               <div
@@ -382,7 +378,6 @@ function NotationViewer({
                 }}
               />
             ))}
-            {overlay}
           </div>
         )}
       </div>

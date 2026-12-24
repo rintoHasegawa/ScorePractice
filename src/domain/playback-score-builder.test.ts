@@ -296,6 +296,59 @@ describe('mergeTiedNotes', () => {
     const [note] = mergeTiedNotes([tiedNote(0, 1, 60, { isTiedToNext: true })])
     expect(Object.keys(note ?? {}).sort()).toEqual(['duration', 'hand', 'midi', 'time'])
   })
+
+  describe('同じ手・同じ高さの音が 2 つの声部にあるとき', () => {
+    test('タイの途中に同じ頭のタイの無い音があっても，タイの音は 1 つにまとまる', () => {
+      const result = mergeTiedNotes([
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(0, 1, 60),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true }),
+      ])
+      expect(result).toEqual([
+        { time: 0, duration: 8, midi: 60, hand: 'right' },
+        { time: 0, duration: 1, midi: 60, hand: 'right' },
+      ])
+    })
+
+    test('タイの音を伸ばしている間にタイの無い音が鳴っても，タイの音は 1 つにまとまる', () => {
+      const result = mergeTiedNotes([
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(2, 1, 60),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true }),
+      ])
+      expect(result).toEqual([
+        { time: 0, duration: 8, midi: 60, hand: 'right' },
+        { time: 2, duration: 1, midi: 60, hand: 'right' },
+      ])
+    })
+
+    test('両方の声部がタイで続くと，それぞれ 1 つにまとまる', () => {
+      const result = mergeTiedNotes([
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true, isTiedToNext: true }),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true }),
+        tiedNote(8, 2, 60, { isTiedFromPrevious: true }),
+      ])
+      expect(result).toEqual([
+        { time: 0, duration: 10, midi: 60, hand: 'right' },
+        { time: 0, duration: 8, midi: 60, hand: 'right' },
+      ])
+    })
+
+    test('終わりの位置が違うタイは，それぞれ終わりの位置が合う音につながる', () => {
+      const result = mergeTiedNotes([
+        tiedNote(0, 4, 60, { isTiedToNext: true }),
+        tiedNote(1, 1, 60, { isTiedToNext: true }),
+        tiedNote(2, 1, 60, { isTiedFromPrevious: true }),
+        tiedNote(4, 4, 60, { isTiedFromPrevious: true }),
+      ])
+      expect(result).toEqual([
+        { time: 0, duration: 8, midi: 60, hand: 'right' },
+        { time: 1, duration: 2, midi: 60, hand: 'right' },
+      ])
+    })
+  })
 })
 
 describe('collectTempoMarks', () => {
@@ -1285,6 +1338,53 @@ describe('buildPlaybackScore: グリッサンド', () => {
     }).toEqual({ midis: [62, 64, 65, 67, 69, 71], inside: true, weaker: true, hand: ['right'] })
   })
 
+  test('終わりの音があるもの: 始まりの音も途中の音と同じ位置（終わりの音の頭の少し後）まで響かせる', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 2, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const start = score.notes.find((n) => n.midi === 60)
+    const glideEnds = softNotes(score.notes).map((n) => n.time + n.duration)
+    // 2 拍（終わりの音の頭）+ 0.12 秒（♩ = 120 で 0.24 拍）
+    expect(start?.duration).toBeCloseTo(2.24)
+    expect(Math.max(...glideEnds)).toBeCloseTo(2.24)
+  })
+
+  test('始まりの音と終わりの音の間に休符があるときは，始まりの音を書かれた長さで離す', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [walkedNote(60, 1 / 4, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const start = score.notes.find((n) => n.midi === 60)
+    expect(start?.duration).toBeCloseTo(1)
+  })
+
+  test('始まりの音がトレモロのときは，最初の打を終わりの音まで伸ばさない', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(60, 1 / 2, {
+              tremoloStrokes: 3,
+              glissandoStarts: [{ number: 1, endMidi: null }],
+            }),
+          ]),
+          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+    })
+    const first = score.notes.find((n) => n.midi === 60)
+    expect(first?.duration).toBeLessThan(1)
+  })
+
   test('終わりの音と始まりの音は，ふつうの音色・強さのまま鳴らす', () => {
     const score = buildPlaybackScore({
       measures: [
@@ -1391,6 +1491,49 @@ describe('buildPlaybackScore: グリッサンド', () => {
       ],
     })
     expect(softNotes(score.notes)).toEqual([])
+  })
+
+  test('別のパートのグリッサンドが同じ番号で重なっても，それぞれのパートの中で組にする', () => {
+    const start = { glissandoStarts: [{ number: 1, endMidi: null }] }
+    const stop = { glissandoStopNumbers: [1] }
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(60, 1 / 2, { staffIndex: 0, ...start }),
+            walkedNote(84, 1 / 2, { staffIndex: 1, ...start }),
+          ]),
+          position(1 / 2, [
+            walkedNote(72, 1 / 2, { staffIndex: 0, ...stop }),
+            walkedNote(96, 1 / 2, { staffIndex: 1, ...stop }),
+          ]),
+        ]),
+      ],
+      partStaffCounts: [1, 2],
+    })
+    const glide = softNotes(score.notes)
+    expect({
+      melody: glide.filter((n) => n.hand === 'melody').map((n) => n.midi),
+      right: glide.filter((n) => n.hand === 'right').map((n) => n.midi),
+    }).toEqual({ melody: [62, 64, 65, 67, 69, 71], right: [86, 88, 89, 91, 93, 95] })
+  })
+
+  test('同じパートの中で段をまたぐグリッサンド（右手から左手へ）は組にする', () => {
+    const score = buildPlaybackScore({
+      measures: [
+        measure(0, [
+          position(0, [
+            walkedNote(72, 1 / 2, {
+              staffIndex: 1,
+              glissandoStarts: [{ number: 1, endMidi: null }],
+            }),
+          ]),
+          position(1 / 2, [walkedNote(60, 1 / 2, { staffIndex: 2, glissandoStopNumbers: [1] })]),
+        ]),
+      ],
+      partStaffCounts: [1, 2],
+    })
+    expect(softNotes(score.notes).map((n) => n.midi)).toEqual([71, 69, 67, 65, 64, 62])
   })
 
   test('左手のグリッサンドの途中の音は左手になる', () => {

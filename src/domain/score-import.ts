@@ -233,14 +233,26 @@ export type ImportSource = 'files' | 'folder'
  * - import: 確認せずに取り込む（ファイルからで，追加だけのとき）
  * - up-to-date: 追加も変更も無く，同じものがある（「すべて最新です」と知らせる）
  * - nothing: 取り込めるものが何も無い
+ * - not-compared: 追加も変更も無いが，保存済みのものと比べられなかったファイルがある（「すべて最新です」とも
+ *   「取り込めるファイルが無い」とも言えないため，呼び出し側が伝える失敗のほかは何も知らせない）
  */
-export type ImportNextStep = 'confirm' | 'import' | 'up-to-date' | 'nothing'
+export type ImportNextStep = 'confirm' | 'import' | 'up-to-date' | 'nothing' | 'not-compared'
 
-/** 確認の一覧を作った後に行うことを決める */
-export function importNextStepOf(review: ScoreImportReview, source: ImportSource): ImportNextStep {
+/**
+ * 確認の一覧を作った後に行うことを決める
+ * @param uncomparedCount 保存済みのものと比べられず，一覧から除いたファイルの数
+ */
+export function importNextStepOf(
+  review: ScoreImportReview,
+  source: ImportSource,
+  uncomparedCount = 0,
+): ImportNextStep {
   const hasAdditions = review.newScores.length > 0 || review.additions.length > 0
   const hasChanges = review.changed.length > 0
-  if (!hasAdditions && !hasChanges) return review.unchanged.length > 0 ? 'up-to-date' : 'nothing'
+  if (!hasAdditions && !hasChanges) {
+    if (uncomparedCount > 0) return 'not-compared'
+    return review.unchanged.length > 0 ? 'up-to-date' : 'nothing'
+  }
   if (source === 'folder' || hasChanges) return 'confirm'
   return 'import'
 }

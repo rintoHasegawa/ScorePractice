@@ -1,6 +1,7 @@
 // 一覧の 1 曲の操作のダイアログ（行の右端のメニューボタンから開く）．曲名の変更，PDF・MusicXML の追加・差し替え，削除．
 import { SCORE_FILE_KIND_LABELS } from '../../domain/score-file.ts'
 import type { ScoreFileKind } from '../../domain/score-file.ts'
+import { hasScoreFile } from '../../domain/score-library.ts'
 import type { ScoreRecord } from '../../domain/score-library.ts'
 import { ACCEPT_BY_KIND } from './file-accept.ts'
 import FileInputButton from './FileInputButton.tsx'
@@ -31,7 +32,7 @@ function ScoreActionsDialog({
 }: ScoreActionsDialogProps) {
   const fileButtonOf = (kind: ScoreFileKind) => {
     const label = SCORE_FILE_KIND_LABELS[kind]
-    const hasKind = kind === 'pdf' ? record.hasPdf : record.hasMusicXml
+    const hasKind = hasScoreFile(record, kind)
     const action = hasKind ? '差し替え' : '追加'
     const name = `${label} を${action}`
     return (

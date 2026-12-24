@@ -11,6 +11,7 @@ import type {
 import type { Point } from '../../domain/geometry.ts'
 import { floatingGlissandoEnd, wavyLinePath } from '../../domain/glissando-line.ts'
 import type { ScoreMarks, XmlGlissandoMark } from './score-marks.ts'
+import { HALF_TONE_TO_MIDI_OFFSET, POSITION_EPSILON } from './score-walk.ts'
 
 /** 宙で終わるグリッサンドに描き足した線に付ける class（描き直す前に前の線を探して消すため） */
 const FLOATING_LINE_CLASS = 'notation-floating-glissando'
@@ -41,12 +42,6 @@ const END_MARGIN = 0.5
 
 /** OSMD の長さの単位での五線の間隔（OSMD は五線の間隔を 1 とする） */
 const OSMD_STAFF_SPACE = 1
-
-/** 小節の中の位置を同じとみなす幅（全音符を 1 とする長さ．score-walk.ts と同じ） */
-const OFFSET_EPSILON = 1e-6
-
-/** OSMD の音の高さ（halfTone）と MIDI ノート番号の差（score-walk.ts と同じ） */
-const HALF_TONE_TO_MIDI_OFFSET = 12
 
 /**
  * 宙で終わるグリッサンドの波線を，container の中の OSMD の SVG に描き足す．前に描き足した線は消してから描く．
@@ -196,7 +191,7 @@ function graphicalNoteOf(measure: GraphicalMeasure, mark: XmlGlissandoMark): Gra
 function lineLimitX(measure: GraphicalMeasure, offsetWholeNotes: number): number {
   let nextX: number | null = null
   for (const staffEntry of measure.staffEntries) {
-    if (staffEntry.relInMeasureTimestamp.RealValue <= offsetWholeNotes + OFFSET_EPSILON) continue
+    if (staffEntry.relInMeasureTimestamp.RealValue <= offsetWholeNotes + POSITION_EPSILON) continue
     // 段の要素の位置（AbsolutePosition）は記号の中ほどにあるため，描かれた記号の左の端（BorderLeft は位置からの相対値）を使う
     const shape = staffEntry.PositionAndShape
     const x = shape.AbsolutePosition.x + shape.BorderLeft
@@ -209,7 +204,7 @@ function lineLimitX(measure: GraphicalMeasure, offsetWholeNotes: number): number
 
 /** 段の要素が，小節の中の指定の位置にあるか */
 function isAtOffset(staffEntry: GraphicalStaffEntry, offsetWholeNotes: number): boolean {
-  return Math.abs(staffEntry.relInMeasureTimestamp.RealValue - offsetWholeNotes) <= OFFSET_EPSILON
+  return Math.abs(staffEntry.relInMeasureTimestamp.RealValue - offsetWholeNotes) <= POSITION_EPSILON
 }
 
 /** 波線 1 本の SVG の要素 */

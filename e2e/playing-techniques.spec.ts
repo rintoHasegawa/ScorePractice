@@ -3,7 +3,14 @@ import type { Page } from '@playwright/test'
 import { GRACE_NOTE_BEATS, GRACE_VELOCITY } from '../src/domain/grace-notes.ts'
 import type { NoteEvent, PlaybackScore } from '../src/domain/playback-score.ts'
 import { TREMOLO_OVERLAP_SEC, tremoloPartScale } from '../src/domain/tremolo.ts'
-import { FAST_BASE_BPM, openFast, requireLoopRecord, secondsAt, setLoop } from './helpers/loop.ts'
+import {
+  FAST_BASE_BPM,
+  openFast,
+  requireLoopRecord,
+  secondsAt,
+  setLoop,
+  waitForLoopWraps,
+} from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { requireRecord } from './helpers/playback.ts'
 import { play, scoreOf, settingsParts, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
@@ -424,9 +431,7 @@ test.describe('グリッサンド（glissando.musicxml）', () => {
     const session = await openTouchSession(page)
     await setLoop(page, parts, 1, 1, session)
     await play(parts)
-    await expect
-      .poll(async () => (await requireLoopRecord(page)).loopWraps.length, { timeout: 40_000 })
-      .toBeGreaterThanOrEqual(1)
+    await waitForLoopWraps(page, 1)
     await parts.stopButton.click()
 
     const record = await requireLoopRecord(page)

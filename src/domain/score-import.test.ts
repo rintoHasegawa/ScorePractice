@@ -541,4 +541,29 @@ describe('importNextStepOf', () => {
       )
     })
   })
+
+  describe('保存済みのものと比べられなかったファイルがあるとき', () => {
+    test.each(['files', 'folder'] as const)(
+      '残りがすべて同じでも，「すべて最新です」とは知らせない（%s）',
+      (source) => {
+        expect(importNextStepOf(review({ unchanged: [existingPlan(0)] }), source, 1)).toBe(
+          'not-compared',
+        )
+      },
+    )
+
+    test.each(['files', 'folder'] as const)(
+      'ほかに何も無くても，取り込めるものが無いとは知らせない（%s）',
+      (source) => {
+        expect(importNextStepOf(review(), source, 1)).toBe('not-compared')
+      },
+    )
+
+    test('追加や変更があれば，これまでどおり確認を出すか取り込む', () => {
+      const added = review({ newScores: [newScore('月光', [0, 'pdf'])] })
+      expect(importNextStepOf(added, 'files', 1)).toBe('import')
+      expect(importNextStepOf(added, 'folder', 1)).toBe('confirm')
+      expect(importNextStepOf(review({ changed: [existingPlan(0)] }), 'files', 1)).toBe('confirm')
+    })
+  })
 })

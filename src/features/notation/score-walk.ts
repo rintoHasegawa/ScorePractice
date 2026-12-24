@@ -21,10 +21,10 @@ import type { Swing } from '../../domain/swing.ts'
 import type { ScoreMarks, XmlGlissandoMark } from './score-marks.ts'
 
 /** OSMD の音の高さ（halfTone）と MIDI ノート番号の差．OSMD では中央のド（C4）の halfTone が 48 */
-const HALF_TONE_TO_MIDI_OFFSET = 12
+export const HALF_TONE_TO_MIDI_OFFSET = 12
 
-/** 展開後の小節の頭の位置を同じとみなす幅（全音符を 1 とする長さ．最も短い音符よりずっと小さい） */
-const MEASURE_START_EPSILON = 1e-6
+/** 楽譜の中の位置（小節の中の位置・展開後の小節の頭の位置）を同じとみなす幅（全音符を 1 とする長さ．最も短い音符よりずっと小さい） */
+export const POSITION_EPSILON = 1e-6
 
 /**
  * 楽譜を再生順にたどる．
@@ -70,7 +70,7 @@ export function walkScore(
     const measureStart = iterator.CurrentEnrolledTimestamp.RealValue - offset
     // 同じ小節を続けて 2 度通る（1 小節だけの繰り返し）場合も区別できるよう，展開後の小節の頭の位置で見分ける
     // 位置は小数の引き算で求まるので，3 連符等の誤差で同じ小節を別の小節と見誤らないよう，幅を持たせて比べる
-    if (current === null || Math.abs(measureStart - currentMeasureStart) > MEASURE_START_EPSILON) {
+    if (current === null || Math.abs(measureStart - currentMeasureStart) > POSITION_EPSILON) {
       // 前の小節の終わりに置かれた（後に音符の無い）切り替えも，次の小節から効かせる
       if (current !== null) {
         for (const change of marks?.swingChanges[current.sourceIndex]?.slice(swingChangeIndex) ??
@@ -118,13 +118,13 @@ export function walkScore(
       const changes = marks.swingChanges[current.sourceIndex] ?? []
       while (swingChangeIndex < changes.length) {
         const change = changes[swingChangeIndex]
-        if (change === undefined || change.offsetWholeNotes > offset + MEASURE_START_EPSILON) break
+        if (change === undefined || change.offsetWholeNotes > offset + POSITION_EPSILON) break
         swing = change.swing
         swingChangeIndex += 1
       }
       if (hasSwing) position.swing = swing
       const glissandos = (marks.glissandos[current.sourceIndex] ?? []).filter(
-        (mark) => Math.abs(mark.offsetWholeNotes - offset) <= MEASURE_START_EPSILON,
+        (mark) => Math.abs(mark.offsetWholeNotes - offset) <= POSITION_EPSILON,
       )
       if (glissandos.length > 0) position.notes = withGlissandos(position.notes, glissandos)
     }

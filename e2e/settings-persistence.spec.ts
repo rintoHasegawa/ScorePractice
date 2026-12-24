@@ -7,10 +7,14 @@ import {
   expectHomeScreen,
   fixtureAs,
   openFromList,
+  openScoreActions,
+  scoreItem,
+  scoreItems,
+  waitUntilIdle,
 } from './helpers/library.ts'
 import { configure, covers, highlightRectsOf, loopParts, setLoop } from './helpers/loop.ts'
-import { OPEN_TIMEOUT_MS, fixturePath, waitForNotation } from './helpers/notation.ts'
-import { practiceParts } from './helpers/playback.ts'
+import { OPEN_TIMEOUT_MS, fixturePath } from './helpers/notation.ts'
+import { openPracticeFromList } from './helpers/open-practice.ts'
 import type { PracticeParts } from './helpers/playback.ts'
 import { measureBoxesOf, renderCountOf, settingsParts, waitForRedraw } from './helpers/practice.ts'
 
@@ -47,14 +51,6 @@ const SAVE_SETTLE_MS = 1000
 /** 「楽譜を追加」で MusicXML（中身は fixture）を曲名 title で加える */
 async function addMusicXml(page: Page, title: string, fixture = BASIC_XML): Promise<void> {
   await addFiles(page, [await fixtureAs(fixture, `${title}.musicxml`)])
-}
-
-/** 一覧から曲を開き，練習モードで楽譜を読み終えるまで待つ */
-async function openPracticeFromList(page: Page, title: string): Promise<PracticeParts> {
-  await openFromList(page, title)
-  const parts = practiceParts(page)
-  await waitForNotation(parts.mode)
-  return parts
 }
 
 /**
@@ -535,5 +531,75 @@ test.describe('保存に失敗したとき', () => {
     await addFiles(page, [await fixtureAs(FOUR_PAGES_PDF, '保存できない曲.pdf')])
     await expect(page.getByTestId('home-errors')).toContainText('保存できない曲.pdf')
     await expect(page.getByTestId('score-list-item')).toHaveCount(0)
+  })
+})
+
+test.describe('別のタブで曲を変えた・削除したとき', () => {
+  /** 同じライブラリを，別のタブのホーム画面で開く */
+  async function openAnotherTab(page: Page): Promise<Page> {
+    const another = await page.context().newPage()
+    await another.goto('./')
+    await expectHomeScreen(another)
+    return another
+  }
+
+  test('別のタブで削除した曲は，設定を変えても一覧に復活せず，削除されたことが知らされる', async ({
+    page,
+  }) => {
+    await addMusicXml(page, '曲')
+    const parts = await openPracticeFromList(page, '曲')
+    const another = await openAnotherTab(page)
+    const actions = await openScoreActions(another, '曲')
+    await actions.getByRole('button', { name: 'この曲を削除' }).click()
+    await another.getByRole('button', { name: '削除する', exact: true }).click()
+    await expect(another.getByTestId('library-empty')).toBeVisible()
+
+    await settingsParts(page).slowerButton.click()
+    await expect(parts.mode).toHaveAttribute('data-tempo-rate', '0.95')
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await another.reload()
+    await expectHomeScreen(another)
+    await expect(scoreItems(another)).toHaveCount(0)
+    await expect(page.getByTestId('storage-error')).toContainText('ライブラリから削除されています')
+  })
+
+  test('別のタブで変えた曲名は，設定を変えても元に戻らない', async ({ page }) => {
+    await addMusicXml(page, '曲')
+    const parts = await openPracticeFromList(page, '曲')
+    const another = await openAnotherTab(page)
+    const actions = await openScoreActions(another, '曲')
+    await actions.getByTestId('score-action-rename').click()
+    await another.getByLabel('新しい曲名').fill('新しい名前')
+    await another.getByLabel('新しい曲名').press('Enter')
+    await expect(scoreItem(another, '新しい名前')).toBeVisible()
+
+    // 1 度目で直した後の，2 度目の保存でも戻らないことまで見る
+    await settingsParts(page).slowerButton.click()
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await settingsParts(page).slowerButton.click()
+    await expect(parts.mode).toHaveAttribute('data-tempo-rate', '0.9')
+    // 画面を離れた直後の一覧にも，新しい曲名で出る
+    await backToHome(page)
+    await expect(scoreItem(page, '新しい名前')).toBeVisible()
+    const reopened = await openPracticeFromList(page, '新しい名前')
+    await expect(reopened.mode).toHaveAttribute('data-tempo-rate', '0.9')
+  })
+
+  test('別のタブで足した PDF は，設定を変えても曲から外れない', async ({ page }) => {
+    await addMusicXml(page, '曲')
+    const parts = await openPracticeFromList(page, '曲')
+    const another = await openAnotherTab(page)
+    await chooseScoreFile(another, '曲', 'pdf', fixturePath(FOUR_PAGES_PDF))
+    await expect(scoreItem(another, '曲')).toHaveAttribute('data-has-pdf', 'true')
+
+    await settingsParts(page).slowerButton.click()
+    await expect(parts.mode).toHaveAttribute('data-tempo-rate', '0.95')
+    await page.waitForTimeout(SAVE_SETTLE_MS)
+    await another.reload()
+    await expectHomeScreen(another)
+    await waitUntilIdle(another)
+    await expect(scoreItem(another, '曲')).toHaveAttribute('data-has-pdf', 'true')
+    const reopened = await openPracticeFromList(another, '曲')
+    await expect(reopened.mode).toHaveAttribute('data-tempo-rate', '0.95')
   })
 })

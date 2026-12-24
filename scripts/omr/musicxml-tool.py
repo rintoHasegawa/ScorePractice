@@ -86,6 +86,16 @@ def beam_group_length(beats: int, beat_type: int) -> Fraction:
     return Fraction(1)
 
 
+def pickup_shift(length: Fraction, nominal: Fraction, group_length: Fraction) -> Fraction:
+    """最初の小節（長さ length）の頭が，拍子どおりの小節（長さ nominal）のどの位置に当たるかを返す（弱起でなければ 0）．
+
+    弱起の拍は小節の終わりから数えるため．拍で割り切れない拍子（3/8・7/8 等）は，ずらすと区切りが合わないので 0 にする
+    """
+    if length < nominal and nominal % group_length == 0:
+        return nominal - length
+    return Fraction(0)
+
+
 def add_beams_to_group(group: list[tuple[ElementTree.Element, Fraction, int]]) -> None:
     """1 つの連桁にまとめる音符（要素，小節内の位置，本数）に <beam> を書く"""
     for level in range(1, max(levels for _, _, levels in group) + 1):
@@ -125,8 +135,10 @@ def beam(source: Path, destination: Path) -> None:
         divisions = Fraction(1)
         group_length = Fraction(1)
         wide_length = Fraction(2)  # 4/4 拍子で 8 分音符だけをまとめる長さ．ほかの拍子では group_length と同じ
-        for measure in part.findall("measure"):
+        nominal = Fraction(0)  # 拍子どおりの小節の長さ（拍子が無い間は 0）
+        for measure_index, measure in enumerate(part.findall("measure")):
             cursor = Fraction(0)
+            length = Fraction(0)
             chord_onset = Fraction(0)
             # 声部ごとの音符の並び: (要素, 位置, 長さ, 連桁の本数．連桁にできない音は 0)
             voices: dict[str, list[tuple[ElementTree.Element, Fraction, Fraction, int]]] = {}
@@ -142,6 +154,7 @@ def beam(source: Path, destination: Path) -> None:
                         group_length = beam_group_length(int(beats_text), int(beat_type_text))
                         is_common_time = (int(beats_text), int(beat_type_text)) in ((4, 4), (2, 2))
                         wide_length = Fraction(2) if is_common_time else group_length
+                        nominal = Fraction(int(beats_text) * 4, int(beat_type_text))
                 elif element.tag in ("backup", "forward"):
                     amount = Fraction(text_of(element, "duration") or "0") / divisions
                     cursor += amount if element.tag == "forward" else -amount
@@ -158,13 +171,16 @@ def beam(source: Path, destination: Path) -> None:
                     levels = 0 if element.find("rest") is not None else BEAM_LEVELS.get(text_of(element, "type") or "", 0)
                     voices.setdefault(voice, []).append((element, chord_onset, duration, levels))
                     cursor += duration
+                length = max(length, cursor)
+            shift = pickup_shift(length, nominal, group_length) if measure_index == 0 else Fraction(0)
             for voice, notes in voices.items():
                 if voice in has_beam:
                     continue
                 # 1) 拍ごとに，途切れずに続く短い音符をまとめる（1 つだけのものも，次の段階のために残す）
                 runs: list[list[tuple[ElementTree.Element, Fraction, Fraction, int]]] = []
                 expected: Fraction | None = None
-                for note, onset, duration, levels in notes:
+                for note, written_onset, duration, levels in notes:
+                    onset = written_onset + shift
                     if levels > 0:
                         joins = (
                             bool(runs)
@@ -218,8 +234,8 @@ REST_TYPES = {
 }
 
 
-def staff_gaps(measure: ElementTree.Element, divisions: Fraction) -> tuple[Fraction, list[dict]]:
-    """小節の中で，譜表ごとに音符も休符も無い時間を探す．(更新後の divisions, 空きの一覧) を返す．
+def staff_gaps(measure: ElementTree.Element, divisions: Fraction, staves: int) -> tuple[Fraction, int, list[dict]]:
+    """小節の中で，譜表ごとに音符も休符も無い時間を探す．(更新後の divisions, 更新後の譜表の数, 空きの一覧) を返す．
 
     空き 1 つは {staff, start, end, after, before}．after は空きの始まりでちょうど鳴り終わる音符（その和音の最後の要素），
     before は空きの終わりでちょうど鳴り始める音符（どちらも同じ譜表．無ければ None）
@@ -234,6 +250,9 @@ def staff_gaps(measure: ElementTree.Element, divisions: Fraction) -> tuple[Fract
             divisions_text = text_of(element, "divisions")
             if divisions_text:
                 divisions = Fraction(divisions_text)
+            staves_text = text_of(element, "staves")
+            if staves_text:
+                staves = int(staves_text)
         elif element.tag in ("backup", "forward"):
             amount = Fraction(text_of(element, "duration") or "0") / divisions
             cursor += amount if element.tag == "forward" else -amount
@@ -252,6 +271,9 @@ def staff_gaps(measure: ElementTree.Element, divisions: Fraction) -> tuple[Fract
             cursor += duration
             length = max(length, cursor)
             spans.setdefault(staff, []).append([onset, onset + duration, element, element])
+    # 音符も休符も 1 つも無い譜表は，小節全体を空きにする
+    for number in range(1, staves + 1):
+        spans.setdefault(str(number), [])
     gaps: list[dict] = []
     for staff, staff_spans in spans.items():
         ordered = sorted(staff_spans, key=lambda span: (span[0], span[1]))
@@ -263,7 +285,7 @@ def staff_gaps(measure: ElementTree.Element, divisions: Fraction) -> tuple[Fract
                 before = next((span[2] for span in staff_spans if span[0] == start), None)
                 gaps.append({"staff": staff, "start": covered, "end": start, "after": after, "before": before})
             covered = max(covered, end)
-    return divisions, gaps
+    return divisions, staves, gaps
 
 
 def list_gaps(path: Path) -> int:
@@ -271,8 +293,9 @@ def list_gaps(path: Path) -> int:
     count = 0
     for part in root.findall("part"):
         divisions = Fraction(1)
+        staves = 1
         for index, measure in enumerate(part.findall("measure")):
-            divisions, gaps = staff_gaps(measure, divisions)
+            divisions, staves, gaps = staff_gaps(measure, divisions, staves)
             for gap in gaps:
                 count += 1
                 print(
@@ -289,8 +312,9 @@ def fill_rests(source: Path, destination: Path) -> None:
     skipped = 0
     for part in root.findall("part"):
         divisions = Fraction(1)
+        staves = 1
         for measure in part.findall("measure"):
-            divisions, gaps = staff_gaps(measure, divisions)
+            divisions, staves, gaps = staff_gaps(measure, divisions, staves)
             for gap in gaps:
                 length = gap["end"] - gap["start"]
                 anchor = gap["after"] if gap["after"] is not None else gap["before"]
@@ -404,7 +428,8 @@ def describe_harmony(harmony: ElementTree.Element) -> str:
     name = (text_of(harmony, "root/root-step") or "?") + alters.get(text_of(harmony, "root/root-alter") or "", "")
     kind = harmony.find("kind")
     kind_text = "" if kind is None else kind.get("text", kind.text or "")
-    if kind_text == "N.C.":
+    # コード無しの根音は仮のものなので，text の有無によらず出さない
+    if kind_text == "N.C." or text_of(harmony, "kind") == "none":
         return "N.C."
     bass = text_of(harmony, "bass/bass-step")
     if bass:
@@ -423,10 +448,17 @@ def describe_direction(direction: ElementTree.Element) -> list[str]:
         elif element.tag == "coda":
             found.append("コーダの印")
         elif element.tag == "octave-shift":
-            kind = {"down": "8va の始まり", "up": "8vb の始まり", "stop": "8va・8vb の終わり"}
+            up, down = ("15ma", "15mb") if element.get("size") == "15" else ("8va", "8vb")
+            kind = {"down": f"{up} の始まり", "up": f"{down} の始まり", "stop": f"{up}・{down} の終わり"}
             found.append(kind.get(element.get("type", ""), "オクターブ記号") + f"（譜表 {text_of(direction, 'staff') or '1'}）")
         elif element.tag == "metronome":
-            found.append(f"テンポ {text_of(element, 'per-minute')}")
+            tempo = text_of(element, "per-minute")
+            unit = text_of(element, "beat-unit") or "quarter"
+            dots = len(element.findall("beat-unit-dot"))
+            # 4 分音符のテンポは数字だけを出す．ほかの単位は，同じ数字でも速さが違うので単位を添える
+            if tempo is not None and (unit != "quarter" or dots):
+                tempo = f"{'付点' * dots}{NOTE_TYPE_NAMES.get(unit, unit)}音符 = {tempo}"
+            found.append(f"テンポ {tempo}")
     return found
 
 

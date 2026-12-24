@@ -182,6 +182,36 @@ export function settingsParts(page: Page): SettingsParts {
   }
 }
 
+/** 練習モードの表示の種類（楽譜・落ちる音符・半々） */
+export type ViewName = 'score' | 'roll' | 'split'
+
+/** 表示の種類と，設定画面のボタンの名前 */
+export const VIEW_LABELS: Readonly<Record<ViewName, string>> = {
+  score: '楽譜',
+  roll: '落ちる音符',
+  split: '半々',
+}
+
+/** 設定画面の「表示」のボタン */
+export function viewButton(page: Page, view: ViewName): Locator {
+  return page
+    .getByRole('dialog')
+    .getByRole('button', { name: `表示 ${VIEW_LABELS[view]}`, exact: true })
+}
+
+/** 設定画面を開いて表示を選び，閉じる */
+export async function selectView(page: Page, parts: PracticeParts, view: ViewName): Promise<void> {
+  const s = settingsParts(page)
+  await s.openSettingsButton.click()
+  await expect(s.dialog).toBeVisible()
+  await viewButton(page, view).click()
+  await expect(viewButton(page, view)).toHaveAttribute('aria-pressed', 'true')
+  await expect(s.dialog.getByTestId('practice-view-setting')).toHaveAttribute('data-view', view)
+  await s.closeButton.click()
+  await expect(s.dialog).toBeHidden()
+  await expect(parts.mode).toHaveAttribute('data-view', view)
+}
+
 /** テンポの表示の文字（例: `80%（♩= 96）`） */
 export function tempoText(percent: number, bpm: number): string {
   return `${percent}%（♩= ${bpm}）`
