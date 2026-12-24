@@ -27,8 +27,8 @@ import type { GlissandoPlan, GlissandoSpec } from './glissando.ts'
 
 // グリッサンド（SPEC_01「奏法の再生」）の計算を確かめる．
 // - 行き先のあるもの: 始まりの音を伸ばし，終わりの直前に途中の白鍵を素早く滑らせる．途中の最後の音から終わりの音までも
-//   同じ流れの間隔で，終わりの音の頭にちょうどつながる．始まりの音と途中の音を滑らせ終える位置の 0.12 秒後まで鳴らす．
-//   強さは 0.3 から 0.55 へ（±12%）
+//   同じ流れの間隔で，終わりの音の頭にちょうどつながる．始まりの音と途中の音を滑らせ終える位置の 0.12 秒後まで鳴らす
+//   （終わりの音の前に休符があれば，滑らせ終える位置で離す）．強さは 0.3 から 0.55 へ（±12%）
 // - 宙で終わるもの（上行・下行とも）: 始まりの音を打ったらすぐ滑らせ始め，最後の間隔の終わりで終わりの高さの音を鳴らす．
 //   終わりの高さの音は始まりの音の長さの終わりまで鳴らす
 //   - 上行: 始まりの音と途中の音を，滑らせ終える位置の 0.12 秒後（始まりの音の長さの終わりまでに限る）まで重ねる
@@ -364,6 +364,19 @@ describe('planGlissando', () => {
       const result = plan()
       expect(result.startDuration).toBeCloseTo(ringEnd)
       expect(result.glide.every((n) => Math.abs(n.time + n.duration - ringEnd) < 1e-9)).toBe(true)
+    })
+
+    test('終わりの音の前に休符があるときは，途中の音も始まりの音も，滑らせ終える位置で離す', () => {
+      const result = plan({ isRestAfter: true })
+      expect(result.startDuration).toBeCloseTo(4)
+      expect(result.glide.map((n) => n.time + n.duration)).toEqual(
+        Array.from({ length: 6 }, () => expect.closeTo(4)),
+      )
+    })
+
+    test('終わりの音の前に休符があっても，途中の音の高さと頭の位置は変わらない', () => {
+      const onsets = (result: GlissandoPlan) => result.glide.map((n) => [n.midi, n.time])
+      expect(onsets(plan({ isRestAfter: true }))).toEqual(onsets(plan()))
     })
 
     test('強さは 0.3 前後から 0.55 前後へ強くなり（±12%），終わりの音より必ず弱い', () => {

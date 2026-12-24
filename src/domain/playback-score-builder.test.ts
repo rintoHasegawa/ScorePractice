@@ -1354,17 +1354,154 @@ describe('buildPlaybackScore: グリッサンド', () => {
     expect(Math.max(...glideEnds)).toBeCloseTo(2.24)
   })
 
-  test('始まりの音と終わりの音の間に休符があるときは，始まりの音を書かれた長さで離す', () => {
-    const score = buildPlaybackScore({
-      measures: [
-        measure(0, [
-          position(0, [walkedNote(60, 1 / 4, { glissandoStarts: [{ number: 1, endMidi: null }] })]),
-          position(1 / 2, [walkedNote(72, 1 / 2, { glissandoStopNumbers: [1] })]),
-        ]),
-      ],
+  describe('終わりの音があるもの: 始まりの音と終わりの音の間の休符', () => {
+    const start = { glissandoStarts: [{ number: 1, endMidi: null }] }
+    const stop = { glissandoStopNumbers: [1] }
+
+    /** 音の終わりの位置のうち最も後のもの */
+    function lastEndOf(notes: readonly NoteEvent[]): number {
+      return Math.max(...notes.map((n) => n.time + n.duration))
+    }
+
+    /** 終わりの音（C5）を除いた音．休符の間に鳴っていないかを，その終わりの位置で確かめる */
+    function notesBeforeStop(notes: readonly NoteEvent[]): NoteEvent[] {
+      return notes.filter((n) => n.midi !== 72)
+    }
+
+    /** 0 拍に 4 分音符の C4，1 拍の休符の後，2 拍に C5（♩= 120） */
+    const overRest = () =>
+      buildPlaybackScore({
+        measures: [
+          measure(0, [
+            position(0, [walkedNote(60, 1 / 4, start)]),
+            position(1 / 2, [walkedNote(72, 1 / 2, stop)]),
+          ]),
+        ],
+      })
+
+    test('休符があるときは，始まりの音の長さの中で，その終わりの直前に途中の白鍵を滑らせる', () => {
+      const glide = softNotes(overRest().notes)
+      // 滑らせる時間は 0.2 秒（0.4 拍）．始まりの音の終わり（1 拍）の 0.4 拍前から
+      expect({
+        midis: glide.map((n) => n.midi),
+        firstTime: glide[0]?.time,
+        startsInside: glide.every((n) => n.time < 1),
+      }).toEqual({
+        midis: [62, 64, 65, 67, 69, 71],
+        firstTime: expect.closeTo(0.6),
+        startsInside: true,
+      })
     })
-    const start = score.notes.find((n) => n.midi === 60)
-    expect(start?.duration).toBeCloseTo(1)
+
+    test('休符があるときは，始まりの音も途中の音も始まりの音の長さの終わりで離し，休符は無音になる', () => {
+      const ends = notesBeforeStop(overRest().notes).map((n) => n.time + n.duration)
+      expect(ends).toEqual(Array.from({ length: 7 }, () => expect.closeTo(1)))
+    })
+
+    test('休符があっても，終わりの音は書かれた位置のまま鳴る', () => {
+      expect(overRest().notes.find((n) => n.midi === 72)?.time).toBeCloseTo(2)
+    })
+
+    test('始まりの音が短くて後に休符があるときは，滑らせる時間を始まりの音の長さの 9 割に収める', () => {
+      const score = buildPlaybackScore({
+        measures: [
+          measure(0, [
+            position(0, [walkedNote(60, 1 / 16, start)]),
+            position(1 / 2, [walkedNote(72, 1 / 2, stop)]),
+          ]),
+        ],
+      })
+      // 16 分音符 = 0.25 拍．9 割の 0.225 拍で滑らせるので，0.025 拍から
+      expect(softNotes(score.notes)[0]?.time).toBeCloseTo(0.025)
+      expect(lastEndOf(notesBeforeStop(score.notes))).toBeCloseTo(0.25)
+    })
+
+    test('始まりの音がタイで続き，その後に休符があるときは，結んだ後の長さの終わりまでに滑らせ終える', () => {
+      const score = buildPlaybackScore({
+        measures: [
+          measure(0, [
+            position(0, [walkedNote(60, 1 / 4, { ...start, isTiedToNext: true })]),
+            position(1 / 4, [walkedNote(60, 1 / 4, { isTiedFromPrevious: true })]),
+            position(3 / 4, [walkedNote(72, 1 / 4, stop)]),
+          ]),
+        ],
+      })
+      expect(softNotes(score.notes)[0]?.time).toBeCloseTo(1.6)
+      expect(lastEndOf(notesBeforeStop(score.notes))).toBeCloseTo(2)
+    })
+
+    /** 始まりの音が 8 分で打つトレモロ（2 打）で，終わりの音が stopWholeNotes にある */
+    const fromTremolo = (stopWholeNotes: number) =>
+      buildPlaybackScore({
+        measures: [
+          measure(0, [
+            position(0, [walkedNote(60, 1 / 4, { ...start, tremoloStrokes: 1 })]),
+            position(stopWholeNotes, [walkedNote(72, 1 / 4, stop)]),
+          ]),
+        ],
+      })
+
+    /** 途中の白鍵の音（トレモロの打ち直しも柔らかい音色なので，高さで絞る） */
+    function glideNotes(notes: readonly NoteEvent[]): NoteEvent[] {
+      return notes.filter((n) => n.midi > 60 && n.midi < 72)
+    }
+
+    test('始まりの音がトレモロで後に休符があるときは，トレモロ全体の長さの終わりまでに滑らせ終え，休符は無音になる', () => {
+      const { notes } = fromTremolo(1 / 2)
+      expect(glideNotes(notes)[0]?.time).toBeCloseTo(0.6)
+      expect(lastEndOf(notesBeforeStop(notes))).toBeCloseTo(1)
+    })
+
+    test('始まりの音がトレモロで後に休符が無いときは，終わりの音の頭まで滑らせ，その少し後まで響かせる', () => {
+      const { notes } = fromTremolo(1 / 4)
+      expect(glideNotes(notes)[0]?.time).toBeCloseTo(0.6)
+      expect(lastEndOf(glideNotes(notes))).toBeCloseTo(1.24)
+    })
+
+    test('終わりの音が交互に打つトレモロの後の組でも，休符が無ければ，その最初の打の頭まで滑らせる', () => {
+      // 終わりの C5 は C4 と交互に打ち，書かれた位置（2 拍）より 1 打後に鳴り始める
+      const score = buildPlaybackScore({
+        measures: [
+          measure(0, [
+            position(0, [walkedNote(48, 1 / 2, start)]),
+            position(1 / 2, [
+              walkedNote(60, 1 / 2, { tremoloStrokes: 1 }),
+              walkedNote(72, 1 / 2, { ...stop, tremoloStrokes: 1 }),
+            ]),
+          ]),
+        ],
+      })
+      const stopTime = score.notes.find((n) => n.midi === 72)?.time ?? Number.NaN
+      const glide = score.notes.filter((n) => n.midi > 48 && n.midi < 72 && n.midi !== 60)
+      expect(stopTime).toBeGreaterThan(2)
+      expect(lastEndOf(glide)).toBeCloseTo(stopTime + 0.24)
+    })
+
+    /** 2:1 の 8 分スウィングで，始まりの音が 1.5 拍（裏拍まで），終わりの音が stopWholeNotes にある */
+    const swungGlissando = (stopWholeNotes: number) => {
+      const swing: Swing = { first: 2, second: 1, unitBeats: 0.5 }
+      return buildPlaybackScore({
+        measures: [
+          measure(0, [
+            position(0, [walkedNote(60, 3 / 8, start)], { swing }),
+            position(stopWholeNotes, [walkedNote(72, 1 / 8, stop)], { swing }),
+          ]),
+        ],
+      })
+    }
+
+    test('終わりの音がスウィングの裏拍で遅れても，休符が無ければ，その頭まで滑らせて少し後まで響かせる', () => {
+      // 1.5 拍はスウィングで 1 + 2/3 拍になる
+      const { notes } = swungGlissando(3 / 8)
+      expect(softNotes(notes)[0]?.time).toBeCloseTo(1 + 2 / 3 - 0.4)
+      expect(lastEndOf(notesBeforeStop(notes))).toBeCloseTo(1 + 2 / 3 + 0.24)
+    })
+
+    test('始まりの音がスウィングの裏拍で終わって後に休符があるときは，スウィングした位置で離す', () => {
+      const { notes } = swungGlissando(1 / 2)
+      expect(softNotes(notes)[0]?.time).toBeCloseTo(1 + 2 / 3 - 0.4)
+      expect(lastEndOf(notesBeforeStop(notes))).toBeCloseTo(1 + 2 / 3)
+    })
   })
 
   test('始まりの音がトレモロのときは，最初の打を終わりの音まで伸ばさない', () => {
