@@ -484,8 +484,9 @@ interface ScoreSettings {
 - `src/domain/` の純粋な関数は，単体テスト（Vitest）で確かめる．ループ範囲の並べ直し，拍の位置の計算，設定値の範囲の制限など
 - OSMD から再生用データを取り出す部分は，自作の小さな MusicXML（リポジトリに含める）を使って確かめる．`samples/` の楽譜は市販のものを含むため，テストには使わない
 - 音が実際に鳴ること，カーソルと音が合うこと，タッチ操作の感触は，タブレット実機で人が確かめる
-- e2e の待ち方: 機械の負荷が高いと，楽譜を開くだけで 20 秒以上かかることがある．楽譜を開く・一覧を読む・描き直すのを待つときは，Playwright の既定の 5 秒でなく `e2e/helpers/` の `waitForNotation`・`waitForListLoaded`・`waitForRedraw` を使う（上限は `OPEN_TIMEOUT_MS`．条件が満たされればすぐ進む）
+- e2e の待ち方: 機械の負荷が高いと，楽譜を開くだけで 20 秒以上かかることがある．楽譜を開く・一覧を読む・描き直すのを待つときは，Playwright の既定の 5 秒でなく `e2e/helpers/` の `waitForNotation`・`waitForPdfOpen`・`waitForListLoaded`・`waitForRedraw` を使う（上限は `OPEN_TIMEOUT_MS`．条件が満たされればすぐ進む）
   - 再生中の決まった位置で操作するテストは，再生位置をテストの側から見張って押すと，機械が重いときに間に合わない．ページの中に仕掛けて押す（例: `e2e/melody.spec.ts` の `toggleMelodyAtStep`）
+  - 時間で判定する指の操作（スワイプ・ダブルタップ）は，イベントを 1 つずつ処理の完了を待って送ると，機械が重いときに判定の上限を超える．続けて送る `e2e/helpers/` の `swipe`・`doubleTapAt` を使う（`tapAt` を 2 回呼ばない）
 
 ## 実装時に確かめること (To Verify During Implementation)
 
