@@ -7,7 +7,7 @@
 
 - アプリは Web 技術で作り，PWA としてタブレットに入れる．Android 専用の開発ツール（Android Studio 等）は使わない
 - 処理はすべて端末内で完結させる．サーバー側のプログラムは持たない（置くのは静的ファイルだけ）
-- PDF から MusicXML への変換はアプリの外（Windows 上）で行う
+- PDF から MusicXML への変換はアプリの外（開発コンテナの中）で行う
 
 ## 採用技術 (Adopted Technologies)
 
