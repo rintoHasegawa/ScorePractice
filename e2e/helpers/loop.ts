@@ -93,7 +93,7 @@ export async function clearRecord(page: Page): Promise<void> {
 
 /**
  * その他の設定で，基準テンポと再生前のカウントを変える．
- * @param baseBpm 基準テンポ（10 の位で楽譜のテンポより上げる．上限 300）．null なら変えない
+ * @param baseBpm 基準テンポ（10 の位で変える．上限 300）．null なら変えない
  * @param isCountInEnabled カウントを鳴らすか．null なら変えない
  */
 export async function configure(
@@ -108,7 +108,9 @@ export async function configure(
     for (let i = 0; i < 40; i++) {
       const current = Number(await s.baseBpmSetting.getAttribute('data-base-bpm'))
       if (current === target) break
-      const step = target - current >= 10 ? 10 : target - current > 0 ? 1 : -1
+      const difference = target - current
+      const size = Math.abs(difference) >= 10 ? 10 : 1
+      const step = difference > 0 ? size : size === 10 ? -10 : -1
       await s.baseBpmButton(step).click()
       await expect(s.baseBpmSetting).not.toHaveAttribute('data-base-bpm', String(current))
     }
