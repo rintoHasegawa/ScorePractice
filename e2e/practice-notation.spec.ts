@@ -3,6 +3,7 @@ import type { Locator, Page } from '@playwright/test'
 import { chooseMusicXml, fixturePath, waitForNotation } from './helpers/notation.ts'
 import type { InlineFile } from './helpers/notation.ts'
 import { measureBoxesOf, renderCountOf, settingsParts, waitForRedraw } from './helpers/practice.ts'
+import { boxOf } from './helpers/touch.ts'
 
 // 練習モードの楽譜の表示（SPEC_01「練習モード > 楽譜の表示」「繰り返し記号」，
 // SPEC_02「楽譜表示（練習モード）」「エラーの扱い」）を確かめる．
@@ -49,11 +50,12 @@ async function scrollMetrics(viewer: Locator): Promise<{
   }))
 }
 
-/** 楽譜の SVG の横幅（CSS ピクセル） */
+/**
+ * 楽譜の SVG の横幅（CSS ピクセル）．
+ * 描き直しの途中は SVG が一瞬無くなるので，測り直しをする boxOf で測る（expect.poll は，中で投げた例外をやり直さない）
+ */
 async function svgWidthOf(viewer: Locator): Promise<number> {
-  const box = await viewer.locator('svg').first().boundingBox()
-  if (box === null) throw new Error('楽譜の SVG が表示されていません')
-  return box.width
+  return (await boxOf(viewer.locator('svg').first())).width
 }
 
 /** 壊れた MusicXML（閉じていないタグ） */
