@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import type { XmlLayoutBreaks } from '../src/domain/score-compare.ts'
 import { covers, highlightRectsOf } from './helpers/loop.ts'
@@ -9,6 +9,7 @@ import {
   visibleMeasuresOf,
   waitForScrollToSettle,
 } from './helpers/practice.ts'
+import { expectWhilePlaying as expect } from './helpers/playback.ts'
 
 // 開発用の比較ページ（compare.html．ENV_04「変換した楽譜を人が見比べる」）を確かめる．
 // - 曲を選ぶと，左に PDF の段の画像，右に MusicXML の楽譜が出る

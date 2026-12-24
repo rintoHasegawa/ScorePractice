@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import type { PianoRollFrame } from '../src/domain/piano-roll.ts'
 import type { Hand } from '../src/domain/playback-score.ts'
@@ -12,7 +12,12 @@ import {
   waitForLoopWraps,
 } from './helpers/loop.ts'
 import { openPracticeFromList } from './helpers/open-practice.ts'
-import { openPractice, requireRecord, secondsBetween } from './helpers/playback.ts'
+import {
+  expectWhilePlaying as expect,
+  openPractice,
+  requireRecord,
+  secondsBetween,
+} from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
 import { play, scoreOf, selectView, settingsParts, waitUntilStopped } from './helpers/practice.ts'
 

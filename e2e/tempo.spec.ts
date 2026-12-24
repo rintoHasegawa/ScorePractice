@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { openWithoutCountIn } from './helpers/loop.ts'
-import { openPractice, requireRecord } from './helpers/playback.ts'
+import { expectWhilePlaying as expect, openPractice, requireRecord } from './helpers/playback.ts'
 import type { PlaybackRecord, PracticeParts } from './helpers/playback.ts'
 import {
   noteTimeErrorsAt,

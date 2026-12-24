@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { CDPSession, Locator, Page } from '@playwright/test'
 import { keyboardRangeOf } from '../src/domain/piano-keyboard.ts'
 import {
@@ -14,6 +14,7 @@ import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPracticeFromList } from './helpers/open-practice.ts'
 import {
   CURSOR_DRAW_MAX_FRAMES,
+  expectWhilePlaying as expect,
   openPractice,
   recordFrameTimes,
   requireRecord,

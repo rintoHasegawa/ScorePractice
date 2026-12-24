@@ -5,6 +5,13 @@ import type { Locator, Page } from '@playwright/test'
 import type { Hand, PlaybackScore, TempoMark } from '../../src/domain/playback-score.ts'
 import { chooseMusicXml, fixturePath, waitForNotation } from './notation.ts'
 
+/**
+ * 再生が進む中で確かめるテストの expect（待つ時間の上限は 5 秒）．
+ * 再生は時間とともに進むため，既定（playwright.config.ts の 30 秒）まで待つと，操作が効いていなくても，自然に進んだ位置や
+ * 曲の終わりで条件が満たされて通ってしまう．再生するテストのファイルは，これを expect として読み込む
+ */
+export const expectWhilePlaying = expect.configure({ timeout: 5_000 })
+
 /** 開発時だけ置かれる，鳴らした音の記録（src/features/playback/tone-player.ts の PlaybackDebugLog）のうち，読み出せる値 */
 export interface PlaybackRecord {
   score: PlaybackScore | null

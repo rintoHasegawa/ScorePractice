@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import type { MeasureInfo } from '../src/domain/playback-score.ts'
 import {
@@ -16,7 +16,7 @@ import {
   waitForLoopWraps,
 } from './helpers/loop.ts'
 import type { LoopPlaybackRecord } from './helpers/loop.ts'
-import { openPractice, stepIndexOf } from './helpers/playback.ts'
+import { expectWhilePlaying as expect, openPractice, stepIndexOf } from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
 import {
   PLAYING_TIMEOUT_MS,

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { test } from '@playwright/test'
 import type { MeasureBox } from '../src/domain/measure-hit.ts'
 import type { PlaybackScore } from '../src/domain/playback-score.ts'
 import {
@@ -16,7 +16,7 @@ import {
 } from './helpers/loop.ts'
 import type { LoopPlaybackRecord } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
-import { openPractice, stepIndexOf } from './helpers/playback.ts'
+import { expectWhilePlaying as expect, openPractice, stepIndexOf } from './helpers/playback.ts'
 import { measureBoxesOf, play, scoreOf, tapMeasure, waitUntilStopped } from './helpers/practice.ts'
 import { openTouchSession } from './helpers/touch.ts'
 
