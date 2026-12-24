@@ -416,6 +416,28 @@ test.describe('速度標語と数字が同じ位置にある楽譜（tempo-words
   })
 })
 
+// 1 小節目は ♩=145，2 小節目の 3 拍目に Adagio，3 小節目に a tempo，4 小節目に Tempo I，5 小節目に Adagio，6 小節目に Tempo primo
+test.describe('曲の途中に数字の無い速度標語がある楽譜（tempo-words-only.musicxml）', () => {
+  test('Adagio の位置（小節の途中）から ♩=70 になり，続く a tempo でも 70 のまま変わらない', async ({
+    page,
+  }) => {
+    const score = await load(page, 'tempo-words-only.musicxml')
+    expect(temposOf(score).filter(([time]) => time < 12)).toEqual([
+      [0, 145],
+      [6, 70],
+    ])
+  })
+
+  test('標語の後の Tempo I・Tempo primo で，曲頭の ♩=145 に戻る', async ({ page }) => {
+    const score = await load(page, 'tempo-words-only.musicxml')
+    expect(temposOf(score).filter(([time]) => time >= 12)).toEqual([
+      [12, 145],
+      [16, 70],
+      [20, 145],
+    ])
+  })
+})
+
 test.describe('テンポの書かれていない楽譜（no-tempo.musicxml）', () => {
   test('テンポは曲頭の ♩=120 だけになる', async ({ page }) => {
     const score = await load(page, 'no-tempo.musicxml')
@@ -685,6 +707,7 @@ test.describe('全体の整合性', () => {
     'ties.musicxml',
     'time-and-tempo-change.musicxml',
     'tempo-words-and-number.musicxml',
+    'tempo-words-only.musicxml',
     'no-tempo.musicxml',
     'tempo-zero-tremolo.musicxml',
     'single-staff.musicxml',
