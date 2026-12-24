@@ -179,7 +179,7 @@ export interface GlissandoNote {
 export interface GlissandoPlan {
   /**
    * 始まりの音の長さ（拍数）．途中の音と同じく，滑らせ終える位置の GLISSANDO_RING_SEC 後まで
-   * （宙で終わるものは始まりの音の長さの終わりまでに限る）．宙で終わる下行では滑らせ始めの数音後まで
+   * （宙で終わるものと，終わりの音の前に休符があるものは，始まりの音の長さの終わりまでに限る）．宙で終わる下行では滑らせ始めの数音後まで
    */
   startDuration: number
   /** 始まりの音の後に順に鳴らす音（位置の順） */
@@ -195,7 +195,7 @@ export interface GlissandoSpec {
   /** 終わりの高さ（MIDI ノート番号） */
   endMidi: number
   /**
-   * 使える時間の終わり（拍数）．終わりの音があればその頭（ここで滑らせ終える），
+   * 使える時間の終わり（拍数）．終わりの音があればその頭（ここで滑らせ終える．間に休符があれば始まりの音の終わり），
    * 宙で終わるなら始まりの音の終わり（ここまでに滑らせ終え，終わりの高さの音をここまで鳴らす）
    */
   endTime: number
@@ -204,6 +204,8 @@ export interface GlissandoSpec {
    * 宙で終わる（終わりの音が楽譜に無い）ときは true，終わりの音がある（その音が別に鳴る）ときは false
    */
   isEndIncluded: boolean
+  /** 滑らせ終えた後，終わりの音の前に休符があるか．true なら余韻を休符にはみ出させず，endTime で離す．省略は false */
+  isRestAfter?: boolean
   /** 始まりの位置の楽譜のテンポ（4 分音符 / 分．実時間を見積もるため） */
   bpm: number
 }
@@ -245,7 +247,7 @@ export function glideIntervalRatios(count: number): number[] {
  * 一番短い間隔が実時間で GLISSANDO_MIN_NOTE_SEC より短くなるときだけ，途中の白鍵を等間隔に間引く．
  * 間隔と強さには，音ごとに決定的な揺らぎを付ける（均等に並ぶと機械的に聞こえるため）．
  * 宙で終わる下行のほかは，各音（始まりの音も）を滑らせ終える位置の GLISSANDO_RING_SEC 後まで鳴らし続け，
- * 全部の音を重ねて響かせる．強さは行き先に向かって強くする．
+ * 全部の音を重ねて響かせる（終わりの音の前に休符があるときは，滑らせ終える位置で離す）．強さは行き先に向かって強くする．
  * 宙で終わる下行は逆にだんだん弱くし，途中の音を GLISSANDO_FADE_SUSTAIN_NOTES 音後までしか伸ばさない（余韻で自然に消える）
  * @returns 鳴らし方．滑らせる幅が無い（終わりが始まり以前・同じ高さ）ときは null
  */
@@ -294,7 +296,7 @@ export function planGlissando(spec: GlissandoSpec): GlissandoPlan | null {
     if (isFading) {
       return Math.min(arrivalTime, onsets[index + GLISSANDO_FADE_SUSTAIN_NOTES] ?? arrivalTime)
     }
-    return isFloating ? Math.min(ringEnd, spec.endTime) : ringEnd
+    return isFloating || spec.isRestAfter === true ? Math.min(ringEnd, spec.endTime) : ringEnd
   }
   const firstVelocity = isFading ? GLISSANDO_FADE_FIRST_VELOCITY : GLISSANDO_FIRST_VELOCITY
   const lastVelocity = isFading ? GLISSANDO_FADE_LAST_VELOCITY : GLISSANDO_LAST_VELOCITY

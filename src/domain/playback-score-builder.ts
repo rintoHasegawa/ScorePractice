@@ -378,7 +378,7 @@ export function buildPlaybackScore(walk: ScoreWalk): PlaybackScore {
   const staffParts = partsOfStaves(walk.partStaffCounts ?? [])
   // パートの区別が無いときは，すべて同じパートとみなす
   const partOf = (staffIndex: number): number => staffParts[staffIndex] ?? 0
-  addGlissandos(sourceNotes, mergedIndexOfSource, merged, notes, added, tempos, partOf)
+  addGlissandos(sourceNotes, mergedIndexOfSource, merged, notes, added, tempos, partOf, swung)
   for (const site of graceSites) {
     addGraceNotes({ ...site, time: swung(site.time) }, notes, added, handOf)
   }
@@ -723,14 +723,41 @@ function tremoloNotesOf(
 }
 
 /**
+ * 音 1 つの書かれた長さの終わり（拍数．スウィングを掛ける前）．タイで続く音（同じ手・同じ高さで，ちょうど終わりの位置に
+ * 始まり，前からタイでつながる音）があれば，その終わりまでたどる．
+ * トレモロは打ち直しごとに分かれ，タイを結んだ音からは全体の長さが分からないため，展開する前の音から求める
+ */
+function writtenEndOf(sourceNotes: readonly SourceNote[], sourceIndex: number): number {
+  const first = sourceNotes[sourceIndex]
+  if (first === undefined) throw new Error(`音の添字が不正です: ${sourceIndex}`)
+  let endTime = first.time + first.duration
+  let isTiedToNext = first.walked.isTiedToNext
+  for (const candidate of sourceNotes.slice(sourceIndex + 1)) {
+    if (!isTiedToNext || candidate.time > endTime + BEAT_EPSILON) break
+    if (
+      candidate.hand === first.hand &&
+      candidate.midi === first.midi &&
+      candidate.walked.isTiedFromPrevious &&
+      isSameBeat(candidate.time, endTime)
+    ) {
+      endTime = candidate.time + candidate.duration
+      isTiedToNext = candidate.walked.isTiedToNext
+    }
+  }
+  return endTime
+}
+
+/**
  * グリッサンドを組にして，鳴らす音を足す（再生順にたどり，start と，同じパートの同じ番号の次の stop を組にする）．
  * 番号はパートの中で重なるものを見分けるためのものなので，別のパートとは組にしない（同じパートの中では段をまたいでよい）．
  * 宙で終わるもの（終わりの高さが書かれた start）は，始まりの音の長さの終わりに終わりの高さへ届かせる．
+ * 始まりの音の書かれた長さが終わりの音より手前で終わる（間に休符がある）ときは，その長さの中で滑らせ終え，休符は無音にする．
  * 組にならない start・stop は無視する
  * @param merged タイを結んだ音（グリッサンドの位置と長さを求める元．書き換えない）
  * @param notes 書き換える音（始まりの音の長さを変える）．merged と同じ並び
  * @param added 足す音を入れる先
  * @param partOf 譜表の番号からパートの番号を決める関数
+ * @param swung 楽譜の位置（拍数）をスウィングを掛けた位置にする関数
  */
 function addGlissandos(
   sourceNotes: readonly SourceNote[],
@@ -740,10 +767,17 @@ function addGlissandos(
   added: NoteEvent[],
   tempos: readonly TempoMark[],
   partOf: (staffIndex: number) => number,
+  swung: (time: number) => number,
 ): void {
-  /** 終わりを待っているグリッサンド（パートと番号ごと）．merged の添字 */
+  /** 終わりを待っているグリッサンド（パートと番号ごと）．sourceNotes の添字 */
   const openStarts = new Map<string, number>()
-  const play = (startIndex: number, endMidi: number, endTime: number, isEndIncluded: boolean) => {
+  const play = (
+    startIndex: number,
+    endMidi: number,
+    endTime: number,
+    isEndIncluded: boolean,
+    isRestAfter: boolean,
+  ) => {
     const start = merged[startIndex]
     const current = notes[startIndex]
     if (start === undefined || current === undefined) return
@@ -753,11 +787,12 @@ function addGlissandos(
       endMidi,
       endTime,
       isEndIncluded,
+      isRestAfter,
       bpm: tempoAt(tempos, start.time),
     })
     if (plan === null) return
-    // 終わりの音の頭まで続く音は，途中の音と同じ位置まで響かせる（終わりの音の頭より後まで伸びることがある）．
-    // その手前で終わる音（後に休符がある・トレモロの最初の打）は，書かれた長さより伸ばさない
+    // 滑らせ終える位置まで続く音は，途中の音と同じ位置まで響かせる（終わりの音の頭より後まで伸びることがある）．
+    // その手前で終わる音（トレモロの最初の打）は，書かれた長さより伸ばさない
     const isHeldToEnd = current.time + current.duration >= endTime - BEAT_EPSILON
     const duration = isHeldToEnd
       ? plan.startDuration
@@ -781,16 +816,22 @@ function addGlissandos(
     const keyOf = (number: number) => `${partOf(source.walked.staffIndex)}:${number}`
     // 1 つの音が前のグリッサンドの終わりと次のグリッサンドの始まりを兼ねることがあるため，終わりを先に見る
     for (const number of source.walked.glissandoStopNumbers ?? []) {
-      const startIndex = openStarts.get(keyOf(number))
-      if (startIndex === undefined) continue
+      const startSourceIndex = openStarts.get(keyOf(number))
+      if (startSourceIndex === undefined) continue
       openStarts.delete(keyOf(number))
-      play(startIndex, note.midi, note.time, false)
+      const startIndex = mergedIndexOfSource(startSourceIndex)
+      if (startIndex === undefined) continue
+      const writtenEnd = swung(writtenEndOf(sourceNotes, startSourceIndex))
+      // 終わりの音がトレモロだと，交互に打つ順によって最初の打が書かれた位置より遅れる．それを休符と取り違えないよう，
+      // 書かれた位置とも比べる
+      const isRestAfter = writtenEnd < Math.min(note.time, swung(source.time)) - BEAT_EPSILON
+      play(startIndex, note.midi, isRestAfter ? writtenEnd : note.time, false, isRestAfter)
     }
     for (const start of source.walked.glissandoStarts ?? []) {
       if (start.endMidi === null) {
-        openStarts.set(keyOf(start.number), mergedIndex)
+        openStarts.set(keyOf(start.number), sourceIndex)
       } else {
-        play(mergedIndex, start.endMidi, note.time + note.duration, true)
+        play(mergedIndex, start.endMidi, note.time + note.duration, true, false)
       }
     }
   })
