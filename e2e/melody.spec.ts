@@ -63,8 +63,20 @@ const SETTINGS_APPLY_WAIT_MS = 300
 /** 設定を変えてから，書き込み（変わってから 0.4 秒後）が済んだとみなすまで待つ時間（ミリ秒） */
 const SAVE_SETTLE_MS = 1000
 
-/** 再生位置を細かく見張る間隔（ミリ秒．切り替える位置を外さないため） */
-const STEP_POLL_INTERVAL_MS = 50
+/**
+ * 再生中の切り替えを確かめるときの基準テンポ．楽譜（♩= 100）の半分にし，1 小節を 4.8 秒に延ばす
+ * （機械が重くて切り替えが数秒遅れても，狙った小節の中に収まるようにするため）
+ */
+const SLOW_BASE_BPM = 50
+
+/** SLOW_BASE_BPM のときに，楽譜のテンポから計算した時間が何倍に延びるか */
+const SLOW_TIME_RATIO = 100 / SLOW_BASE_BPM
+
+/** 4 小節目の全音符（4.8 秒）の途中で切り替えるため，その音に入ってからあける時間（ミリ秒．♩= 50 で半拍） */
+const MID_NOTE_DELAY_MS = 600
+
+/** 仕掛けておいたメロディの切り替えを待つ時間（ミリ秒．曲（♩= 50 で 19.2 秒）の途中の位置まで再生が進むのを含む） */
+const MELODY_TOGGLE_TIMEOUT_MS = 30_000
 
 /** ループで範囲の頭に戻るのを待つ時間（ミリ秒） */
 const LOOP_WRAP_TIMEOUT_MS = 40_000
@@ -108,14 +120,35 @@ function melodyRecords(record: PlaybackRecord): PlaybackRecord['notes'] {
     .sort((a, b) => a.audioTime - b.audioTime)
 }
 
-/** 再生位置（steps の添字）が minStep 以上に進むまで，細かい間隔で待つ */
-async function waitForStepClosely(parts: PracticeParts, minStep: number): Promise<void> {
-  await expect
-    .poll(async () => Number(await parts.mode.getAttribute('data-step-index')), {
-      timeout: 30_000,
-      intervals: [STEP_POLL_INTERVAL_MS],
-    })
-    .toBeGreaterThanOrEqual(minStep)
+/**
+ * 再生位置（steps の添字）が minStep 以上に進んだら（delayMs があれば，その時間をあけて）「メロディ」のボタンを押すよう，
+ * ページの中に仕掛ける．再生を始める前に呼ぶ．
+ * 再生位置をテストの側から見張ってから押すと，機械が重いときは往復の間に再生が進み，狙った小節を過ぎてから
+ * 押してしまう（CPU を 40 倍遅くした実測で，画面が 2 小節目に進んでから押すまでに約 5〜7 秒かかった）
+ */
+async function toggleMelodyAtStep(page: Page, minStep: number, delayMs = 0): Promise<void> {
+  await page.evaluate(
+    ({ minStep, delayMs }) => {
+      const mode = document.querySelector('[data-testid="practice-mode"]')
+      const button = document.querySelector<HTMLElement>('[data-testid="melody-button"]')
+      if (mode === null || button === null) throw new Error('練習モードがありません')
+      const observer = new MutationObserver(() => {
+        if (Number(mode.getAttribute('data-step-index')) < minStep) return
+        observer.disconnect()
+        if (delayMs === 0) button.click()
+        else setTimeout(() => button.click(), delayMs)
+      })
+      observer.observe(mode, { attributes: true, attributeFilter: ['data-step-index'] })
+    },
+    { minStep, delayMs },
+  )
+}
+
+/** 仕掛けておいた切り替え（toggleMelodyAtStep）で，メロディのオン・オフが変わるのを待つ */
+async function waitForMelodyToggled(parts: PracticeParts, isEnabled: boolean): Promise<void> {
+  await expect(parts.mode).toHaveAttribute('data-melody', String(isEnabled), {
+    timeout: MELODY_TOGGLE_TIMEOUT_MS,
+  })
 }
 
 /** 範囲の頭に戻った回数が count 以上になるまで待つ */
@@ -393,20 +426,20 @@ test.describe('区間ループとメロディ', () => {
 })
 
 test.describe('再生中のメロディの切り替え', () => {
-  /** 楽譜を開き，カウントを切って「なし」にする（楽譜のテンポのまま．♩= 100 で 1 小節 2.4 秒） */
+  /** 楽譜を開き，カウントを切り，テンポを半分（♩= 50．1 小節 4.8 秒）にして「なし」にする */
   async function openMelodyOnly(page: Page): Promise<PracticeParts> {
     const parts = await openPractice(page, MELODY_XML)
-    await configure(page, { isCountInEnabled: false })
+    await configure(page, { baseBpm: SLOW_BASE_BPM, isCountInEnabled: false })
     await selectHands(page, parts, 'なし')
     return parts
   }
 
   test('再生中にオフにすると，その後はメロディを鳴らさない', async ({ page }) => {
     const parts = await openMelodyOnly(page)
+    // 2 小節目（メロディは全休符．steps の 4〜7）に入ったらオフにする
+    await toggleMelodyAtStep(page, 4)
     await play(parts)
-    // 2 小節目（メロディは全休符．steps の 4〜7）に入ってからオフにする
-    await waitForStepClosely(parts, 4)
-    await toggleMelody(page, parts, false)
+    await waitForMelodyToggled(parts, false)
     await page.waitForTimeout(SETTINGS_APPLY_WAIT_MS)
     const countAtOff = melodyRecords(await requireRecord(page)).length
     await waitUntilStopped(parts, END_TIMEOUT_MS)
@@ -419,10 +452,10 @@ test.describe('再生中のメロディの切り替え', () => {
   test('再生中にオンにすると，その後のメロディを鳴らす', async ({ page }) => {
     const parts = await openMelodyOnly(page)
     await toggleMelody(page, parts, false)
+    // 2 小節目（メロディは全休符）に入ったらオンにする
+    await toggleMelodyAtStep(page, 4)
     await play(parts)
-    // 2 小節目（メロディは全休符）に入ってからオンにする
-    await waitForStepClosely(parts, 4)
-    await toggleMelody(page, parts, true)
+    await waitForMelodyToggled(parts, true)
     await waitUntilStopped(parts, END_TIMEOUT_MS)
 
     const played = melodyRecords(await requireRecord(page))
@@ -434,10 +467,10 @@ test.describe('再生中のメロディの切り替え', () => {
   }) => {
     const parts = await openMelodyOnly(page)
     await toggleMelody(page, parts, false)
-    await play(parts)
     // 4 小節目の全音符（12〜16 拍．steps の最後の 10）が鳴っている間にオンにする
-    await waitForStepClosely(parts, 10)
-    await toggleMelody(page, parts, true)
+    await toggleMelodyAtStep(page, 10, MID_NOTE_DELAY_MS)
+    await play(parts)
+    await waitForMelodyToggled(parts, true)
     await expect.poll(async () => melodyRecords(await requireRecord(page)).length).toBe(1)
 
     const record = await requireRecord(page)
@@ -454,7 +487,8 @@ test.describe('再生中のメロディの切り替え', () => {
     ])
     // もとの鳴り始め（12 拍）の時刻より後（オンにした時刻）に鳴らしている
     const scheduled =
-      start.audioTime + secondsBetween(score.tempos, start.startBeat, LAST_MELODY_NOTE.time)
+      start.audioTime +
+      secondsBetween(score.tempos, start.startBeat, LAST_MELODY_NOTE.time) * SLOW_TIME_RATIO
     expect(played.audioTime - scheduled).toBeGreaterThan(LATE_START_MIN_SEC)
   })
 })
