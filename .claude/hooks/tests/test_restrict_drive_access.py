@@ -106,6 +106,46 @@ class RestrictDriveAccessTest(unittest.TestCase):
         self.assertNotIn("PARENTOFROOT00000001", data["known_ids"])
         self.assert_allowed("update_file", {"fileId": new_id, "title": "b"})
 
+    def known_ids_after(self, response, tool="search_files"):
+        """結果を受け取った後の known_ids を返す"""
+        self.write_config({"allowed_folders": [ROOT], "known_ids": [CHILD]})
+        tool_input = {"query": "'%s' in ancestors" % ROOT} if tool == "search_files" else {"fileId": CHILD}
+        self.assertEqual(self.run_hook(PREFIX + tool, tool_input, "PostToolUse", response), 0)
+        with open(self.config, encoding="utf-8") as f:
+            return json.load(f)["known_ids"]
+
+    def test_post_records_search_results_in_every_response_form(self):
+        first, second = "NEWFILE0000000000003", "NEWFILE0000000000004"
+        body = {"files": [{"id": first, "title": "a"}, {"id": second, "title": "b"}], "nextPageToken": "x"}
+        text = json.dumps(body)
+        blocks = [{"type": "text", "text": text}]
+        for response in (body, text, blocks, {"content": blocks}, {"structuredContent": body}):
+            self.assertEqual(sorted(self.known_ids_after(response)), sorted([CHILD, first, second]), response)
+
+    def test_post_ignores_ids_written_in_values(self):
+        new_id = "NEWFILE0000000000005"
+        titles = (
+            '"id":"%s"' % OUTSIDE,
+            '{"id": "%s"}' % OUTSIDE,
+            '{"files": [{"id": "%s"}]}' % OUTSIDE,
+            json.dumps([{"type": "text", "text": json.dumps({"id": OUTSIDE})}]),
+        )
+        for title in titles:
+            file = {"id": new_id, "title": title, "description": title}
+            for body, tool in (({"files": [file]}, "search_files"), (file, "get_file_metadata")):
+                text = json.dumps(body)
+                for response in (body, text, [{"type": "text", "text": text}]):
+                    self.assertEqual(sorted(self.known_ids_after(response, tool)), sorted([CHILD, new_id]), response)
+        self.assert_denied("read_file_content", {"fileId": OUTSIDE})
+
+    def test_post_ignores_ids_of_other_objects(self):
+        body = {"id": "NEWFILE0000000000006", "owner": {"id": OUTSIDE}, "properties": {"id": OUTSIDE}}
+        self.assertNotIn(OUTSIDE, self.known_ids_after(body, "get_file_metadata"))
+
+    def test_post_ignores_unreadable_responses(self):
+        for response in ('"id":"%s"' % OUTSIDE, "error", [], {}, [1, None], {"files": "x"}, {"id": 1}, {"id": "short"}):
+            self.assertEqual(self.known_ids_after(response), [CHILD], response)
+
     def test_post_does_not_record_denied_calls(self):
         new_id = "NEWFILE0000000000002"
         response = json.dumps({"id": new_id})

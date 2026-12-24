@@ -55,8 +55,6 @@ FILE_ID_TOOLS = {
 RECORDING_TOOLS = {"create_file", "search_files", "get_file_metadata", "update_file", "copy_file"}
 
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{10,}$")
-# 結果の文字列から "id":"..." を拾う（入れ子で引用符がエスケープされていても拾う）
-RESPONSE_ID_PATTERN = re.compile(r'\\*"id\\*"\s*:\s*\\*"([A-Za-z0-9_-]{10,})\\*"')
 ANCESTORS_PATTERN = re.compile(r"'([^']*)'\s+in\s+ancestors", re.IGNORECASE)
 PARENT_PATTERN = re.compile(r"parentId\s*=\s*'([^']*)'", re.IGNORECASE)
 QUOTED_PATTERN = re.compile(r"'(?:\\.|[^'\\])*'")
@@ -126,10 +124,58 @@ def check(tool, tool_input, in_scope):
     return "知らないツールです（フックに判定を足してください）"
 
 
+def response_bodies(tool_response):
+    """ツールの応答から，ドライブが返した本体（JSON のオブジェクト）を取り出す．
+
+    応答は，本体そのもの・本体の JSON の文字列・{"type": "text", "text": <JSON の文字列>} の並び・
+    その並びを content に（本体を structuredContent に）持つオブジェクトのどれかで届く
+    """
+    if isinstance(tool_response, dict) and ("content" in tool_response or "structuredContent" in tool_response):
+        parts = [tool_response.get("structuredContent"), *blocks_of(tool_response.get("content"))]
+    elif isinstance(tool_response, list):
+        parts = blocks_of(tool_response)
+    else:
+        parts = [tool_response]
+    bodies = []
+    for part in parts:
+        if isinstance(part, str):
+            try:
+                part = json.loads(part)
+            except ValueError:
+                continue
+        if isinstance(part, dict):
+            bodies.append(part)
+    return bodies
+
+
+def blocks_of(content):
+    """{"type": "text", "text": ...} の並びから文字列を取り出す（文字列だけの content はそのまま 1 つとする）"""
+    if isinstance(content, str):
+        return [content]
+    if not isinstance(content, list):
+        return []
+    return [block.get("text") for block in content if isinstance(block, dict) and block.get("type") == "text"]
+
+
+def response_ids(tool_response):
+    """結果のファイル・フォルダの ID を返す．
+
+    読むのは，本体の id（1 件の結果）と files の各要素の id（検索の結果）だけとする．
+    ファイル名等の値の中に書かれた "id":"..." は，範囲外の ID を紛れ込ませられるので拾わない
+    """
+    ids = []
+    for body in response_bodies(tool_response):
+        files = body.get("files")
+        for item in [body, *(files if isinstance(files, list) else [])]:
+            file_id = item.get("id") if isinstance(item, dict) else None
+            if isinstance(file_id, str) and ID_PATTERN.match(file_id):
+                ids.append(file_id)
+    return ids
+
+
 def record(path, tool_response, allowed, known):
     """結果に出てきた ID を known_ids に書き足す"""
-    text = json.dumps(tool_response, ensure_ascii=False)
-    found = [i for i in RESPONSE_ID_PATTERN.findall(text) if i not in allowed and i not in known]
+    found = [i for i in response_ids(tool_response) if i not in allowed and i not in known]
     if not found:
         return
     merged = known + sorted(set(found))
