@@ -107,6 +107,40 @@ export async function requireRecord(page: Page): Promise<PlaybackRecord> {
   return record
 }
 
+/**
+ * 音が鳴る時刻から，カーソルが動くまでに描いてよい画面のコマ数（60 fps なら 3 コマで約 50 ms）．
+ * 時間でなくコマ数で見る（負荷が高いと 1 コマが 50 ms を超え，次のコマで動かしていても時間では遅れて見えるため）．
+ */
+export const CURSOR_DRAW_MAX_FRAMES = 3
+
+/**
+ * 画面を描くコマごとの AudioContext の時刻（秒）を記録し始める．アプリを開く前に呼ぶ．
+ * 戻り値の関数で，それまでの記録を読み出す
+ */
+export async function recordFrameTimes(page: Page): Promise<() => Promise<number[]>> {
+  await page.addInitScript(() => {
+    const frameTimes: number[] = []
+    ;(window as unknown as { __frameAudioTimes: number[] }).__frameAudioTimes = frameTimes
+    const contexts: AudioContext[] = []
+    window.AudioContext = class extends AudioContext {
+      constructor(options?: AudioContextOptions) {
+        super(options)
+        contexts.push(this)
+      }
+    }
+    const recordFrame = () => {
+      const running = contexts.find((context) => context.state === 'running')
+      if (running !== undefined) frameTimes.push(running.currentTime)
+      requestAnimationFrame(recordFrame)
+    }
+    requestAnimationFrame(recordFrame)
+  })
+  return () =>
+    page.evaluate(() => [
+      ...(window as unknown as { __frameAudioTimes: number[] }).__frameAudioTimes,
+    ])
+}
+
 /** ピアノの出力の今の大きさ（0〜1） */
 export async function outputLevelOf(page: Page): Promise<number> {
   return page.evaluate(() => window.__scorePracticePlayback?.outputLevel() ?? 0)

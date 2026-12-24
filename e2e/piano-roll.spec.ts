@@ -12,7 +12,14 @@ import { addFiles, backToHome, expectHomeScreen, fixtureAs } from './helpers/lib
 import { configure, loopParts, requireLoopRecord, setLoop } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import { openPracticeFromList } from './helpers/open-practice.ts'
-import { openPractice, requireRecord, viewerScrollOf } from './helpers/playback.ts'
+import {
+  CURSOR_DRAW_MAX_FRAMES,
+  openPractice,
+  recordFrameTimes,
+  requireRecord,
+  secondsBetween,
+  viewerScrollOf,
+} from './helpers/playback.ts'
 import type { PracticeParts } from './helpers/playback.ts'
 import {
   PLAYING_TIMEOUT_MS,
@@ -65,9 +72,6 @@ const LONG_BPM = 120
 
 /** 落ちる速さ（拍/秒）の許容の割合 */
 const RATE_TOLERANCE = 0.12
-
-/** 拍数の許容の幅（再生中の位置を，画面の書き換えの間隔をはさんで読むときの幅） */
-const LIVE_BEAT_TOLERANCE = 0.2
 
 /** 位置の比べる細かさ（data-position-beats は小数第 3 位まで） */
 const POSITION_DIGITS = 3
@@ -518,19 +522,36 @@ test.describe('再生中の落ちる音符', () => {
   })
 
   test('カーソルが次の位置に移ったときの帯の位置は，その位置の拍数に合う', async ({ page }) => {
+    const readFrameTimes = await recordFrameTimes(page)
     const parts = await openPractice(page, BASIC_XML)
     await configure(page, { isCountInEnabled: false })
     await selectView(page, parts, 'split')
     await recordStepPairs(page)
     await play(parts)
     await waitForStep(parts, 6)
-    const score = scoreOf(await requireRecord(page))
+    // 再生は続いているため，比べる相手（カーソルとコマの記録）は，組より後に読む
     const pairs = await stepPairsOf(page)
+    const record = await requireRecord(page)
+    const score = scoreOf(record)
+    const frameTimes = await readFrameTimes()
     const moved = pairs.filter((pair) => pair.stepIndex > 0)
     expect(moved.length).toBeGreaterThan(2)
     for (const pair of moved) {
       const time = score.steps[pair.stepIndex]?.time ?? Number.NaN
-      expect(Math.abs(pair.beats - time)).toBeLessThanOrEqual(LIVE_BEAT_TOLERANCE)
+      const step = record.steps.find((s) => s.stepIndex === pair.stepIndex)
+      if (step === undefined) throw new Error('カーソルを動かした記録がありません')
+      // 帯が示している位置の時刻と，その位置の音が鳴る時刻の間に描いたコマの数を見る．負荷が高いとカーソルが動くのが
+      // 遅れ，その間に帯は先へ進むため，拍数の差では，ずれていなくても離れて見える
+      const rollTime =
+        step.audioTime +
+        secondsBetween(score.tempos, 0, pair.beats) -
+        secondsBetween(score.tempos, 0, time)
+      const [from, to] = [Math.min(step.audioTime, rollTime), Math.max(step.audioTime, rollTime)]
+      const framesBetween = frameTimes.filter((t) => t > from && t < to)
+      expect(framesBetween.length).toBeLessThanOrEqual(CURSOR_DRAW_MAX_FRAMES)
+      // コマの記録が，比べた時刻の前後まで取れている（取れていなければ，コマ数の確認が素通りする）
+      expect(frameTimes[0]).toBeLessThan(from)
+      expect(frameTimes.at(-1)).toBeGreaterThan(to)
     }
   })
 

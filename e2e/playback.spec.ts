@@ -4,9 +4,11 @@ import type { PlaybackScore } from '../src/domain/playback-score.ts'
 import { FAST_BASE_BPM, openFast, openWithoutCountIn } from './helpers/loop.ts'
 import { extractPlaybackScore } from './helpers/notation.ts'
 import {
+  CURSOR_DRAW_MAX_FRAMES,
   openPractice,
   outputLevelOf,
   readRecord,
+  recordFrameTimes,
   requireRecord,
   secondsBetween,
   startPlayback,
@@ -48,12 +50,6 @@ const NOTE_TIME_TOLERANCE_SEC = 0.005
  * 1 コマ（約 17 ms）足らず先に動くことがある．余裕を見て 50 ms とする．
  */
 const CURSOR_EARLY_TOLERANCE_SEC = 0.05
-
-/**
- * 音が鳴る時刻から，カーソルが動くまでに描いてよい画面のコマ数（60 fps なら 3 コマで約 50 ms）．
- * 時間でなくコマ数で見る（負荷が高いと 1 コマが 50 ms を超え，次のコマで動かしていても時間では遅れて見えるため）．
- */
-const CURSOR_DRAW_MAX_FRAMES = 3
 
 /** 音源の読み込みと再生の開始を待つ時間（ミリ秒．30 個の音源を読み込むため長めにする） */
 const PLAYBACK_START_TIMEOUT_MS = 30_000
@@ -104,34 +100,6 @@ function expectWithinTolerance(errors: number[]): void {
 /** 鳴らした音の数 */
 async function playedCountOf(page: Page): Promise<number> {
   return (await readRecord(page))?.notes.length ?? 0
-}
-
-/**
- * 画面を描くコマごとの AudioContext の時刻（秒）を記録し始める．アプリを開く前に呼ぶ．
- * 戻り値の関数で，それまでの記録を読み出す
- */
-async function recordFrameTimes(page: Page): Promise<() => Promise<number[]>> {
-  await page.addInitScript(() => {
-    const frameTimes: number[] = []
-    ;(window as unknown as { __frameAudioTimes: number[] }).__frameAudioTimes = frameTimes
-    const contexts: AudioContext[] = []
-    window.AudioContext = class extends AudioContext {
-      constructor(options?: AudioContextOptions) {
-        super(options)
-        contexts.push(this)
-      }
-    }
-    const recordFrame = () => {
-      const running = contexts.find((context) => context.state === 'running')
-      if (running !== undefined) frameTimes.push(running.currentTime)
-      requestAnimationFrame(recordFrame)
-    }
-    requestAnimationFrame(recordFrame)
-  })
-  return () =>
-    page.evaluate(() => [
-      ...(window as unknown as { __frameAudioTimes: number[] }).__frameAudioTimes,
-    ])
 }
 
 /**
